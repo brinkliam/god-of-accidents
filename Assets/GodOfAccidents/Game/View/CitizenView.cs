@@ -269,7 +269,7 @@ namespace GOA.Game
             }
             // grow with distance so a villager stays a readable shape from the god's-eye view
             float camDist = Vector3.Distance(pos, CameraPos);
-            float target = BaseChunk * Mathf.Lerp(1f, 2.3f, Mathf.InverseLerp(30f, 230f, camDist));
+            float target = BaseChunk * Mathf.Lerp(1f, 3.1f, Mathf.InverseLerp(25f, 220f, camDist));
             _display = Mathf.Lerp(_display, target, 1 - Mathf.Exp(-dt * 6f));
             transform.localScale = new Vector3(_display * 1.12f, _display, _display * 1.12f);
             transform.position = pos + Vector3.up * bob * _scale * _display;

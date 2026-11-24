@@ -201,6 +201,15 @@ namespace GOA.Game
         /// <summary>Entry point for page-side test commands (see DevTools.Run).</summary>
         public void Dev(string cmd) => DevTools.Run(cmd);
 
+        /// <summary>Safe-area insets from the web page ("left,top,right,bottom" in canvas pixels): notches, rounded corners.</summary>
+        public void SafeArea(string csv)
+        {
+            var p = csv.Split(',');
+            if (p.Length != 4) return;
+            float F(int i) => float.TryParse(p[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0;
+            UI?.SetSafeInsets(new Vector4(F(0), F(1), F(2), F(3)));
+        }
+
         void OnApplicationQuit() => Services?.Shutdown();
     }
 }

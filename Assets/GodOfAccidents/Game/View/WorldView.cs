@@ -483,9 +483,10 @@ namespace GOA.Game
                 // a quick double flash every second and a half, gold for Nudge, violet for Distract
                 float ph = (tm * 0.66f + i * 0.23f) % 1f;
                 float flash = Mathf.Max(Mathf.Exp(-ph * 9f), Mathf.Exp(-Mathf.Abs(ph - 0.22f) * 18f) * 0.7f);
-                var baseCol = o.power == PowerType.Distract ? new Color(1.1f, 0.6f, 1.8f) : new Color(1.8f, 1.3f, 0.45f);
-                m.SetColor("_Color", baseCol * (0.55f + flash * 1.6f * o.heat));
-                float s = 1.6f + ph * 1.4f;
+                // keep the hue under bloom: moderate HDR values so violet stays violet (bright values wash out to white)
+                var baseCol = o.power == PowerType.Distract ? new Color(0.8f, 0.32f, 1.35f) : new Color(1.35f, 0.95f, 0.28f);
+                m.SetColor("_Color", baseCol * (0.6f + flash * 0.9f * Mathf.Min(1f, o.heat)));
+                float s = (1.6f + ph * 1.4f) * (o.heat > 1.05f ? 1.5f : 1f); // the guided moment gets a bigger ring
                 tr.position = TerrainBuilder.Ground(o.pos) + Vector3.up * 0.15f;
                 tr.localScale = new Vector3(s, 1, s);
             }

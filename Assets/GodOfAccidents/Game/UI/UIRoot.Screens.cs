@@ -35,6 +35,8 @@ namespace GOA.Game
         {
             S.SetModal(true);
             Show(_hud, false); // nothing of the HUD shows faintly behind a dimmed dialog
+            _bannerLayer.Q(className: "codex-reveal")?.RemoveFromHierarchy();
+            _bannerEl?.RemoveFromHierarchy();
             var dim = new VisualElement(); dim.AddToClassList("screen"); dim.AddToClassList("dim");
             var m = Panel("modal");
             m.style.width = width;
@@ -204,6 +206,12 @@ namespace GOA.Game
         {
             var dim = Modal("Paused", out var b, null, 420);
             b.Add(Btn("Resume", () => CloseModal(dim), "btn-primary"));
+            if (S.Mode == SessionMode.Playing)
+            {
+                // optional rewarded ads live here too (on phones they are not in the HUD); they never gate play
+                b.Add(Btn("+3 divine energy  (watch ad)", () => { CloseModal(dim); AdEnergy(); }, "btn-ad"));
+                b.Add(Btn("Glimpse the future  (watch ad)", () => { CloseModal(dim); AdGlimpse(); }, "btn-ad"));
+            }
             b.Add(Btn("Save history", () => { S.Save(); Toast("History saved."); }, "btn-ghost"));
             b.Add(Btn("Timelines", () => { CloseModal(dim); OpenTimeline(); }, "btn-ghost"));
             b.Add(Btn("Codex", () => { CloseModal(dim); ShowCodex(); }, "btn-ghost"));
@@ -304,7 +312,7 @@ namespace GOA.Game
             _overlay.Clear();
             var scr = new VisualElement(); scr.AddToClassList("timeline-screen");
             var head = new VisualElement(); head.AddToClassList("timeline-head");
-            head.Add(L("THE WEB OF HISTORY", "h1"));
+            head.Add(L(_root.ClassListContains("compact") ? "WEB OF HISTORY" : "THE WEB OF HISTORY", "h1"));
             head.Add(Spacer());
             for (int i = 0; i < S.Timelines.Count; i++)
             {
@@ -312,7 +320,7 @@ namespace GOA.Game
                 head.Add(Btn(S.Timelines[i].Name, () => { S.SwitchTimeline(idx); OpenTimeline(); }, i == S.ActiveIndex ? "btn-on" : "btn-ghost"));
             }
             if (!S.CanBranch) head.Add(Btn("+ timeline (ad)", () => Rewarded(Placements.TimelineExperiment, () => { S.BranchAllowance++; Toast("A new alternate timeline is available."); OpenTimeline(); }), "btn-ad"));
-            head.Add(IconBtn("close", CloseTimeline, "Close  (T)", 14, "btn-ghost"));
+            // the close button is pinned in its own corner (inside the safe area), never pushed off a narrow screen
             scr.Add(head);
             _graph = new TimelineGraph();
             _graph.AddToClassList("timeline-graph");
@@ -324,6 +332,8 @@ namespace GOA.Game
             scr.Add(_timelineSide);
             _overlay.Add(scr);
             _graph.OnSelect += TimelineSelect;
+            var close = IconBtn("close", CloseTimeline, "Close  (T)", 16, "timeline-close");
+            scr.Add(close);
             TimelineCompare();
         }
 
@@ -367,11 +377,11 @@ namespace GOA.Game
                 var other = S.Timelines[S.ActiveIndex == 0 ? 1 : 0];
                 CompareBlock(S.Timeline.World, other.World, S.Timeline.Name, other.Name);
             }
-            var btn = Btn("Compare with a world where you never acted", () =>
+            var btn = Btn("Compare with a world where you never acted", () => Veil("Imagining a world without you...", () =>
             {
                 var baseline = Timeline.Replay(S.Timeline.Seed, S.Timeline.Scenario, new System.Collections.Generic.List<PlayerInput>(), S.World.Time);
                 CompareBlock(S.World, baseline, S.Timeline.Name, "Untouched");
-            }, "btn-ghost");
+            }), "btn-ghost", "btn-wrap");
             _timelineSide.Add(btn);
         }
 

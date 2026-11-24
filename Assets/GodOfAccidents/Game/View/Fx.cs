@@ -132,8 +132,8 @@ namespace GOA.Game
 
         public static PSConfig RainCfg => new PSConfig
         {
-            rate = 1400, life0 = 1.4f, life1 = 1.6f, size0 = 0.05f, size1 = 0.07f, speed0 = 28, speed1 = 34, gravity = 0, radius = 1,
-            c0 = new Color(0.75f, 0.82f, 0.95f, 0.45f), c1 = new Color(0.8f, 0.85f, 1f, 0.3f), additive = false, world = true, softness = 0.6f, stretch = true, max = 3000,
+            rate = 1400, life0 = 1.4f, life1 = 1.6f, size0 = 0.06f, size1 = 0.09f, speed0 = 28, speed1 = 34, gravity = 0, radius = 1,
+            c0 = new Color(0.75f, 0.82f, 0.95f, 0.45f), c1 = new Color(0.8f, 0.85f, 1f, 0.3f), additive = false, world = true, softness = 0.6f, stretch = true, max = 2000,
             shapeType = ParticleSystemShapeType.Box
         };
 

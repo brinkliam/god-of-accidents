@@ -8,10 +8,15 @@ namespace GOA.Game
     public sealed partial class UIRoot
     {
         int _layoutW = -1, _layoutH = -1;
+        Vector4 _pageInsets;   // from the web page (left, top, right, bottom) in screen pixels
+        Rect _lastSafe;
+
+        public void SetSafeInsets(Vector4 px) { _pageInsets = px; _layoutW = -1; }
 
         void UpdateLayoutMode()
         {
-            if (_root == null || (Screen.width == _layoutW && Screen.height == _layoutH)) return;
+            if (_root == null || (Screen.width == _layoutW && Screen.height == _layoutH && Screen.safeArea == _lastSafe)) return;
+            _lastSafe = Screen.safeArea;
             _layoutW = Screen.width; _layoutH = Screen.height;
             bool portrait = Screen.height > Screen.width * 1.05f;
             // keep text a readable physical size: on phones (small screens in CSS pixels) design against a smaller canvas
@@ -30,6 +35,32 @@ namespace GOA.Game
             _root.EnableInClassList("portrait", portrait);
             _root.EnableInClassList("compact", compact);
             if (!compact) _hud?.RemoveFromClassList("chips-open");
+            ApplySafeArea(scale);
+            RefreshHudNow();
+        }
+
+        /// <summary>
+        /// Keep every layer clear of notches and rounded corners: the larger of the page's env(safe-area-inset-*) and
+        /// Unity's Screen.safeArea (native builds), converted to UI units.
+        /// </summary>
+        void ApplySafeArea(float scale)
+        {
+            var sa = Screen.safeArea;
+            float l = Mathf.Max(_pageInsets.x, sa.xMin), r = Mathf.Max(_pageInsets.z, Screen.width - sa.xMax);
+            float t = Mathf.Max(_pageInsets.y, Screen.height - sa.yMax), b = Mathf.Max(_pageInsets.w, sa.yMin);
+            float k = 1f / Mathf.Max(0.01f, scale);
+            foreach (var layer in _root.Children())
+            {
+                if (!layer.ClassListContains("layer")) continue;
+                layer.style.left = l * k; layer.style.right = r * k; layer.style.top = t * k; layer.style.bottom = b * k;
+                // toasts sit under the top bar (two rows in portrait)
+                if (layer == _toasts)
+                {
+                    // landscape: under the top bar; portrait: just above the energy bar, clear of the two-row top and the drawer
+                    if (_root.ClassListContains("portrait")) { layer.style.top = StyleKeyword.Auto; layer.style.bottom = b * k + 150; }
+                    else layer.style.top = t * k + 70;
+                }
+            }
         }
 
         // ------------------------------------------------------------------ "folding time" veil for heavy work
@@ -75,7 +106,7 @@ namespace GOA.Game
             {
                 _snapLabel = L("", "snap-label");
                 _snapLabel.pickingMode = PickingMode.Ignore;
-                _floating.Add(_snapLabel);
+                _bannerLayer.Add(_snapLabel);
             }
             bool show = PC != null && PC.HasSnap && S.Mode == SessionMode.Playing && Rig != null && Rig.Cam != null;
             Show(_snapLabel, show);
@@ -122,10 +153,52 @@ namespace GOA.Game
             var wren = w?.FindCitizen("Wren Ashdown");
             if (wren == null) return;
             var at = S.View.PositionOf(PickKind.Citizen, wren.id, S.DisplayTime);
-            Rig.FocusOn(at, 32, GameSettings.ReduceMotion ? 0.01f : 1.8f);
+            // a wider, higher shot so roofs never hide her (she may still be indoors at dawn)
+            Rig.FocusOn(at, 58, GameSettings.ReduceMotion ? 0.01f : 1.8f, null, 54f);
             Rig.Follow = () => S.View.PositionOf(PickKind.Citizen, wren.id, S.DisplayTime);
             Inspect(new PickResult { kind = PickKind.Citizen, id = wren.id, point = at });
             Toast("This is Wren. Watch her day - when old Ambrose walks by in the afternoon, a violet marker will show you the moment.");
+        }
+
+        void RefreshHudNow() => _hudTick = 0;
+
+        void AdEnergy()
+        {
+            var w = S.World;
+            if (w != null && w.Energy >= w.Scenario.maxEnergy - 0.05f) { Toast("Your divine energy is already full."); return; }
+            Rewarded(GOA.Services.Placements.ExtraEnergy, () => S.GrantEnergy(3));
+        }
+
+        void AdGlimpse() => Rewarded(GOA.Services.Placements.GlimpseOfFuture, () => { S.GlimpseArmed = true; Toast("Your next intervention will be foreseen before it happens."); });
+
+        // ------------------------------------------------------------------ the guided moment's "NOW!" cue
+
+        int _guideId = -1;
+        float _guideUntil;
+        Label _guideLabel;
+
+        void TickGuideLabel()
+        {
+            if (_guideLabel == null)
+            {
+                _guideLabel = L("", "guide-label");
+                _guideLabel.pickingMode = PickingMode.Ignore;
+                _bannerLayer.Add(_guideLabel); // above the HUD panels
+            }
+            bool show = _guideId >= 0 && Time.unscaledTime < _guideUntil && S.Mode == SessionMode.Playing && S.World != null
+                        && S.View.CitizenVisible(_guideId) && Rig?.Cam != null;
+            Show(_guideLabel, show);
+            if (!show) return;
+            var c = S.World.GetCitizen(_guideId);
+            var at = S.View.PositionOf(PickKind.Citizen, _guideId, S.DisplayTime) + Vector3.up * 4.2f;
+            var sp = Rig.Cam.WorldToScreenPoint(at);
+            if (sp.z < 0) { Show(_guideLabel, false); return; }
+            var p = RuntimePanelUtils.ScreenToPanel(_root.panel, new Vector2(sp.x, Screen.height - sp.y));
+            _guideLabel.text = "NOW!  Distract " + c.Name;
+            _guideLabel.style.left = p.x - 150;
+            _guideLabel.style.top = p.y - 40;
+            float pulse = 1f + Mathf.Sin(Time.unscaledTime * 6f) * 0.06f;
+            _guideLabel.style.scale = new Scale(new Vector3(pulse, pulse, 1));
         }
     }
 }

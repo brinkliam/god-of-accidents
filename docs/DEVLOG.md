@@ -86,6 +86,53 @@ That is a low-end 2019 laptop chip. A shorter 20 s run gave 179 fps average, so 
 
 To update the site, run `BuildWeb`, copy `Builds/Web` into `web/`, then commit and push.
 
+## 2026-11-23 - Round 3: phones first
+
+Branch `polish/round-3`. Feedback came from a real phone, in portrait and landscape, with a notch.
+
+**Safe area.** The page measures `env(safe-area-inset-*)` and sends it to the game (`SafeArea` message). The game combines it with `Screen.safeArea` (for future native builds) and pads every UI layer, including the top bar, power bar, timeline header and footer. It re-measures on resize, rotation and fullscreen changes.
+
+**Top bar.** In portrait it splits into two rows: the clock, then the controls. The clock is shortened to "Y1 · Spr 1 · 15:10" and can shrink.
+
+**Divine energy.** On small screens it's one slim row: icon, bar and "6/6", with no title. The two optional ad buttons move to the pause menu, where they're also available on desktop. In portrait the row sits on its own line above the four orbs, so it never covers Goals or Drop.
+
+**Web of History.**
+- The close button is pinned as its own 44px button in the corner.
+- The title row wraps, and the title is shortened on small screens.
+- In portrait the side panel becomes a bottom sheet.
+- The cinematic bars never show over it.
+- The fullscreen button sits bottom-right on landscape phones, clear of the lane labels.
+- "Compare with a world where you never acted" runs behind the folding-time overlay and wraps its text.
+
+**Other fixes.**
+- The character panel stops above the power orbs on narrow screens.
+- The guided moment shows a pulsing "NOW! Distract Ambrose Pell" label above him, on a layer above the HUD. Marker colours stay violet or gold under bloom (they used to wash out to white), and the guided ring is larger.
+- The opening shot of Wren is wider and higher, so roofs don't hide her.
+- The chain card sits above the energy panel at every size.
+- The cinematic bars fire only for big moments at least two links from your act. Meetings and courtships after an ordinary Distract no longer trigger them.
+- Rain and snow cost about half as much (and half again on phones).
+- When a cinematic drops the speed to Brisk, your speed comes back a few seconds later.
+- "First tap ignored": toasts no longer swallow taps (the hint toast after picking a power was catching them). Input also falls back to the generic pointer for the very first touch, and the post-dialog block is shorter.
+- The canvas follows the browser's pixel density on desktop at any zoom (capped at 2 on phones).
+- The Seed field's label is aligned, and the compare button has padding.
+- Drop's aim label uses full names.
+- Villagers grow up to 3.1× in the far overview.
+- Forgotten Genius: once Wren is apprenticed, a "Skip ahead to the next milestone" button runs the years forward (at most five per press) until her next goal ticks. In the showcase, two presses took her from apprentice to inventing the Waterwheel in Year 7, so the whole challenge plays in under a minute.
+
+**Verified.**
+- EditMode tests: 56/56.
+- The Windows `-goaShowcase` run at four window shapes: 1280×720, 430×900 portrait, 844×390 phone landscape and the default. Each run plays the whole challenge (guide, Distract, apprenticeship, skip, skip, Won ★★★), the lantern fire with the hero codex, noon and the Web of History.
+- Screenshots are in `Screenshots/round3/` (local; git ignores the folder). Several layout bugs were found in them and fixed:
+  - orbs splitting into two rows in portrait;
+  - the "NOW!" label hidden under the Goals panel;
+  - toasts over the clock after the safe-area change;
+  - goal rows squashed in phone landscape;
+  - a queued codex card showing behind the results dialog.
+
+**Not verified.**
+- A real phone, a notch, or fullscreen on a device: none are available here. The safe-area code is in place, but nothing on this machine reports a non-zero inset.
+- The final Web build in a browser: the browser pane was not on screen in this session.
+
 ## 2026-11-21 - Round 2: readability, layout, the challenge opening, visual moments
 
 Feedback after the first polish pass: about 7/10 visuals, 6/10 gameplay. Goal: 8+ on both. Branch `polish/round-2`.

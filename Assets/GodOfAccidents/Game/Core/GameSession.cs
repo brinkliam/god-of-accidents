@@ -54,10 +54,21 @@ namespace GOA.Game
         /// <summary>The guided moment of a challenge: the villager the player should act on.</summary>
         public event Action<int> OnGuide;
         float _lastDrama = -100;
+        int _speedRestore = -1;
+        float _restoreAt;
+
+        /// <summary>Drop to Brisk for a cinematic, then give the player their speed back a few seconds later.</summary>
+        void SlowForMoment()
+        {
+            if (SpeedIndex <= 2) return;
+            if (_speedRestore < 0) _speedRestore = SpeedIndex;
+            SpeedIndex = 2;
+            _restoreAt = Time.unscaledTime + 3.5f;
+        }
         static readonly HashSet<SimEventType> DramaticTypes = new HashSet<SimEventType>
         {
             SimEventType.Heroism, SimEventType.Rescue, SimEventType.FireStarted, SimEventType.FireSpread, SimEventType.BuildingDestroyed,
-            SimEventType.WellBroken, SimEventType.CartRoll, SimEventType.Apprenticeship, SimEventType.Spark, SimEventType.Courtship, SimEventType.Marriage,
+            SimEventType.WellBroken, SimEventType.CartRoll, SimEventType.Marriage, // physical drama; meetings and courtships are not
         };
         float _slowMo;
         long _guideDay = -1;
@@ -135,6 +146,7 @@ namespace GOA.Game
         public void SetSpeed(int idx)
         {
             SpeedIndex = Mathf.Clamp(idx, 0, Speeds.Length - 1);
+            _speedRestore = -1; // the player chose a speed: respect it
             Services.Ads.NotifyGameplay();
         }
 
@@ -164,6 +176,7 @@ namespace GOA.Game
             }
             DisplayTime += dt * speed;
             Rig.Frozen = Mode != SessionMode.Menu && (speed <= 0 || _modal);
+            if (_speedRestore >= 0 && Time.unscaledTime > _restoreAt && _slowMo <= 0) { if (SpeedIndex == 2) SpeedIndex = _speedRestore; _speedRestore = -1; }
 
             if (Mode == SessionMode.Replay) StepReplay();
             else AdvanceBudgeted(w);
@@ -229,6 +242,30 @@ namespace GOA.Game
                 Toast("Now! " + o.hint + ". Time is paused: choose Distract and tap him.");
                 break;
             }
+        }
+
+        /// <summary>
+        /// Challenges: run history forward (at most maxYears) until the next goal is reached or the challenge resolves.
+        /// For the long stretches (a sparked child growing up) that would otherwise take many minutes at top speed.
+        /// </summary>
+        public string SkipToNextMilestone(int maxYears = 5)
+        {
+            if (Timeline == null || !Timeline.Scenario.isChallenge || Mode != SessionMode.Playing) return "";
+            var w = Timeline.World;
+            int Done() { int n = 0; foreach (var st in Challenges.Evaluate(w).steps) if (st.done) n++; return n; }
+            int before = Done();
+            long end = w.Time + maxYears * SimTime.Year;
+            while (w.Time < end)
+            {
+                w.AdvanceTo(Math.Min(end, w.Time + 10 * SimTime.Day));
+                var c = Challenges.Evaluate(w);
+                if (c.state != ChallengeState.InProgress || Done() > before) break;
+            }
+            DisplayTime = w.Time;
+            SpeedIndex = 0;
+            Challenge = Challenges.Evaluate(w);
+            OnWorldChanged?.Invoke();
+            return $"{SimTime.Format(w.Time)}";
         }
 
         void ResolveChallenge()
@@ -326,12 +363,13 @@ namespace GOA.Game
             {
                 if (e.magnitude >= 2 && SpeedIndex <= 2) _slowMo = 1.3f;
                 Rig.Shake(0.25f + 0.2f * e.magnitude, 0.3f);
-                bool dramatic = e.magnitude >= 3 || (e.magnitude >= 2 && e.depth >= 2 && DramaticTypes.Contains(e.type));
+                // only big moments, at least two links from your act (an ordinary Distract never triggers the bars)
+                bool dramatic = e.depth >= 2 && (e.magnitude >= 3 || DramaticTypes.Contains(e.type));
                 if (dramatic && e.hasPos && GameSettings.Cinematics && Time.unscaledTime - _lastDrama > 12f)
                 {
                     // the dramatic moment: a low swoop onto the consequence, in slow motion
                     _lastDrama = _lastCinematic = Time.unscaledTime;
-                    if (SpeedIndex > 2) SpeedIndex = 2;
+                    SlowForMoment();
                     _slowMo = 2.6f;
                     Rig.FocusOn(TerrainBuilder.Ground(e.pos), 26, GameSettings.ReduceMotion ? 0.01f : 1.3f, Rig.Yaw + 35f, 30f);
                     OnDrama?.Invoke(e);
@@ -345,7 +383,7 @@ namespace GOA.Game
                 if (GameSettings.Cinematics && Time.unscaledTime - _lastCinematic > 6 && e.hasPos && !Rig.UserMovedRecently)
                 {
                     _lastCinematic = Time.unscaledTime;
-                    if (SpeedIndex >= 3) SpeedIndex = 2;
+                    SlowForMoment();
                     Rig.FocusOn(TerrainBuilder.Ground(e.pos), 34, GameSettings.ReduceMotion ? 0.01f : 1.8f);
                 }
             }

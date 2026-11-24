@@ -140,9 +140,17 @@ namespace GOA.Game
                 }
             }
             var m = Mouse.current;
-            if (m == null) return false;
-            pos = m.position.ReadValue();
-            down = m.leftButton.wasPressedThisFrame; held = m.leftButton.isPressed; up = m.leftButton.wasReleasedThisFrame;
+            if (m != null)
+            {
+                pos = m.position.ReadValue();
+                down = m.leftButton.wasPressedThisFrame; held = m.leftButton.isPressed; up = m.leftButton.wasReleasedThisFrame;
+                if (down || held || up || Pointer.current == m) return true;
+            }
+            // the very first touch on some phones arrives before a Touchscreen exists: fall back to the generic pointer
+            var pt = Pointer.current;
+            if (pt == null) return m != null;
+            pos = pt.position.ReadValue();
+            down = pt.press.wasPressedThisFrame; held = pt.press.isPressed; up = pt.press.wasReleasedThisFrame;
             return true;
         }
 
@@ -150,7 +158,7 @@ namespace GOA.Game
         {
             if (View) View.Armed = Session != null && Session.AcceptsInput ? Active : null;
             UpdateCursor();
-            if (Session == null || Session.Timeline == null || !Session.AcceptsInput) { Cancel(); _hover.gameObject.SetActive(false); _blockUntil = Time.unscaledTime + 0.25f; return; }
+            if (Session == null || Session.Timeline == null || !Session.AcceptsInput) { Cancel(); _hover.gameObject.SetActive(false); _blockUntil = Time.unscaledTime + 0.15f; return; }
             var kb = Keyboard.current;
             if (kb != null)
             {
@@ -247,7 +255,7 @@ namespace GOA.Game
                 if (View.SnapCitizen(cam, pos, Px(90), c => w.IsAwakeOutside(c), out id, out var feet))
                 {
                     at = feet + (cam.transform.position - feet).normalized * 1.2f; at.y = feet.y;
-                    label = "Drop beside " + w.GetCitizen(id).firstName;
+                    label = "Drop beside " + w.GetCitizen(id).Name;
                 }
                 else if (TerrainBuilder.Raycast(cam.ScreenPointToRay(pos), out at)) label = "Drop here";
                 else return false;
@@ -268,7 +276,7 @@ namespace GOA.Game
             float r = Active == PowerType.Drop ? 1.6f : 1.3f;
             r *= 1 + Mathf.Sin(Time.unscaledTime * 7f) * 0.06f;
             _hover.localScale = new Vector3(r, 1, r);
-            _hoverMat.SetColor("_Color", Active == PowerType.Distract ? new Color(1.5f, 0.85f, 1.9f) : new Color(1.6f, 1.5f, 1.6f));
+            _hoverMat.SetColor("_Color", Active == PowerType.Distract ? new Color(0.85f, 0.4f, 1.3f) : new Color(1.2f, 1.1f, 1.2f));
         }
         Vector3 ClampNudge(Prop p, Vector3 world)
         {

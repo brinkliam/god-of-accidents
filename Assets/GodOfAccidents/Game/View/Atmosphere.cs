@@ -227,8 +227,10 @@ namespace GOA.Game
 
             // weather particles
             bool raining = w.Weather == Weather.Rain || w.Weather == Weather.Storm;
-            Fx.SetRate(_rain, raining ? (w.Weather == Weather.Storm ? 2600 : 1300) * (lowQuality ? 0.4f : 1) : 0);
-            Fx.SetRate(_snow, w.Weather == Weather.Snow ? 700 * (lowQuality ? 0.4f : 1) : 0);
+            // rain is the costliest effect on phones: fewer, longer streaks read just as wet
+            float wetBudget = (lowQuality ? 0.4f : 1f) * (Application.isMobilePlatform ? 0.5f : 1f);
+            Fx.SetRate(_rain, raining ? (w.Weather == Weather.Storm ? 1400 : 750) * wetBudget : 0);
+            Fx.SetRate(_snow, w.Weather == Weather.Snow ? 500 * (lowQuality ? 0.4f : 1) * (Application.isMobilePlatform ? 0.5f : 1f) : 0);
             bool warm = season == Season.Summer || season == Season.Spring;
             Fx.SetRate(_fireflies, Night > 0.5f && warm && !raining ? 22 : 0);
             Fx.SetRate(_butterflies, Night < 0.2f && warm && !raining ? 6 : 0);

@@ -65,6 +65,10 @@ namespace GOA.Game
             _objective.Add(objTitle);
             _objective.Add(_objHead);
             _objective.Add(_objSteps);
+            _skipBtn = Btn("Skip ahead to the next milestone", () => Veil("Years pass in the vale...", () => { var at = S.SkipToNextMilestone(); if (at != "") Toast("Time folds forward to " + at + "."); }), "btn-ghost", "btn-wrap");
+            _skipBtn.style.marginTop = 6;
+            Show(_skipBtn, false);
+            _objective.Add(_skipBtn);
             var goalsPane = new VisualElement { pickingMode = PickingMode.Ignore }; goalsPane.AddToClassList("pane-goals");
             goalsPane.Add(_objective);
             leftCol.Add(goalsPane);
@@ -72,7 +76,7 @@ namespace GOA.Game
             // ---------- power bar
             var bar = new VisualElement(); bar.AddToClassList("powerbar"); bar.pickingMode = PickingMode.Ignore;
             var energy = Panel("energy");
-            var er = Row(new UIIcon("energy", 16), L("Divine energy", "small"));
+            var er = Row(new UIIcon("energy", 16), L("Divine energy", "small", "energy-title"));
             energy.Add(er);
             var track = new VisualElement(); track.AddToClassList("energy-track");
             _energyFill = new VisualElement(); _energyFill.AddToClassList("energy-fill");
@@ -163,7 +167,10 @@ namespace GOA.Game
             long t = (long)S.DisplayTime;
             _era.text = World.EraName(w.Era).ToUpperInvariant();
             int hr = (int)SimTime.HourOfDay(t), mn = (int)((t % SimTime.Hour) / SimTime.Minute);
-            _clock.text = $"Year {SimTime.Year1(t)} · {SimTime.SeasonOf(t)} {SimTime.DayOfSeason(t)} · {hr:00}:{mn:00}";
+            bool portrait = _root.ClassListContains("portrait"), compactUi = _root.ClassListContains("compact");
+            _clock.text = portrait
+                ? $"Y{SimTime.Year1(t)} · {SimTime.SeasonOf(t).ToString().Substring(0, 3)} {SimTime.DayOfSeason(t)} · {hr:00}:{mn:00}"
+                : $"Year {SimTime.Year1(t)} · {SimTime.SeasonOf(t)} {SimTime.DayOfSeason(t)} · {hr:00}:{mn:00}";
             var atmo = S.View != null ? S.View.Atmosphere : null;
             _weather.text = (atmo != null && !string.IsNullOrEmpty(atmo.WeatherLabel) ? atmo.WeatherLabel : w.Weather.ToString()) + (w.WindStrength > 0.7f ? " · windy" : "");
             _pop.text = $"{w.Population} souls";
@@ -177,7 +184,7 @@ namespace GOA.Game
             float max = w.Scenario.maxEnergy;
             _energyFill.style.width = new Length(Mathf.Clamp01(w.Energy / Mathf.Max(1, max)) * 100, LengthUnit.Percent);
             string cap = w.Scenario.maxInterventions > 0 ? $" · interventions {w.InterventionCount}/{w.Scenario.maxInterventions}" : "";
-            _energyText.text = $"{w.Energy:0.0} / {max:0}{cap}";
+            _energyText.text = compactUi ? $"{w.Energy:0}/{max:0}" : $"{w.Energy:0.0} / {max:0}{cap}";
             bool full = w.Energy >= max - 0.05f;
             _energyAdBtn.EnableInClassList("btn-disabled", full || !Svc.Ads.CanShow(Placements.ExtraEnergy, out _));
             _energyAdBtn.text = full ? "Energy full" : "+3 energy  (watch ad)";
@@ -201,6 +208,8 @@ namespace GOA.Game
                 _goalsDone = doneCount;
                 foreach (var st in c.steps) if (st.done) _goalsSeen.Add(st.text);
                 _objSteps.Clear();
+                // once the hard part is done, the long wait (years of practice) can be skipped
+                Show(_skipBtn, challenge && c.state == ChallengeState.InProgress && doneCount >= 3 && S.Mode == SessionMode.Playing);
                 int shownOpen = 0;
                 foreach (var (text, done) in c.steps)
                 {

@@ -24,7 +24,7 @@ namespace GOA.Game
         readonly List<(Button b, int idx)> _speedButtons = new List<(Button, int)>();
         readonly Dictionary<PowerType, VisualElement> _powerButtons = new Dictionary<PowerType, VisualElement>();
         Label _floatName;
-        Button _energyAdBtn, _glimpseBtn;
+        Button _energyAdBtn, _glimpseBtn, _skipBtn;
         float _hudTick, _inspectorTick;
         int _goalsDone = -1;
         readonly HashSet<string> _goalsSeen = new HashSet<string>();
@@ -192,6 +192,7 @@ namespace GOA.Game
             UpdateLayoutMode();
             TickVeil();
             TickSnapLabel();
+            TickGuideLabel();
             if (_adTick != null && _adTick()) _adTick = null;
             _hudTick -= Time.unscaledDeltaTime;
             if (_hudTick <= 0 && S.Mode != SessionMode.Menu) { _hudTick = 0.15f; RefreshHud(); }
@@ -236,6 +237,7 @@ namespace GOA.Game
         {
             if (string.IsNullOrEmpty(msg)) return;
             var t = L(msg, "toast");
+            t.pickingMode = PickingMode.Ignore; // a toast never swallows a tap meant for the world
             _toasts.Add(t);
             while (_toasts.childCount > 3) _toasts.RemoveAt(0);
             FadeOutAndRemove(t, 3800, 500);

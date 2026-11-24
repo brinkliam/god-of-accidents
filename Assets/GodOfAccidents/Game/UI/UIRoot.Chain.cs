@@ -29,6 +29,8 @@ namespace GOA.Game
             _barBottom = new VisualElement { pickingMode = PickingMode.Ignore }; _barBottom.AddToClassList("letterbox"); _barBottom.AddToClassList("letterbox-bottom");
             _bannerLayer.Add(_barTop); _bannerLayer.Add(_barBottom);
             S.OnDrama += _ => { _dramaUntil = Time.unscaledTime + 3.2f; };
+            S.OnGuide += id => { _guideId = id; _guideUntil = Time.unscaledTime + 40f; };
+            S.OnActed += (r, i) => { if (r.ok) _guideId = -1; };
             S.OnChainLink += e =>
             {
                 // keep the deepest link; show the card once the chain has been quiet for a moment
@@ -43,7 +45,8 @@ namespace GOA.Game
         {
             float now = Time.unscaledTime;
             // cinematic bars slide in for the dramatic moment
-            float want = now < _dramaUntil && !GameSettings.ReduceMotion ? 1f : 0f;
+            float want = now < _dramaUntil && !GameSettings.ReduceMotion && !_timelineOpen && _modal.childCount == 0 ? 1f : 0f;
+            if (_timelineOpen) _bars = 0; // never over the Web of History
             _bars = Mathf.MoveTowards(_bars, want, Time.unscaledDeltaTime * 3f);
             float hgt = Mathf.SmoothStep(0, 1, _bars) * 9f;
             if (_barTop != null) { _barTop.style.height = new Length(hgt, LengthUnit.Percent); _barBottom.style.height = new Length(hgt, LengthUnit.Percent); }
@@ -183,7 +186,7 @@ namespace GOA.Game
 
         void TickBig()
         {
-            if (_big.Count == 0 || Time.unscaledTime < _bigBusyUntil) return;
+            if (_big.Count == 0 || Time.unscaledTime < _bigBusyUntil || _modal.childCount > 0 || _timelineOpen) return; // wait for dialogs to close
             var (show, seconds) = _big.Dequeue();
             _bannerLayer.Q(className: "codex-reveal")?.RemoveFromHierarchy();
             _bannerEl?.RemoveFromHierarchy();

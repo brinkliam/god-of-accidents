@@ -68,6 +68,15 @@ namespace GOA.Game
                 yield return Shot("3_moment");
                 yield return new WaitForSeconds(1.6f);
                 yield return Shot("4_moment_later");
+                // the late goals: skip ahead twice
+                for (int k = 0; k < 3 && s.Challenge.state == ChallengeState.InProgress; k++)
+                {
+                    Note("skip ahead -> " + s.SkipToNextMilestone());
+                    yield return new WaitForSeconds(1.5f);
+                }
+                Note("challenge: " + s.Challenge.state + " " + s.Challenge.headline);
+                yield return new WaitForSeconds(2.5f);
+                yield return Shot("4b_after_skips");
             }
             else Note("guide never fired");
 
@@ -94,6 +103,12 @@ namespace GOA.Game
             DevTools.Cam(0, -8, 90, 30, 42);
             yield return new WaitForSeconds(3f);
             yield return Shot("7_noon");
+
+            // 5. the Web of History
+            typeof(UIRoot).GetMethod("OpenTimeline", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.Invoke(B.UI, null);
+            yield return new WaitForSeconds(1.5f);
+            yield return Shot("8_timeline");
+            typeof(UIRoot).GetMethod("CloseTimeline", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.Invoke(B.UI, null);
 
             Note($"done: codex reveals {codex}, dramatic moments {drama}");
             File.WriteAllLines(Path.Combine(Application.persistentDataPath, "goa_showcase.txt"), _log);

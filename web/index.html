@@ -21,8 +21,10 @@
       background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f2c46d' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'/%3E%3C/svg%3E"); }
     #fs:hover { background-color: rgba(60,45,20,.8); }
     /* on phones the power orbs span the bottom edge: keep the button clear of them, under the top bar */
-    @media (max-width: 760px) and (orientation: landscape) { #fs { right: auto; left: 10px; bottom: 10px; } }
-    @media (orientation: portrait) { #fs { bottom: auto; top: 44%; right: 6px; } }
+    /* phones: bottom-right, inside the safe area; clear of the timeline lane labels on the left and the HUD orbs in the middle */
+    @media (max-width: 760px) and (orientation: landscape) { #fs { right: calc(env(safe-area-inset-right) + 8px); bottom: calc(env(safe-area-inset-bottom) + 8px); } }
+    @media (orientation: portrait) { #fs { bottom: auto; top: calc(env(safe-area-inset-top) + 46%); right: calc(env(safe-area-inset-right) + 6px); } }
+    #safe { position: fixed; visibility: hidden; pointer-events: none; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
     #warning { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); max-width: 90vw; z-index: 6; font: 14px sans-serif; }
   </style>
 </head>
@@ -36,6 +38,7 @@
     </div>
     <button id="fs" title="Fullscreen" aria-label="Fullscreen"></button>
     <div id="warning"></div>
+    <div id="safe"></div>
   </div>
   <script>
     const stage = document.getElementById("stage");
@@ -64,15 +67,25 @@
       // saves and settings persist across visits without manual syncing
       autoSyncPersistentDataPath: true,
       // sharp but affordable: full density on desktop, capped on high-density phones
-      devicePixelRatio: Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2),
+      // sharp at any browser zoom on desktop; capped at 2 on phones to keep the GPU cool
+      devicePixelRatio: isMobile ? Math.min(window.devicePixelRatio || 1, 2) : undefined,
     };
 
     // The canvas follows the window. On some browsers the canvas keeps a stale size after leaving fullscreen
     // (a grey screen); nudging its size on every resize and fullscreen change forces Unity to resync.
+    // Notches and rounded corners: measure env(safe-area-inset-*) and tell the game, in canvas pixels.
+    function sendSafeArea() {
+      if (!window.unityInstance) return;
+      const s = getComputedStyle(document.getElementById("safe"));
+      const dpr = config.devicePixelRatio || window.devicePixelRatio || 1;
+      const v = [s.paddingLeft, s.paddingTop, s.paddingRight, s.paddingBottom].map(x => Math.round((parseFloat(x) || 0) * dpr));
+      window.unityInstance.SendMessage("GOA", "SafeArea", v.join(","));
+    }
     function fit() {
       canvas.style.width = stage.clientWidth + "px";
       canvas.style.height = stage.clientHeight + "px";
       requestAnimationFrame(() => { canvas.style.width = "100%"; canvas.style.height = "100%"; });
+      setTimeout(sendSafeArea, 120);
     }
     window.addEventListener("resize", fit);
     window.addEventListener("orientationchange", () => setTimeout(fit, 250));
