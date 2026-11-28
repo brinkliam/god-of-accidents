@@ -23,7 +23,7 @@
     /* on phones the power orbs span the bottom edge: keep the button clear of them, under the top bar */
     /* phones: bottom-right, inside the safe area; clear of the timeline lane labels on the left and the HUD orbs in the middle */
     @media (max-width: 760px) and (orientation: landscape) { #fs { right: calc(env(safe-area-inset-right) + 8px); bottom: calc(env(safe-area-inset-bottom) + 8px); } }
-    @media (orientation: portrait) { #fs { bottom: auto; top: calc(env(safe-area-inset-top) + 46%); right: calc(env(safe-area-inset-right) + 6px); } }
+    @media (orientation: portrait) { #fs { bottom: auto; top: calc(env(safe-area-inset-top) + 8px); right: calc(env(safe-area-inset-right) + 8px); } } /* top-right is free in the portrait bar */
     #safe { position: fixed; visibility: hidden; pointer-events: none; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
     #warning { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); max-width: 90vw; z-index: 6; font: 14px sans-serif; }
   </style>
@@ -79,7 +79,8 @@
       const s = getComputedStyle(document.getElementById("safe"));
       const dpr = config.devicePixelRatio || window.devicePixelRatio || 1;
       const v = [s.paddingLeft, s.paddingTop, s.paddingRight, s.paddingBottom].map(x => Math.round((parseFloat(x) || 0) * dpr));
-      window.unityInstance.SendMessage("GOA", "SafeArea", v.join(","));
+      // the fifth value is the pixel ratio Unity renders at: in a browser Screen.dpi is not reliable
+      window.unityInstance.SendMessage("GOA", "SafeArea", v.join(",") + "," + Math.round(dpr * 100));
     }
     function fit() {
       canvas.style.width = stage.clientWidth + "px";

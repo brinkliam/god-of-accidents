@@ -311,3 +311,13 @@ Label { color: rgb(248, 242, 228); font-size: 15px; white-space: normal; }
 .pbar-row { flex-direction: row; margin-top: 8px; }
 .pbtn { width: 46px; height: 46px; min-height: 46px; padding: 0; margin: 0 8px 0 0; border-radius: 12px; background-color: rgba(22, 18, 30, 0.85); }
 .portrait .leftcol { top: 116px; }
+/* main menu on short phone screens (landscape): a compact column that fits */
+.compact .title-xl { font-size: 42px; letter-spacing: 8px; }
+.compact .title-sub { font-size: 12px; letter-spacing: 2px; }
+.compact .menu-col { margin-top: 10px; }
+.compact .btn-menu { height: 44px; min-height: 44px; margin: 3px; font-size: 16px; }
+.compact .footer { bottom: 4px; }
+/* portrait menu title: smaller, never broken mid-word */
+.portrait .title-xl { font-size: 38px; letter-spacing: 6px; white-space: normal; }
+.portrait .title-sub { font-size: 13px; letter-spacing: 2px; margin-left: 12px; margin-right: 12px; }
+.portrait .btn-menu { height: 48px; margin: 5px; }

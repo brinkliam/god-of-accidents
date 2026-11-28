@@ -124,6 +124,14 @@ Branch `polish/round-3b`. Two must-fix problems:
 - Day 1 versus day 4 (seed 2026, same camera, `Screenshots/round3b/`): 34 → 42 people, Hamlet → Village Age, five building sites by day four. That run predates the faster cottages; the growth test now requires a finished new cottage by day four.
 - Close-ups show the siding, shingles and shutters.
 
+**Checked on a real phone** (moto g 2025, Chrome, 412 CSS px wide: its native width, no density changes, by agreement; the build was served from the laptop over USB). Screenshots are in `Screenshots/phone/`.
+- **Portrait:** the rebuilt top bar has no overlaps (clock row, then three buttons). The Goals/Chronicle drawer, slim energy row and four orbs all sit clear of each other. The game runs at full Living speed (2 h 41 min of game time in 65 s). With no input, the Chronicle filled with varied events (apples, a traveller arriving, a new rivalry).
+- **Fullscreen:** one tap enters it and the layout refits; Back leaves it cleanly, with no grey screen.
+- **Landscape:** the first build gave the phone the desktop layout (clock cut off, energy panel over the Chronicle), because Unity does not report the real pixel density in a browser. The page now sends its device pixel ratio with the safe-area insets, and any screen under 520 CSS px on its short side counts as a phone. Rechecked on the phone: compact layout, full clock, nothing overlapping. The landscape menu column was too tall and was tightened.
+- **Also fixed from the phone:** the portrait menu title breaking as "ACCIDEN/TS", and the portrait fullscreen button overlapping dialogs (it moved to the free top-right corner).
+- **360 and 390 px:** not tested on the phone (no density change); covered by the 430-wide Windows window.
+- **Not rechecked on the phone:** the final portrait tweaks (smaller menu title, fullscreen button moved to the top-right corner). The phone stayed in landscape for the last check.
+
 ## 2026-11-23 - Round 3: phones first
 
 Branch `polish/round-3`. Feedback came from a real phone, in portrait and landscape, with a notch.

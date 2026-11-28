@@ -205,9 +205,9 @@ namespace GOA.Game
         public void SafeArea(string csv)
         {
             var p = csv.Split(',');
-            if (p.Length != 4) return;
+            if (p.Length < 4) return;
             float F(int i) => float.TryParse(p[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0;
-            UI?.SetSafeInsets(new Vector4(F(0), F(1), F(2), F(3)));
+            UI?.SetSafeInsets(new Vector4(F(0), F(1), F(2), F(3)), p.Length >= 5 ? F(4) / 100f : 0f);
         }
 
         void OnApplicationQuit() => Services?.Shutdown();
