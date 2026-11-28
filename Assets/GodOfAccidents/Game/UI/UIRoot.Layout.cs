@@ -1,4 +1,5 @@
 using System;
+using GOA.Sim;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -199,6 +200,47 @@ namespace GOA.Game
             _guideLabel.style.top = p.y - 40;
             float pulse = 1f + Mathf.Sin(Time.unscaledTime * 6f) * 0.06f;
             _guideLabel.style.scale = new Scale(new Vector3(pulse, pulse, 1));
+        }
+
+        // ------------------------------------------------------------------ news from the vale (things that happen on their own)
+
+        SimEvent _newsPending;
+        float _newsNextAt;
+        VisualElement _newsEl;
+
+        void QueueNews(SimEvent e)
+        {
+            // town days always win the slot; otherwise the latest piece of news
+            if (_newsPending == null || e.type == SimEventType.TownEvent || _newsPending.type != SimEventType.TownEvent) _newsPending = e;
+        }
+
+        void TickNews()
+        {
+            if (_newsPending == null || Time.unscaledTime < _newsNextAt || _modal.childCount > 0 || _timelineOpen) return;
+            var e = _newsPending; _newsPending = null;
+            _newsNextAt = Time.unscaledTime + 6f;
+            _newsEl?.RemoveFromHierarchy();
+            var card = new VisualElement(); card.AddToClassList("news");
+            if (e.type == SimEventType.TownEvent) card.AddToClassList("news-town");
+            string kicker = e.type switch
+            {
+                SimEventType.TownEvent => "TOWN DAY", SimEventType.Arrival => "NEW IN THE VALE", SimEventType.Marriage => "A WEDDING",
+                SimEventType.Birth => "A BIRTH", SimEventType.Death => "A DEATH", SimEventType.FireStarted => "FIRE!",
+                SimEventType.Theft => "THIEF ABOUT", SimEventType.Sabotage => "MISCHIEF", SimEventType.Feud => "BAD BLOOD",
+                SimEventType.Construction => "BUILDING", _ => "IN THE VALE",
+            };
+            var text = new VisualElement { pickingMode = PickingMode.Ignore }; text.style.flexShrink = 1; text.style.flexGrow = 1;
+            text.Add(L(kicker, "news-kicker"));
+            text.Add(L(e.title, "news-title"));
+            foreach (var ch in text.Children()) ch.pickingMode = PickingMode.Ignore;
+            card.Add(text);
+            var pos = TerrainBuilder.Ground(e.pos);
+            card.Add(Btn("Look", () => { Rig.Follow = null; Rig.FocusOn(pos, 40, GameSettings.ReduceMotion ? 0.01f : 1.2f); card.RemoveFromHierarchy(); }, "btn-ghost", "news-look"));
+            _bannerLayer.Add(card);
+            _newsEl = card;
+            PopIn(card, 0.35f);
+            if (e.type == SimEventType.TownEvent) Audio?.Ui("begin");
+            FadeOutAndRemove(card, e.type == SimEventType.TownEvent ? 7000 : 4600, 500);
         }
     }
 }

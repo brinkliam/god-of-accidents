@@ -159,7 +159,7 @@ namespace GOA.Game
             g += new Vector4(20, 14, 4, 0.05f) * golden;             // golden hour glows
             // high sun washes colour out: push saturation and contrast and pull exposure down around midday
             float noon = (1 - night) * Mathf.Clamp01((sun - 22f) / 28f);
-            g += new Vector4(-2, 14, 12, -0.18f) * noon;
+            g += new Vector4(-2, 6, 8, -0.14f) * noon;
             g += new Vector4(-26, -18, 6, -0.25f) * night;           // moonlit blue
             f = Color.Lerp(f, new Color(0.82f, 0.9f, 1.12f), night * 0.6f);
             float k = 1 - Mathf.Exp(-Time.unscaledDeltaTime * 1.5f);

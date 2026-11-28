@@ -14,6 +14,12 @@ namespace GOA.Sim
         public float maxEnergy = 8;
         public float energyRegenPerDay = 1.5f;
         public int ambientPerDay = 7;          // small natural mishaps per day (the world lives without you)
+        public bool richLife = true;           // the full living village: 30+ life events, motives, town days, settlers
+        public int lifePerDay = 18;            // life events per day when richLife (about one every 20-40 s of real play)
+        public int growthCap = 55;             // settlers and the birth boost stop once the village is this big
+        public float energyPerHourEarly = 1.6f; // continuous regeneration (per in-game hour) for the first days ...
+        public float energyPerHourLate = 0.9f;  // ... and after
+        public float chainEnergy = 0.5f;       // refund for each link of a chain reaction you started
         public int maxInterventions;       // 0 = unlimited
         public double naturalSparkRate = 0.0006;
         public bool lensFirstInNest;
@@ -32,7 +38,7 @@ namespace GOA.Sim
                        "Without touching her, give Wren the chance to invent something that changes the vale - within 20 years, using at most 3 interventions.",
             fixedSeed = 1207,
             startEnergy = 6, maxEnergy = 6, energyRegenPerDay = 0.75f,
-            maxInterventions = 3,
+            maxInterventions = 3, richLife = false, energyPerHourEarly = 0, energyPerHourLate = 0, chainEnergy = 0,
             naturalSparkRate = 0.0006,
             deadlineYear = 21,
             isChallenge = true,
@@ -47,7 +53,7 @@ namespace GOA.Sim
                        "that traces back to your one act, within 15 years.",
             fixedSeed = 4242,
             startEnergy = 2, maxEnergy = 2, energyRegenPerDay = 0,
-            maxInterventions = 1,
+            maxInterventions = 1, richLife = false, energyPerHourEarly = 0, energyPerHourLate = 0, chainEnergy = 0,
             deadlineYear = 16,
             isChallenge = true,
         };
@@ -59,7 +65,7 @@ namespace GOA.Sim
             subtitle = "Divine energy overflows. Meddle freely.",
             briefing = "A bonus world with abundant energy. Nothing to win - just see how far one village can be pushed.",
             fixedSeed = 777,
-            startEnergy = 12, maxEnergy = 12, energyRegenPerDay = 6, ambientPerDay = 9,
+            startEnergy = 12, maxEnergy = 12, energyRegenPerDay = 6, ambientPerDay = 9, lifePerDay = 22, energyPerHourEarly = 2.4f, energyPerHourLate = 1.6f,
             isBonus = true,
         };
 

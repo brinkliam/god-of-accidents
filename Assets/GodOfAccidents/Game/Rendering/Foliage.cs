@@ -201,10 +201,10 @@ namespace GOA.Game
         {
             Density = quality;
             var paint = TerrainBuilder.BuildPaint(w);
-            var foliageMat = Mats.Stylized("foliage", wind: 1f, foliage: 1f, rim: 0.35f, wrap: 0.6f);
-            var trunkyMat = Mats.Stylized("foliage_pine", wind: 0.6f, foliage: 0.6f, rim: 0.3f, wrap: 0.55f);
-            var grassMat = Mats.Stylized("grass", wind: 1.6f, foliage: 1f, rim: 0.2f, wrap: 0.8f, snow: 0.6f);
-            var rockMat = Mats.Stylized("rock", rim: 0.15f, wrap: 0.35f);
+            var foliageMat = Mats.Stylized("foliage", wind: 1f, foliage: 1f, rim: 0.35f, wrap: 0.6f, detail: 2);
+            var trunkyMat = Mats.Stylized("foliage_pine", wind: 0.6f, foliage: 0.6f, rim: 0.3f, wrap: 0.55f, detail: 2);
+            var grassMat = Mats.Stylized("grass", wind: 1.6f, foliage: 1f, rim: 0.2f, wrap: 0.8f, snow: 0.6f, detail: 2);
+            var rockMat = Mats.Stylized("rock", rim: 0.15f, wrap: 0.35f, detail: 4);
 
             var pines = new[] { NewSet(PineMesh(1, 1f), trunkyMat, true, 900), NewSet(PineMesh(2, 1.25f), trunkyMat, true, 900), NewSet(PineMesh(3, 0.8f), trunkyMat, true, 900) };
             var broad = new[] { NewSet(BroadleafMesh(4, 1f, Palette.Leaf, Palette.Bark), foliageMat, true, 900), NewSet(BroadleafMesh(5, 1.2f, Palette.Leaf, Palette.Bark), foliageMat, true, 900),

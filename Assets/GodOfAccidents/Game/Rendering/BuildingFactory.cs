@@ -57,11 +57,15 @@ namespace GOA.Game
 
         static void Foundation(MeshKit k, float w, float d, Color c) => k.Box(new Vector3(0, 0.15f, 0), new Vector3(w + 0.3f, 0.6f, d + 0.3f), c);
 
+        static readonly Color Shutter = new Color(0.36f, 0.5f, 0.42f);
+
         static void Door(MeshKit k, float zFace, float x, float h = 1.9f, float w = 1f)
         {
             k.Sub(0);
             k.Box(new Vector3(x, h * 0.5f + 0.4f, zFace + 0.04f), new Vector3(w, h, 0.12f), Palette.Door);
             k.Box(new Vector3(x, h + 0.48f, zFace + 0.06f), new Vector3(w + 0.25f, 0.16f, 0.14f), Palette.Timber);
+            // a worn stone step
+            k.Box(new Vector3(x, 0.32f, zFace + 0.42f), new Vector3(w + 0.4f, 0.18f, 0.6f), Palette.StoneDark * 1.15f);
         }
 
         static void WindowZ(MeshKit k, float x, float y, float z, float dir, float w = 0.8f, float h = 0.8f)
@@ -71,6 +75,9 @@ namespace GOA.Game
             k.Sub(0);
             k.Box(new Vector3(x, y - h * 0.5f - 0.06f, z + 0.08f * dir), new Vector3(w + 0.2f, 0.1f, 0.18f), Palette.Timber);
             k.Box(new Vector3(x, y, z + 0.05f * dir), new Vector3(0.07f, h, 0.1f), Palette.Timber);
+            // shutters
+            k.Box(new Vector3(x - w * 0.5f - 0.2f, y, z + 0.06f * dir), new Vector3(0.34f, h + 0.08f, 0.06f), Shutter);
+            k.Box(new Vector3(x + w * 0.5f + 0.2f, y, z + 0.06f * dir), new Vector3(0.34f, h + 0.08f, 0.06f), Shutter);
         }
 
         static void WindowX(MeshKit k, float x, float y, float z, float dir, float w = 0.8f, float h = 0.8f)
@@ -79,6 +86,8 @@ namespace GOA.Game
             k.Box(new Vector3(x + 0.03f * dir, y, z), new Vector3(0.08f, h, w), Palette.Window);
             k.Sub(0);
             k.Box(new Vector3(x + 0.08f * dir, y - h * 0.5f - 0.06f, z), new Vector3(0.18f, 0.1f, w + 0.2f), Palette.Timber);
+            k.Box(new Vector3(x + 0.06f * dir, y, z - w * 0.5f - 0.2f), new Vector3(0.06f, h + 0.08f, 0.34f), Shutter);
+            k.Box(new Vector3(x + 0.06f * dir, y, z + w * 0.5f + 0.2f), new Vector3(0.06f, h + 0.08f, 0.34f), Shutter);
         }
 
         static void TimberFrame(MeshKit k, float w, float d, float y0, float h)
@@ -143,6 +152,10 @@ namespace GOA.Game
             r.chimney = new Vector3(cx, top + roofH * 1.25f + 0.4f, -d * 0.15f);
             Door(k, d * 0.5f, -w * 0.15f);
             WindowZ(k, w * 0.25f, 1.7f, d * 0.5f, 1);
+            // a flower box under the front window
+            k.Box(new Vector3(w * 0.25f, 1.12f, d * 0.5f + 0.22f), new Vector3(0.95f, 0.2f, 0.26f), Palette.Timber * 1.2f);
+            for (int f = 0; f < 4; f++)
+                k.Box(new Vector3(w * 0.25f - 0.33f + f * 0.22f, 1.28f, d * 0.5f + 0.22f), new Vector3(0.14f, 0.14f, 0.14f), f % 2 == 0 ? new Color(0.85f, 0.25f, 0.3f) : new Color(0.95f, 0.8f, 0.3f));
             WindowZ(k, -w * 0.25f, 1.7f, -d * 0.5f, -1);
             WindowZ(k, w * 0.2f, 1.7f, -d * 0.5f, -1);
             WindowX(k, w * 0.5f, 1.7f, 0, 1);

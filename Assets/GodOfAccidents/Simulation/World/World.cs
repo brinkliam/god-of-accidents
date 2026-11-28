@@ -18,7 +18,8 @@ namespace GOA.Sim
         Weather = 1, Wind, Cargo, Trip, Notice, Pick, Romance, Birth, Death, Occupation, Traits, Evening,
         Spot, SubMove, Ignite, Spread, Lightning, Invention, Pray, Merchant, Emigrate, Gamble, Rescue, Fight,
         NaturalSpark, Meet, LightningHour, Lunch, Festival, Build, Courtship, WindIgnite, Hit,
-        Ambient, AmbientPick, AmbientFollow
+        Ambient, AmbientPick, AmbientFollow,
+        Life, LifePick, LifeWords, Town, Settler, EnergyBonus
     }
 
     /// <summary>
@@ -80,6 +81,9 @@ namespace GOA.Sim
             Scenario = scenario ?? ScenarioDef.Sandbox;
             Ledger.OnRecorded += e =>
             {
+                // every link of a chain reaction the player started refunds a little energy
+                if (Scenario.chainEnergy > 0 && e.roots.Length > 0 && e.causes.Length > 0 && e.magnitude >= 2)
+                    Energy = Math.Min(Scenario.maxEnergy, Energy + Scenario.chainEnergy);
                 if (e.magnitude >= 2 || e.IsIntervention) Chronicle.Add(e.id);
                 OnEvent?.Invoke(e);
             };
@@ -210,6 +214,10 @@ namespace GOA.Sim
                 case TaskKind.Lightning: LightningStrike(); break;
                 case TaskKind.Ambient: AmbientAccident(task.a); break;
                 case TaskKind.AmbientFollow: AmbientFollow(task.a, task.b, task.c); break;
+                case TaskKind.Life: LifeEvent(task.a); break;
+                case TaskKind.LifeFollow: LifeFollow(task.a, task.b, task.c); break;
+                case TaskKind.TownEvent: RunTownEvent(task.a); break;
+                case TaskKind.EnergyTick: EnergyTick(); break;
             }
         }
 

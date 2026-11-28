@@ -65,7 +65,9 @@ namespace GOA.Sim
         EraChange, Emigration, Famine, Storm, LightningStrike, Discovery, PopulationMilestone,
         ChallengeComplete, Glimpse,
         // ambient life
-        Friendship, Mishap
+        Friendship, Mishap,
+        // the living village (round 3)
+        Theft, Sabotage, Feud, Arrival, TownEvent, Celebration
     }
 
     [Serializable]

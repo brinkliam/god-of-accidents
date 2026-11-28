@@ -51,6 +51,7 @@ namespace GOA.Sim
             Schedule(SimTime.Day, TaskKind.DailyTick);
             Schedule(Time + 30 * SimTime.Minute, TaskKind.NoticeScan);
             ScheduleAmbientDay(Time, true);
+            if (Scenario.energyPerHourEarly > 0) Schedule(Time + 6 * SimTime.Minute, TaskKind.EnergyTick);
         }
 
         static float FacingTo(Vec2 from, Vec2 to) => (to - from).Angle;

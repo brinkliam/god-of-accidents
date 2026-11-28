@@ -53,6 +53,28 @@ namespace GOA.Game
             top.Add(right);
             _hud.Add(top);
 
+            // ---------- portrait top bar: its own two-row layout, not the landscape bar squeezed
+            // row 1: a short clock (tap for the vale's vital signs); row 2: at most four 46px buttons with 8px gaps
+            var pbar = new VisualElement(); pbar.AddToClassList("pbar"); pbar.pickingMode = PickingMode.Ignore;
+            var pclockChip = new VisualElement(); pclockChip.AddToClassList("pbar-clock");
+            _pclock = L("", "clock"); _pspeed = L("", "pbar-speed");
+            pclockChip.Add(_pclock); pclockChip.Add(_pspeed);
+            pclockChip.RegisterCallback<ClickEvent>(_ =>
+            {
+                var w = S.World; if (w == null) return;
+                Audio?.Ui("select");
+                Toast($"{_weather.text}  ·  {_pop.text}  ·  {_food.text}  ·  {_prosperity.text}");
+            });
+            pbar.Add(pclockChip);
+            var prow = new VisualElement(); prow.AddToClassList("pbar-row"); prow.pickingMode = PickingMode.Ignore;
+            _pplay = IconBtn("pause", () => S.TogglePause(), "Pause / play", 18, "pbtn");
+            _pfast = IconBtn("play3", () => S.SetSpeed(S.SpeedIndex >= GameSession.Speeds.Length - 1 ? 1 : Mathf.Max(1, S.SpeedIndex + 1)), "Faster (cycles)", 18, "pbtn");
+            prow.Add(_pplay);
+            prow.Add(_pfast);
+            prow.Add(IconBtn("menu", ShowPause, "Menu: history, codex, settings", 18, "pbtn"));
+            pbar.Add(prow);
+            _hud.Add(pbar);
+
             // ---------- objective
             var leftCol = new VisualElement { pickingMode = PickingMode.Ignore };
             leftCol.AddToClassList("leftcol");
@@ -180,6 +202,13 @@ namespace GOA.Game
             _prosperity.text = $"Wealth {(int)(w.Prosperity * 100)}%";
             foreach (var (b, idx) in _speedButtons) b.EnableInClassList("btn-on", idx == S.SpeedIndex);
             _speedName.text = GameSession.SpeedNames[S.SpeedIndex];
+            if (_pclock != null)
+            {
+                _pclock.text = $"Y{SimTime.Year1(t)} · {SimTime.SeasonOf(t).ToString().Substring(0, 3)} {SimTime.DayOfSeason(t)} · {hr:00}:{mn:00}";
+                _pspeed.text = GameSession.SpeedNames[S.SpeedIndex];
+                (_pplay.Q<UIIcon>())?.Set(S.SpeedIndex == 0 ? "play1" : "pause");
+                _pfast.EnableInClassList("btn-on", S.SpeedIndex >= 2);
+            }
             RefreshPowers();
             float max = w.Scenario.maxEnergy;
             _energyFill.style.width = new Length(Mathf.Clamp01(w.Energy / Mathf.Max(1, max)) * 100, LengthUnit.Percent);

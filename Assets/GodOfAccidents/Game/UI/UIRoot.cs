@@ -24,7 +24,8 @@ namespace GOA.Game
         readonly List<(Button b, int idx)> _speedButtons = new List<(Button, int)>();
         readonly Dictionary<PowerType, VisualElement> _powerButtons = new Dictionary<PowerType, VisualElement>();
         Label _floatName;
-        Button _energyAdBtn, _glimpseBtn, _skipBtn;
+        Button _energyAdBtn, _glimpseBtn, _skipBtn, _pplay, _pfast;
+        Label _pclock, _pspeed;
         float _hudTick, _inspectorTick;
         int _goalsDone = -1;
         readonly HashSet<string> _goalsSeen = new HashSet<string>();
@@ -193,6 +194,7 @@ namespace GOA.Game
             TickVeil();
             TickSnapLabel();
             TickGuideLabel();
+            TickNews();
             if (_adTick != null && _adTick()) _adTick = null;
             _hudTick -= Time.unscaledDeltaTime;
             if (_hudTick <= 0 && S.Mode != SessionMode.Menu) { _hudTick = 0.15f; RefreshHud(); }
@@ -302,6 +304,7 @@ namespace GOA.Game
             if (S.Mode == SessionMode.Menu) return;
             if (e.magnitude >= 2 || e.IsIntervention || (e.roots.Length > 0 && e.magnitude >= 1)) AddChronicle(e);
             Audio?.SimEvent(e, e.hasPos ? TerrainBuilder.Ground(e.pos) : (Vector3?)null);
+            if (S.Mode == SessionMode.Playing && GameSession.IsNews(e)) QueueNews(e);
         }
 
         Color HueFor(SimEvent e)

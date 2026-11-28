@@ -83,7 +83,7 @@ namespace GOA.Game
         {
             Quality = quality;
             _static = new GameObject("Static").transform; _static.SetParent(transform, false);
-            var terrainMat = Mats.Stylized("terrain", foliage: 1f, rim: 0.03f, wrap: 0.3f, uvMask: true);
+            var terrainMat = Mats.Stylized("terrain", foliage: 1f, rim: 0.03f, wrap: 0.3f, uvMask: true, detail: 3);
             TerrainBuilder.Build(w, _static, terrainMat, quality >= 0.75f ? 1f : 0.7f);
             WaterBuilder.Build(_static);
             Foliage = new Foliage();
@@ -187,7 +187,7 @@ namespace GOA.Game
 
         void BuildCrops(World w)
         {
-            _cropMat = Mats.Stylized("crops", wind: 2.4f, foliage: 0.3f, rim: 0.2f, wrap: 0.7f, snow: 0.5f);
+            _cropMat = Mats.Stylized("crops", wind: 2.4f, foliage: 0.3f, rim: 0.2f, wrap: 0.7f, snow: 0.5f, detail: 2);
             _cropStage = new[]
             {
                 Foliage.CropMesh(1, Palette.WheatGreen * 1.1f, 0.25f),
@@ -309,6 +309,7 @@ namespace GOA.Game
             TickSelection(t, dt);
             TickOpportunities(dt);
             TickArmedTargets(t);
+            TickTownDay(dt);
 
             if (Foliage != null) Foliage.Draw(cam);
             DrawCrops(t, cam);
@@ -492,6 +493,86 @@ namespace GOA.Game
             }
         }
 
+
+        // ------------------------------------------------------------------ town days: the map changes
+
+        GameObject _fairDecor, _royalDecor;
+        Transform _river;
+        float _riverBaseY = float.NaN, _flood;
+
+        GameObject BuildDecor(string name, bool royal)
+        {
+            var k = new MeshKit();
+            var green = World.Nav.Node(World.Nav["Green"]).pos;
+            var g = TerrainBuilder.Ground(green.x, green.z);
+            if (!royal)
+            {
+                // four stalls with striped awnings around the green
+                Color[] awn = { new Color(0.85f, 0.25f, 0.22f), new Color(0.25f, 0.45f, 0.8f), new Color(0.9f, 0.75f, 0.25f), new Color(0.35f, 0.65f, 0.35f) };
+                for (int i = 0; i < 4; i++)
+                {
+                    float a = i * Mathf.PI * 0.5f + 0.4f;
+                    var c = g + new Vector3(Mathf.Cos(a) * 9f, 0, Mathf.Sin(a) * 9f);
+                    k.Box(c + new Vector3(0, 0.5f, 0), new Vector3(2.2f, 1f, 1.2f), Palette.Timber * 1.3f);
+                    foreach (var sx in new[] { -1f, 1f }) foreach (var sz in new[] { -1f, 1f })
+                        k.Box(c + new Vector3(sx * 1.05f, 1.2f, sz * 0.55f), new Vector3(0.1f, 2.4f, 0.1f), Palette.Timber);
+                    for (int s = 0; s < 5; s++)
+                        k.Box(c + new Vector3(-1.0f + s * 0.5f, 2.45f, 0), new Vector3(0.5f, 0.12f, 1.5f), s % 2 == 0 ? awn[i] : Color.white * 0.95f);
+                    k.Box(c + new Vector3(-0.5f, 1.12f, 0), new Vector3(0.4f, 0.25f, 0.4f), awn[(i + 1) % 4]);
+                    k.Box(c + new Vector3(0.5f, 1.12f, 0.1f), new Vector3(0.5f, 0.2f, 0.3f), Palette.Wheat);
+                }
+                // bunting: a ring of little flags on poles
+                for (int i = 0; i < 6; i++)
+                {
+                    float a0 = i * Mathf.PI / 3f, a1 = (i + 1) * Mathf.PI / 3f;
+                    var p0 = g + new Vector3(Mathf.Cos(a0) * 13f, 0, Mathf.Sin(a0) * 13f);
+                    var p1 = g + new Vector3(Mathf.Cos(a1) * 13f, 0, Mathf.Sin(a1) * 13f);
+                    k.Box(p0 + Vector3.up * 1.75f, new Vector3(0.12f, 3.5f, 0.12f), Palette.Timber);
+                    for (int f = 1; f < 8; f++)
+                    {
+                        float u = f / 8f;
+                        var q = Vector3.Lerp(p0, p1, u) + Vector3.up * (3.3f - Mathf.Sin(u * Mathf.PI) * 0.6f);
+                        k.Box(q, new Vector3(0.28f, 0.32f, 0.04f), awn[(i + f) % 4]);
+                    }
+                }
+            }
+            else
+            {
+                // royal visit: tall banners in blue and gold along the road into the green
+                for (int i = 0; i < 6; i++)
+                {
+                    var c = g + new Vector3(-12f + i * 4.8f, 0, i % 2 == 0 ? -7f : 7f);
+                    k.Box(c + Vector3.up * 2.6f, new Vector3(0.14f, 5.2f, 0.14f), Palette.Timber * 0.8f);
+                    k.Box(c + new Vector3(0, 4.1f, 0.0f), new Vector3(0.9f, 1.8f, 0.05f), new Color(0.18f, 0.25f, 0.62f));
+                    k.Box(c + new Vector3(0, 4.1f, 0.03f), new Vector3(0.35f, 0.35f, 0.05f), new Color(0.95f, 0.78f, 0.25f));
+                    k.Box(c + new Vector3(0, 5.25f, 0), new Vector3(0.22f, 0.22f, 0.22f), new Color(0.95f, 0.78f, 0.25f));
+                }
+            }
+            var go = new GameObject(name);
+            go.transform.SetParent(transform, false);
+            go.AddComponent<MeshFilter>().sharedMesh = k.ToMesh(name);
+            go.AddComponent<MeshRenderer>().sharedMaterial = Mats.Stylized("props", rim: 0.3f);
+            return go;
+        }
+
+        void TickTownDay(float dt)
+        {
+            var w = World;
+            if (w == null) return;
+            bool fair = w.IsTownDay(TownKind.Fair), royal = w.IsTownDay(TownKind.RoyalVisit), flood = w.IsTownDay(TownKind.Flood);
+            if (fair && !_fairDecor) _fairDecor = BuildDecor("FairDecor", false);
+            if (royal && !_royalDecor) _royalDecor = BuildDecor("RoyalDecor", true);
+            if (_fairDecor && _fairDecor.activeSelf != fair) _fairDecor.SetActive(fair);
+            if (_royalDecor && _royalDecor.activeSelf != royal) _royalDecor.SetActive(royal);
+            // the river swells over the low meadows on a flood day and sinks back afterwards
+            if (!_river && _static) _river = _static.Find("River");
+            if (_river)
+            {
+                if (float.IsNaN(_riverBaseY)) _riverBaseY = _river.localPosition.y;
+                _flood = Mathf.MoveTowards(_flood, flood ? 1f : 0f, dt * 0.25f);
+                var lp = _river.localPosition; lp.y = _riverBaseY + _flood * 0.9f; _river.localPosition = lp;
+            }
+        }
         void TickArmedTargets(double t)
         {
             int n = 0;
@@ -569,6 +650,7 @@ namespace GOA.Game
         {
             if (!e.hasPos) return;
             var p = TerrainBuilder.Ground(e.pos);
+            if (GameSession.IsNews(e)) { RippleFx.Spawn(p, Palette.FateCool, e.type == SimEventType.TownEvent ? 22 : 9); Burst(_sparkles, p + Vector3.up * 2f, 30); }
             switch (e.type)
             {
                 case SimEventType.Intervention:
@@ -779,7 +861,7 @@ namespace GOA.Game
                 _mr = _go.AddComponent<MeshRenderer>();
                 _mats ??= new[]
                 {
-                    Mats.Stylized("building", rim: 0.18f, wrap: 0.22f, gloss: 0.04f),
+                    Mats.Stylized("building", rim: 0.18f, wrap: 0.22f, gloss: 0.04f, detail: 1),
                     Mats.Emissive("windows", Palette.WindowGlow * 2.6f, 1f),
                     Mats.Emissive("hot", new Color(2.6f, 1.0f, 0.3f), 0f),
                 };

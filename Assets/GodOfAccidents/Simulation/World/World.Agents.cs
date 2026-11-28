@@ -80,6 +80,10 @@ namespace GOA.Sim
             if (c.occupation == Occupation.Toddler) return new Plan(ActivityKind.Idle, home, At(bed));
             if (h < 7) return new Plan(ActivityKind.Eat, home, At(7));
 
+            // town days (fair, flood, plague scare, royal visit) bend everyone's plans
+            var town = TownPlan(c, h, dayIdx, home, age, bed, At);
+            if (town.HasValue) return town.Value;
+
             // a broken well sends one adult per household down to the river for water
             if (WellBroken && age >= 14 && h < 7.75 && IsWaterCarrier(c))
                 return new Plan(ActivityKind.Fetch, Nav["Riverbank"], At(7.75));

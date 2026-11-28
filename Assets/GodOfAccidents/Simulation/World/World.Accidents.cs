@@ -171,6 +171,8 @@ namespace GOA.Sim
                 BuildingType.Windmill => 70f, BuildingType.Well => 16f, BuildingType.Granary => 40f, BuildingType.Wall => 120f,
                 _ => 50f
             };
+            // the living village raises cottages quickly: neighbours lend a hand, so growth shows within days
+            if (Scenario.richLife && b.type == BuildingType.House) b.workRequired *= 0.35f;
             b.causeEventId = cause;
             Projects.Add(new ConstructionProject { buildingId = b.id, causeEventId = cause });
             if (rebuild) b.tier = HouseTierForEra();

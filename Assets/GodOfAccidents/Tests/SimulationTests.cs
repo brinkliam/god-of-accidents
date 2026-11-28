@@ -495,5 +495,97 @@ namespace GOA.Tests
             Assert.IsTrue(wren.relations.Values.Any(x => x.kind == RelationKind.Mentor), "following the hint should start Wren's apprenticeship");
             Assert.IsTrue(Challenges.Evaluate(t.World).steps[0].done, "and tick the first goal");
         }
+
+        static readonly SimEventType[] LifeTypes =
+        {
+            SimEventType.Mishap, SimEventType.Brawl, SimEventType.Theft, SimEventType.Sabotage, SimEventType.Feud, SimEventType.Arrival,
+            SimEventType.TownEvent, SimEventType.Celebration, SimEventType.Marriage, SimEventType.Courtship, SimEventType.Rivalry,
+            SimEventType.FoodLoss, SimEventType.Storm, SimEventType.Injury, SimEventType.Heroism, SimEventType.Rescue, SimEventType.Gamble,
+            SimEventType.Meeting, SimEventType.ItemFound, SimEventType.Construction, SimEventType.Birth, SimEventType.Death, SimEventType.Friendship,
+        };
+
+        [TestCase(1UL)]
+        [TestCase(2026UL)]
+        [TestCase(12251UL)]
+        public void AmbientEventsEvery20To40SecondsWithNoInput(ulong seed)
+        {
+            // five real minutes at Living speed (120x) is ten in-game hours
+            var w = new World(seed);
+            w.AdvanceTo(World.StartTime + 10 * SimTime.Hour);
+            var events = w.Ledger.Events.Where(e => e.magnitude >= 2 && e.roots.Length == 0 && LifeTypes.Contains(e.type)).ToList();
+            TestContext.WriteLine($"seed {seed}: {events.Count} Chronicle-level events in 5 real minutes with no input");
+            Assert.GreaterOrEqual(events.Count, 8, "one every 20-40 s means at least 8 in five minutes");
+            // and the gaps: no silence longer than ~45 s (90 in-game minutes) in daytime
+            var times = events.Select(e => e.time).OrderBy(t => t).ToList();
+            for (int i = 1; i < times.Count; i++) Assert.LessOrEqual(times[i] - times[i - 1], 100 * SimTime.Minute, "a long quiet stretch at " + SimTime.Format(times[i - 1]));
+        }
+
+        [Test]
+        public void LifeEventsDoNotRepeat()
+        {
+            var w = new World(4242 + 1);
+            w.AdvanceTo(World.StartTime + 5 * SimTime.Day);
+            var lines = w.Ledger.Events.Where(e => e.roots.Length == 0 && e.magnitude >= 2).Select(e => e.title).ToList();
+            for (int i = 1; i < lines.Count; i++) Assert.AreNotEqual(lines[i - 1], lines[i], "the same line twice in a row");
+            Assert.GreaterOrEqual(w.Ledger.Events.Select(e => e.type).Distinct().Count(), 18, "plenty of different kinds of thing happen");
+        }
+
+        [TestCase(1UL)]
+        [TestCase(2026UL)]
+        public void TheVillageGrowsByDayFour(ulong seed)
+        {
+            var w = new World(seed);
+            int pop1 = w.Population;
+            int houses1 = w.Buildings.Count(b => b.type == BuildingType.House && b.Complete);
+            w.AdvanceTo(World.StartTime + 3 * SimTime.Day + 6 * SimTime.Hour);
+            int pop4 = w.Population;
+            int houses4 = w.Buildings.Count(b => b.type == BuildingType.House && b.Complete);
+            int sites = w.Buildings.Count(b => b.type == BuildingType.House && !b.Complete && b.buildProgress > 0);
+            TestContext.WriteLine($"seed {seed}: population {pop1} -> {pop4}, finished houses {houses1} -> {houses4}, houses under construction {sites}");
+            Assert.GreaterOrEqual(pop4 - pop1, 3, "settlers and babies");
+            Assert.GreaterOrEqual(houses4 - houses1, 1, "at least one new cottage is finished by day four");
+        }
+
+        [Test]
+        public void GrudgesBuildOnEachOther()
+        {
+            // across a few seeds, a sabotage traces to a rivalry and a feud traces to a sabotage
+            bool sabotageFromGrudge = false, feudFromSabotage = false;
+            foreach (ulong seed in new ulong[] { 1, 2, 3, 5, 8, 13 })
+            {
+                var w = new World(seed);
+                w.AdvanceTo(World.StartTime + 12 * SimTime.Day);
+                foreach (var e in w.Ledger.Events)
+                {
+                    if (e.type == SimEventType.Sabotage && e.causes.Any(c => c >= 0 && (w.Ledger.Get(c).type == SimEventType.Rivalry || w.Ledger.Get(c).type == SimEventType.Brawl))) sabotageFromGrudge = true;
+                    if (e.type == SimEventType.Feud && e.causes.Any(c => c >= 0 && w.Ledger.Get(c).type == SimEventType.Sabotage)) feudFromSabotage = true;
+                }
+            }
+            Assert.IsTrue(sabotageFromGrudge, "a grudge should lead to sabotage");
+            Assert.IsTrue(feudFromSabotage, "sabotage should lead to a feud");
+        }
+
+        [Test]
+        public void OneTownDayEachDay()
+        {
+            var w = new World(99);
+            w.AdvanceTo(World.StartTime + 5 * SimTime.Day);
+            var byDay = w.Ledger.Events.Where(e => e.type == SimEventType.TownEvent).GroupBy(e => SimTime.DayIndex(e.time)).ToList();
+            Assert.GreaterOrEqual(byDay.Count, 5);
+            Assert.IsTrue(byDay.All(g => g.Count() == 1));
+        }
+
+        [Test]
+        public void EnergyLetsYouActEvery20Seconds()
+        {
+            // spend a Nudge's worth every 36 in-game minutes (18 s of real play) for two hours: never blocked
+            var w = new World(7);
+            for (int i = 0; i < 12; i++)
+            {
+                w.AdvanceTo(World.StartTime + 30 * SimTime.Minute + i * 36 * SimTime.Minute);
+                Assert.GreaterOrEqual(w.Energy, 1f, $"out of energy after {i} actions");
+                w.Energy -= 1f;
+            }
+        }
     }
 }

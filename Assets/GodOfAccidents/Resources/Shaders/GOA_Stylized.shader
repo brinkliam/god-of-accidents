@@ -15,6 +15,7 @@ Shader "GOA/Stylized"
         _Gloss ("Gloss", Range(0,1)) = 0.05
         _NightGlow ("Night-only emission", Range(0,1)) = 0
         _UVMask ("Use UV.x as season/snow mask", Range(0,1)) = 0
+        _Detail ("Surface detail (0 none, 1 building, 2 leaves, 3 ground, 4 rock)", Float) = 0
     }
     SubShader
     {
@@ -34,6 +35,7 @@ Shader "GOA/Stylized"
             half _Gloss;
             half _NightGlow;
             half _UVMask;
+            half _Detail;
         CBUFFER_END
 
         float4 _GOA_WindDir;      // xz direction, w = strength
@@ -43,6 +45,91 @@ Shader "GOA/Stylized"
         half4 _GOA_AmbientSky;
         half4 _GOA_AmbientGround;
         half4 _GOA_RimColor;
+
+        // ---- procedural surface detail (no textures needed): world-space patterns, faded with distance
+        float GoaHash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+        float GoaNoise(float2 p)
+        {
+            float2 i = floor(p), f = frac(p);
+            f = f * f * (3.0 - 2.0 * f);
+            float a = GoaHash(i), b = GoaHash(i + float2(1, 0)), c = GoaHash(i + float2(0, 1)), d = GoaHash(i + float2(1, 1));
+            return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+        }
+
+        half GoaDetail(half mode, float3 p, half3 n, half3 albedo, float dist)
+        {
+            half shade = 1.0;
+            half nearK = saturate(1.0 - (dist - 35.0) / 160.0);   // fine patterns fade out before they can shimmer
+            if (mode < 0.5) return 1.0;
+            if (mode < 1.5)
+            {
+                // buildings
+                float2 t = normalize(float2(-n.z, n.x) + 1e-4);
+                float u = dot(p.xz, t);
+                if (abs(n.y) < 0.35)
+                {
+                    half sat = max(albedo.r, max(albedo.g, albedo.b)) - min(albedo.r, min(albedo.g, albedo.b));
+                    if (albedo.r > albedo.g * 1.3 && albedo.r > 0.25)
+                    {
+                        // brick: small courses, offset every other row
+                        float row = p.y * 5.6; float rr = floor(row);
+                        float cu = u * 2.6 + rr * 0.5;
+                        half mortar = (frac(row) < 0.12 || frac(cu) < 0.06) ? 0.72 : 1.0;
+                        shade = mortar * (0.88 + 0.2 * GoaHash(float2(floor(cu), rr)));
+                    }
+                    else if (sat < 0.07)
+                    {
+                        // stone: running-bond blocks
+                        float row = p.y * 2.3; float rr = floor(row);
+                        float cu = u * 1.25 + rr * 0.5;
+                        half mortar = (frac(row) < 0.08 || frac(cu) < 0.05) ? 0.76 : 1.0;
+                        shade = mortar * (0.9 + 0.18 * GoaHash(float2(floor(cu), rr)));
+                    }
+                    else
+                    {
+                        // lap siding: a shadow line under each board, staggered butt joints, a little grain
+                        float row = p.y * 3.6; float rr = floor(row);
+                        shade = lerp(0.76, 1.04, smoothstep(0.0, 0.28, frac(row)));
+                        if (frac(u * 0.42 + rr * 0.37) < 0.014) shade *= 0.84;
+                        shade *= 1.0 + (GoaNoise(float2(u * 5.0, row * 0.6)) - 0.5) * 0.09;
+                    }
+                }
+                else if (n.y < 0.97)
+                {
+                    // shingles: staggered courses down the slope, each tile slightly different
+                    float row = p.y * 4.4; float rr = floor(row);
+                    float cu = u * 2.4 + rr * 0.5;
+                    shade = lerp(0.7, 1.05, smoothstep(0.0, 0.38, frac(row)));
+                    if (frac(cu) < 0.07) shade *= 0.82;
+                    shade *= 0.86 + 0.24 * GoaHash(float2(floor(cu), rr));
+                }
+                return lerp(1.0, shade, nearK);
+            }
+            if (mode < 2.5)
+            {
+                // leaves: soft clumps, a few bright leaves, darker undersides
+                float2 q = float2(p.x + p.y * 0.7, p.z - p.y * 0.55);
+                half clumps = smoothstep(0.3, 0.78, GoaNoise(q * 1.5));
+                shade = lerp(0.8, 1.13, clumps) * lerp(0.86, 1.0, saturate(n.y * 0.5 + 0.5));
+                half speck = GoaHash(floor(q * 9.0));
+                shade *= lerp(1.0, speck > 0.92 ? 1.16 : (speck < 0.06 ? 0.86 : 1.0), nearK);
+                return shade;
+            }
+            if (mode < 3.5)
+            {
+                // ground: broad patches, mid tufts, blade streaks and speckle
+                half g1 = GoaNoise(p.xz * 0.33);
+                half g2 = GoaNoise(p.xz * 1.9);
+                half streak = GoaNoise(float2(p.x * 6.5 + p.z * 2.1, p.z * 0.9 - p.x * 0.4));
+                shade = 0.88 + 0.14 * g1 + 0.08 * g2;
+                shade += (streak - 0.5) * 0.12 * nearK;
+                half sp = GoaHash(floor(p.xz * 5.5));
+                shade *= lerp(1.0, sp > 0.9 ? 1.08 : (sp < 0.08 ? 0.92 : 1.0), nearK);
+                return shade;
+            }
+            // rock and bark: mottled
+            return 0.86 + 0.22 * GoaNoise(p.xz * 1.7 + p.y * 1.3);
+        }
 
         float3 ApplyWind(float3 positionWS, half weight)
         {
@@ -125,6 +212,7 @@ Shader "GOA/Stylized"
                     albedo *= lerp(1.0, lerp(0.86, 1.12, i.variation), 1 - _UVMask);
                     albedo = lerp(albedo, albedo * _GOA_SeasonTint.rgb * 1.6, _GOA_SeasonTint.a * _Foliage * i.mask);
                 }
+                albedo *= GoaDetail(_Detail, i.positionWS, n, albedo, length(_WorldSpaceCameraPos - i.positionWS));
                 half snow = saturate((n.y - 0.45) * 2.5) * _GOA_Snow * _SnowAmount * lerp(1.0, saturate(i.mask + 0.35), _UVMask);
                 albedo = lerp(albedo, half3(0.93, 0.95, 1.0), snow);
 

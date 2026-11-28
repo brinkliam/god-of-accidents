@@ -110,6 +110,38 @@ namespace GOA.Game
             yield return Shot("8_timeline");
             typeof(UIRoot).GetMethod("CloseTimeline", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.Invoke(B.UI, null);
 
+            // 6. the living village: day one versus day four, same camera
+            Note(DevTools.Start("sandbox", 2026));
+            yield return null;
+            Note(DevTools.Skip(6.0));
+            DevTools.Speed(0);
+            DevTools.Cam(2, -4, 105, 30, 50);
+            yield return new WaitForSeconds(3f);
+            yield return Shot("9_day1_noon");
+            Note($"day 1: population {s.World.Population}, buildings {s.World.Buildings.Count(b => b.Complete)}, sites {s.World.Buildings.Count(b => !b.Complete && !b.destroyed)}");
+            Note(DevTools.Skip(72.0));
+            DevTools.Speed(0);
+            DevTools.Cam(2, -4, 105, 30, 50);
+            yield return new WaitForSeconds(4f);
+            yield return Shot("10_day4_noon");
+            Note($"day 4: population {s.World.Population}, buildings {s.World.Buildings.Count(b => b.Complete)}, sites {s.World.Buildings.Count(b => !b.Complete && !b.destroyed)}");
+
+            // 7. optional: five real minutes at Living speed with no input, counting what the world does on its own
+            if (System.Environment.GetCommandLineArgs().Contains("-goaCount"))
+            {
+                Note(DevTools.Start("sandbox", 777));
+                yield return null;
+                DevTools.Speed(1);
+                int news = 0, chron = 0;
+                System.Action<SimEvent> count = e => { if (e.roots.Length == 0 && e.magnitude >= 2) { chron++; if (GameSession.IsNews(e)) news++; } };
+                s.OnEvent += count;
+                float end = Time.realtimeSinceStartup + 300f;
+                while (Time.realtimeSinceStartup < end) yield return null;
+                s.OnEvent -= count;
+                Note($"five real minutes, no input: {chron} Chronicle events ({news} shown as news), game clock {SimTime.Format(s.World.Time)}");
+                yield return Shot("11_after_5min");
+            }
+
             Note($"done: codex reveals {codex}, dramatic moments {drama}");
             File.WriteAllLines(Path.Combine(Application.persistentDataPath, "goa_showcase.txt"), _log);
             yield return new WaitForSeconds(1);

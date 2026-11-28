@@ -384,7 +384,7 @@ namespace GOA.Sim
                 int kids = 0;
                 foreach (var k in m.children) if (GetCitizen(k).IsActive) kids++;
                 if (kids >= 5) continue;
-                double p = 0.011 * (DaysOfFood > 5 ? 1 : 0.25) * (Policy == Policy.Commons ? 1.2 : 1);
+                double p = 0.011 * (DaysOfFood > 5 ? 1 : 0.25) * (Policy == Policy.Commons ? 1.2 : 1) * (Scenario.richLife && Population < Scenario.growthCap ? 2.5 : 1); // a growing village, up to a point
                 if (!Rand.Chance(p, Seed, day, m.id, 0, (int)Salt.Birth)) continue;
 
                 var rel = m.Rel(f.id);

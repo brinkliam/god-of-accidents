@@ -31,6 +31,7 @@ namespace GOA.Sim
 
         void ScheduleAmbientDay(long now, bool firstDay)
         {
+            if (Scenario.richLife) { ScheduleLifeDay(now, firstDay); if (firstDay) Schedule(Time + 30 * SimTime.Minute, TaskKind.Ambient, PrologueSlot); return; }
             if (Scenario.ambientPerDay <= 0) return;
             long dayStart = SimTime.DayIndex(now) * SimTime.Day;
             long day = SimTime.DayIndex(now);

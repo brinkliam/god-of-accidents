@@ -49,6 +49,11 @@ namespace GOA.Game
         public event Action<PowerResult, PlayerInput> OnActed;
         /// <summary>A new link in a chain the player started (it has player roots and a cause).</summary>
         public event Action<SimEvent> OnChainLink;
+
+        /// <summary>Events the world makes on its own that are worth a toast and a camera ping.</summary>
+        public static bool IsNews(SimEvent e) => e.roots.Length == 0 && e.magnitude >= 2 && e.hasPos && (e.type == SimEventType.TownEvent || e.type == SimEventType.Arrival || e.type == SimEventType.Marriage
+            || e.type == SimEventType.Birth || e.type == SimEventType.Death || e.type == SimEventType.FireStarted || e.type == SimEventType.Brawl || e.type == SimEventType.Theft
+            || e.type == SimEventType.Sabotage || e.type == SimEventType.Feud || e.type == SimEventType.Rescue || e.type == SimEventType.Heroism || e.type == SimEventType.Construction);
         /// <summary>A big consequence of the player's chain: the camera swoops in (letterbox, slow motion).</summary>
         public event Action<SimEvent> OnDrama;
         /// <summary>The guided moment of a challenge: the villager the player should act on.</summary>

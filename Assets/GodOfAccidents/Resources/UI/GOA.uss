@@ -288,3 +288,26 @@ Label { color: rgb(248, 242, 228); font-size: 15px; white-space: normal; }
 /* goal and chronicle rows keep their height when the drawer is short (phone landscape) */
 .leftcol .row { flex-shrink: 0; }
 .objective Label { flex-shrink: 0; }
+
+/* news from the vale */
+.news { position: absolute; top: 118px; left: 30%; right: 30%; flex-direction: row; align-items: center; padding: 8px 10px 8px 16px;
+    background-color: rgba(24, 28, 40, 0.92); border-radius: 14px; border-width: 1px; border-color: rgba(150, 190, 255, 0.55); }
+.news-town { background-color: rgba(40, 30, 14, 0.95); border-width: 2px; border-color: rgb(255, 214, 140); }
+.news-kicker { font-size: 11px; letter-spacing: 3px; color: rgb(160, 200, 255); }
+.news-town .news-kicker { color: rgb(255, 214, 140); }
+.news-title { font-size: 15px; -unity-font-style: bold; color: rgb(248, 242, 228); }
+.news-look { min-width: 64px; margin-left: 8px; }
+.compact .news { left: 34%; right: 12%; top: 72px; }
+.portrait .news { left: 8px; right: 8px; top: auto; bottom: 214px; }
+
+/* ===================== portrait top bar (rebuilt) ===================== */
+.pbar { display: none; }
+.portrait .topbar { display: none; }
+.portrait .pbar { display: flex; position: absolute; top: 6px; left: 8px; right: 8px; flex-direction: column; align-items: flex-start; }
+.pbar-clock { flex-direction: row; align-items: center; background-color: rgba(22, 18, 30, 0.85); border-radius: 18px; padding: 6px 14px;
+    border-width: 1px; border-color: rgba(242, 196, 109, 0.45); min-height: 44px; }
+.pbar-clock .clock { font-size: 15px; white-space: nowrap; }
+.pbar-speed { font-size: 12px; color: rgba(242, 196, 109, 0.9); margin-left: 10px; white-space: nowrap; }
+.pbar-row { flex-direction: row; margin-top: 8px; }
+.pbtn { width: 46px; height: 46px; min-height: 46px; padding: 0; margin: 0 8px 0 0; border-radius: 12px; background-color: rgba(22, 18, 30, 0.85); }
+.portrait .leftcol { top: 116px; }

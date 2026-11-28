@@ -86,6 +86,44 @@ That is a low-end 2019 laptop chip. A shorter 20 s run gave 179 fps average, so 
 
 To update the site, run `BuildWeb`, copy `Builds/Web` into `web/`, then commit and push.
 
+## 2026-11-27 - Round 3b: a living village, a rebuilt portrait bar, more detail
+
+Branch `polish/round-3b`. Two must-fix problems:
+- **A:** the top bar overlapped on a phone in portrait.
+- **B:** almost nothing happened unless the player caused it.
+
+**A. Portrait top bar, rebuilt.** Portrait now has its own bar rather than the landscape bar squeezed. Row 1 is a short clock ("Y1 · Spr 1 · 15:10") with the speed name; tap it for weather, population, food and wealth. Row 2 has three 46px buttons with 8px gaps: Pause/Play, Speed (tap to cycle) and Menu. History, Codex, Settings and the optional ads live in the menu. Every UI layer is padded by the page's safe-area insets and by `Screen.safeArea`.
+
+**B. The world lives** (sandbox and bonus worlds; challenges keep their tuned, safer mishaps). Code in `World.Life.cs`.
+- **Life events.** About 18 a day, spread across waking hours and the night. They're drawn from 34 templates, each with three or four wordings. Among them:
+  - mishaps: dropped apples, runaway animals, a tipped barrow, a fox raid, a lost child (found by a neighbour later), a bee swarm, a fever (with recovery), a sudden shower, night thunder;
+  - conflict: a market fight, a lovers' quarrel, a wager, rumours, pickpockets and night thieves (often followed by an accusation), sabotage, family feuds, reconciliation;
+  - warmer moments: a proposal, a wedding, gifts, children's games, old tales, a tavern song, barn raising;
+  - newcomers: a traveller, settler families.
+- **Variety rules.** No template fires twice in a row, none more than twice a day, and no line repeats back to back.
+- **Motives.** Grudges build on each other: theft leads to accusation, accusation to rivalry, rivalry to sabotage, and sabotage to a family feud. Each event is recorded as caused by the one before, so the Web of History shows the chain. Tested across seeds.
+- **Town days.** Once a day: a fair, a flood, a plague scare or a royal visit. They change plans (everyone gathers on the green, stays indoors, or sandbags the river) and the map: fair stalls and bunting, royal banners, a rising river. They also drop chain-reaction chances (a purse, a tinker's gear, washed-up finds) and can create heroes or scapegoats.
+- **Growth.** A settler family arrives on each of the first three days, and travellers trickle in. Births are boosted while the village is under 55 people, and cottages for newcomers go up about three times faster.
+- **Energy.** It regenerates per in-game hour (1.6/h for the first three days, then 0.9/h) instead of once a day, and each link of a chain you started refunds 0.5. Tested: you can spend a Nudge every 18 real seconds for two hours.
+- **Showing it.** Important events that happen on their own get a news card (with a **Look** button that flies the camera there) and a ping ring in the world.
+
+**Detail.**
+- The stylized shader now draws world-space surface patterns, which fade with distance:
+  - lap siding on wood walls, block courses on stone, small bricks on red brick;
+  - staggered shingle courses on roofs, with per-tile tone;
+  - leaf clumps and speckle on trees, bushes, crops and grass blades;
+  - patches, blade streaks and speckle on the ground; mottling on rock.
+- Cottages gained shutters, a flower box and a stone door step.
+- Midday saturation was toned down; it had become oversaturated.
+
+**Measured.**
+- Tests: 65/65, including variety, events with no input, growth by day four, grudge chains, one town day per day and energy pacing.
+- Five real minutes with no input:
+  - 15–17 Chronicle-level events in the simulation tests (three seeds);
+  - 17 in the Windows player (4 of them big enough for a news card), roughly one every 18 seconds.
+- Day 1 versus day 4 (seed 2026, same camera, `Screenshots/round3b/`): 34 → 42 people, Hamlet → Village Age, five building sites by day four. That run predates the faster cottages; the growth test now requires a finished new cottage by day four.
+- Close-ups show the siding, shingles and shutters.
+
 ## 2026-11-23 - Round 3: phones first
 
 Branch `polish/round-3`. Feedback came from a real phone, in portrait and landscape, with a notch.

@@ -19,7 +19,7 @@ namespace GOA.Game
             return s;
         }
 
-        public static Material Stylized(string key, float wind = 0, float foliage = 0, float rim = 0.25f, float wrap = 0.45f, float gloss = 0.05f, float snow = 1f, bool uvMask = false)
+        public static Material Stylized(string key, float wind = 0, float foliage = 0, float rim = 0.25f, float wrap = 0.45f, float gloss = 0.05f, float snow = 1f, bool uvMask = false, int detail = 0)
         {
             if (_cache.TryGetValue(key, out var m)) return m;
             m = new Material(StylizedShader) { name = "GOA_" + key, enableInstancing = true };
@@ -30,6 +30,7 @@ namespace GOA.Game
             m.SetFloat("_Gloss", gloss);
             m.SetFloat("_SnowAmount", snow);
             m.SetFloat("_UVMask", uvMask ? 1 : 0);
+            m.SetFloat("_Detail", detail); // procedural surface detail: 1 building, 2 leaves, 3 ground, 4 rock
             _cache[key] = m;
             return m;
         }
