@@ -130,7 +130,7 @@ Branch `polish/round-3b`. Two must-fix problems:
 - **Landscape:** the first build gave the phone the desktop layout (clock cut off, energy panel over the Chronicle), because Unity does not report the real pixel density in a browser. The page now sends its device pixel ratio with the safe-area insets, and any screen under 520 CSS px on its short side counts as a phone. Rechecked on the phone: compact layout, full clock, nothing overlapping. The landscape menu column was too tall and was tightened.
 - **Also fixed from the phone:** the portrait menu title breaking as "ACCIDEN/TS", and the portrait fullscreen button overlapping dialogs (it moved to the free top-right corner).
 - **360 and 390 px:** not tested on the phone (no density change); covered by the 430-wide Windows window.
-- **Not rechecked on the phone:** the final portrait tweaks (smaller menu title, fullscreen button moved to the top-right corner). The phone stayed in landscape for the last check.
+- **Confirmed on the live site, on the phone, in portrait:** the menu title wraps by word ("GOD OF / ACCIDENTS"); the fullscreen button sits in the top-right corner, clear of the dialogs and the in-game bar.
 
 ## 2026-11-23 - Round 3: phones first
 
