@@ -135,6 +135,9 @@ namespace GOA.Sim
                     return new Plan(ActivityKind.Work, WorkNodeFor(c, season), blockEnd);
                 }
                 if (h < ws) return new Plan(ActivityKind.Idle, home, At(ws));
+                // harvest weeks: the day's sheaves go to the barn before supper
+                if (c.occupation == Occupation.Farmer && SimTime.IsHarvest(now) && h < we + 0.4 && HasComplete(BuildingType.Barn))
+                    return new Plan(ActivityKind.Work, Nav["Barn"], At(we + 0.4));
             }
 
             // evenings
@@ -152,7 +155,6 @@ namespace GOA.Sim
 
         int WorkNodeFor(Citizen c, Season s)
         {
-            if (c.occupation == Occupation.Farmer && s == Season.Winter) return Nav["Barn"];
             if (c.occupation == Occupation.Scholar) return HasComplete(BuildingType.Library) ? Nav["Library"] : Nav["Chapel"];
             if (c.occupation == Occupation.Miller) return HasComplete(BuildingType.Mill) ? Nav["MillSite"] : Nav["FieldE"];
             return c.workNodeId >= 0 ? c.workNodeId : Nav["Green"];
@@ -200,10 +202,37 @@ namespace GOA.Sim
 
         // ------------------------------------------------------------------ decisions and movement
 
-        Vec2 SpotIn(Citizen c, NavNode node)
+        Vec2 SpotIn(Citizen c, NavNode node, ActivityKind kind)
         {
             if (node.areaRadius <= 2.5f) return node.pos;
             long bucket = Time / (10 * SimTime.Minute);
+            // field work follows the crop rows: each villager keeps a row and works down it a couple of metres at a time
+            if (kind == ActivityKind.Work && node.kind == NodeKind.Field && node.name != "Pasture")
+            {
+                // the field this work spot belongs to (the south node sits between two: split them by villager)
+                FieldRect f = VillageLayout.Fields[0]; float best = float.MaxValue;
+                foreach (var fr in VillageLayout.Fields)
+                {
+                    float score = Vec2.Distance(fr.center, node.pos) + ((fr.center.x < node.pos.x) == (c.id % 2 == 0) ? 0 : 3f);
+                    if (score < best) { best = score; f = fr; }
+                }
+                int rows = Math.Max(1, (int)((f.size.z - 2f) / 0.9f));
+                int row = Rand.Range(0, rows, Seed, c.id, SimTime.DayIndex(Time), node.id, (int)Salt.Spot);
+                float width = f.size.x - 3f;
+                long step = Time / (25 * SimTime.Minute);
+                float start = Rand.RangeF(0, width, Seed, c.id, SimTime.DayIndex(Time), 7, (int)Salt.Spot);
+                float lx = -width * 0.5f + (start + step * 2.2f) % width;
+                float lz = -f.size.z * 0.5f + 1.0f + row * 0.9f + 0.45f;
+                float cs = (float)Math.Cos(f.rotation), sn = (float)Math.Sin(f.rotation);
+                return new Vec2(f.center.x + lx * cs - lz * sn, f.center.z + lx * sn + lz * cs);
+            }
+            // a chat is a little circle facing in, not a scatter across the grass
+            if (kind == ActivityKind.Socialize || kind == ActivityKind.Trade || kind == ActivityKind.Idle)
+            {
+                float a = Rand.RangeF(0, 6.283f, Seed, c.id, node.id, 3, (int)Salt.Spot);
+                float r = Math.Min(node.areaRadius * 0.6f, 2.0f + (c.id % 3) * 0.4f);
+                return node.pos + Vec2.FromAngle(a) * r;
+            }
             float ang = Rand.RangeF(0, 6.283f, Seed, c.id, bucket, node.id, (int)Salt.Spot);
             float rr = node.areaRadius * (float)Math.Sqrt(Rand.U01(Seed, c.id, bucket, node.id, (int)Salt.Spot + 100));
             var p = node.pos + Vec2.FromAngle(ang) * rr;
@@ -217,7 +246,7 @@ namespace GOA.Sim
             if (plan.until <= Time) plan.until = Time + 10 * SimTime.Minute;
             var node = Nav.Node(plan.node);
             Vec2 here = PositionNow(c);
-            Vec2 spot = plan.hasSpot ? plan.spot : SpotIn(c, node);
+            Vec2 spot = plan.hasSpot ? plan.spot : SpotIn(c, node, plan.kind);
             float reach = plan.hasSpot ? 1.0f : node.areaRadius + 0.6f;
             float dist = plan.hasSpot ? Vec2.Distance(here, plan.spot) : Vec2.Distance(here, node.pos);
 
@@ -237,7 +266,11 @@ namespace GOA.Sim
             {
                 long seg = Rand.Range(18, 50, Seed, c.id, Time, 0, (int)Salt.SubMove) * SimTime.Minute;
                 long segEnd = Math.Min(plan.until, Time + seg);
-                if (Vec2.Distance(here, spot) > 1.2f && Rand.Chance(0.5, Seed, c.id, Time, 1, (int)Salt.SubMove))
+                // play and festivals roam; field work steps along its row; chatting, trading and idling stay put
+                double move = plan.kind == ActivityKind.Play || plan.kind == ActivityKind.Festival ? 0.5
+                    : plan.kind == ActivityKind.Work && node.kind == NodeKind.Field ? 0.85
+                    : plan.kind == ActivityKind.Socialize || plan.kind == ActivityKind.Trade || plan.kind == ActivityKind.Idle ? 0.08 : 0.3;
+                if (Vec2.Distance(here, spot) > 1.2f && Rand.Chance(move, Seed, c.id, Time, 1, (int)Salt.SubMove))
                 {
                     StartTravelDirect(c, here, spot, plan.node, plan.cause);
                     return;

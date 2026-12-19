@@ -30,6 +30,11 @@ namespace GOA.Game
             m.SetFloat("_Gloss", gloss);
             m.SetFloat("_SnowAmount", snow);
             m.SetFloat("_UVMask", uvMask ? 1 : 0);
+            if (detail == 3 && !_groundDetail)
+            {
+                _groundDetail = Resources.Load<Texture2D>("Textures/GroundDetail");
+                if (_groundDetail) { Shader.SetGlobalTexture("_GOA_GroundDetail", _groundDetail); Shader.SetGlobalFloat("_GOA_GroundDetailOn", 1); }
+            }
             m.SetFloat("_Detail", detail); // procedural surface detail: 1 building, 2 leaves, 3 ground, 4 rock
             _cache[key] = m;
             return m;
@@ -64,6 +69,8 @@ namespace GOA.Game
             return m;
         }
 
+        static Texture2D _puffs, _groundDetail;
+
         public static Material Particle(string key, Color color, bool additive, float softness = 0.6f, float shape = 0, float fog = 1)
         {
             if (_cache.TryGetValue(key, out var m)) return m;
@@ -72,6 +79,7 @@ namespace GOA.Game
             m.SetColor("_Color", color);
             m.SetFloat("_Softness", softness);
             m.SetFloat("_Shape", shape);
+            if (shape > 2.5) { _puffs = _puffs ? _puffs : Resources.Load<Texture2D>("Textures/SmokeAtlas"); if (_puffs) m.SetTexture("_MainTex", _puffs); else m.SetFloat("_Shape", 2); }
             m.SetFloat("_FogAmount", fog);
             m.SetFloat("_SrcBlend", additive ? (float)BlendMode.One : (float)BlendMode.SrcAlpha);
             m.SetFloat("_DstBlend", additive ? (float)BlendMode.One : (float)BlendMode.OneMinusSrcAlpha);

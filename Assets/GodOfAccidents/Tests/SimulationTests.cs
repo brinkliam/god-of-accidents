@@ -533,6 +533,28 @@ namespace GOA.Tests
             Assert.GreaterOrEqual(w.Ledger.Events.Select(e => e.type).Distinct().Count(), 18, "plenty of different kinds of thing happen");
         }
 
+        [Test]
+        public void FarmersBringTheHarvestToTheBarnAndPloughInWinter()
+        {
+            var w = new World(1, ScenarioDef.Sandbox);
+            int barn = w.Nav["Barn"];
+            int atBarn = 0;
+            // summer, day 6: after work the farmers carry the day's sheaves to the barn
+            for (double h = 17.0; h < 17.4; h += 0.05)
+            {
+                w.AdvanceTo(World.StartTime + 12 * SimTime.Day + (long)((h - 6) * SimTime.Hour));
+                foreach (var c in w.Citizens)
+                    if (c.IsActive && c.occupation == Occupation.Farmer && c.activity != null && c.activity.nodeId == barn) { atBarn++; break; }
+            }
+            Assert.Greater(atBarn, 0, "farmers stop at the barn in the harvest weeks");
+            // winter, day 2, mid-morning: farmers are out on the fields, not sheltering in the barn
+            w.AdvanceTo(World.StartTime + 22 * SimTime.Day + 4 * SimTime.Hour);
+            int inFields = 0;
+            foreach (var c in w.Citizens)
+                if (c.IsActive && c.occupation == Occupation.Farmer && c.activity != null && c.activity.nodeId >= 0 && w.Nav.Node(c.activity.nodeId).kind == NodeKind.Field) inFields++;
+            Assert.Greater(inFields, 0, "winter ploughing happens in the fields");
+        }
+
         [TestCase(1UL)]
         [TestCase(2026UL)]
         public void TheVillageGrowsByDayFour(ulong seed)

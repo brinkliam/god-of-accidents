@@ -62,6 +62,13 @@ namespace GOA.Game
             }
             var r = go.GetComponent<ParticleSystemRenderer>();
             r.material = Mats.Particle(name + (cfg.additive ? "_add" : "_alpha") + cfg.softness + cfg.shape, Color.white, cfg.additive, cfg.softness <= 0 ? 0.6f : cfg.softness, cfg.shape);
+            if (cfg.shape > 2.5f)
+            {
+                // the painted puffs need each particle's random number to pick their cell; turning slowly reads as rolling smoke
+                r.SetActiveVertexStreams(new System.Collections.Generic.List<ParticleSystemVertexStream>
+                    { ParticleSystemVertexStream.Position, ParticleSystemVertexStream.Color, ParticleSystemVertexStream.UV, ParticleSystemVertexStream.StableRandomX });
+                var rot = ps.rotationOverLifetime; rot.enabled = true; rot.z = new ParticleSystem.MinMaxCurve(-0.35f, 0.35f);
+            }
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             r.receiveShadows = false;
             if (cfg.stretch)
@@ -95,7 +102,7 @@ namespace GOA.Game
         public static PSConfig SmokeCfg => new PSConfig
         {
             rate = 8, life0 = 4, life1 = 7, size0 = 1.8f, size1 = 3.8f, speed0 = 1.2f, speed1 = 2.2f, gravity = -0.05f, radius = 1.2f, angle = 15,
-            c0 = new Color(0.25f, 0.23f, 0.22f, 0.55f), c1 = new Color(0.42f, 0.4f, 0.38f, 0.45f), additive = false, world = true, softness = 1f, shape = 2, max = 200, noise = 0.6f
+            c0 = new Color(0.25f, 0.23f, 0.22f, 0.6f), c1 = new Color(0.42f, 0.4f, 0.38f, 0.5f), additive = false, world = true, softness = 1f, shape = 3, max = 200, noise = 0.6f
         };
 
         public static PSConfig EmberCfg => new PSConfig
@@ -107,7 +114,7 @@ namespace GOA.Game
         public static PSConfig ChimneyCfg => new PSConfig
         {
             rate = 2.2f, life0 = 5, life1 = 8, size0 = 0.6f, size1 = 1.5f, speed0 = 0.6f, speed1 = 1.1f, gravity = -0.05f, radius = 0.15f, angle = 7,
-            c0 = new Color(0.8f, 0.8f, 0.82f, 0.45f), c1 = new Color(0.65f, 0.65f, 0.68f, 0.35f), additive = false, world = true, softness = 1, shape = 2, max = 60, noise = 0.25f
+            c0 = new Color(0.86f, 0.86f, 0.88f, 0.5f), c1 = new Color(0.7f, 0.7f, 0.73f, 0.4f), additive = false, world = true, softness = 1, shape = 3, max = 60, noise = 0.25f
         };
 
         public static PSConfig SparkCfg => new PSConfig
@@ -126,7 +133,7 @@ namespace GOA.Game
         public static PSConfig DustCfg => new PSConfig
         {
             rate = 0, life0 = 1.5f, life1 = 3f, size0 = 1.2f, size1 = 2.6f, speed0 = 1, speed1 = 3.5f, gravity = 0.05f, radius = 1.2f, angle = 70,
-            c0 = new Color(0.7f, 0.6f, 0.48f, 0.6f), c1 = new Color(0.55f, 0.48f, 0.4f, 0.5f), additive = false, world = true, softness = 1, shape = 2, max = 120,
+            c0 = new Color(0.7f, 0.6f, 0.48f, 0.6f), c1 = new Color(0.55f, 0.48f, 0.4f, 0.5f), additive = false, world = true, softness = 1, shape = 3, max = 120,
             shapeType = ParticleSystemShapeType.Hemisphere
         };
 

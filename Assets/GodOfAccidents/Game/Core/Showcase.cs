@@ -126,6 +126,27 @@ namespace GOA.Game
             yield return Shot("10_day4_noon");
             Note($"day 4: population {s.World.Population}, buildings {s.World.Buildings.Count(b => b.Complete)}, sites {s.World.Buildings.Count(b => !b.Complete && !b.destroyed)}");
 
+            // 6b. the farming year: harvest home at the barn, then winter ploughing
+            Note(DevTools.Skip(221.5));   // summer, day 6, 17:30: sheaves coming in
+            DevTools.Speed(1);
+            DevTools.Cam(-18, -48, 62, 20, 48);
+            yield return new WaitForSeconds(4f);
+            yield return Shot("12_harvest_fields");
+            DevTools.Cam(-21, -29, 24, 35, 40);
+            yield return new WaitForSeconds(3f);
+            yield return Shot("13_harvest_barn");
+            Note($"harvest: {SimTime.Format(s.World.Time)}, days of food {s.World.DaysOfFood:0.0}");
+            Note(FindAnyObjectByType<WorldView>()?.CropDebug(s.World.Time) ?? "no world view");
+            Note(DevTools.Skip(232.0));   // winter, day 2, mid-morning ploughing
+            DevTools.Speed(1);
+            DevTools.Cam(-12, -66, 60, 15, 50);
+            yield return new WaitForSeconds(4f);
+            yield return Shot("14_winter_ploughing");
+            DevTools.Cam(-30, -52, 22, 25, 38);
+            yield return new WaitForSeconds(3f);
+            yield return Shot("15_winter_plough_close");
+            Note($"winter: {SimTime.Format(s.World.Time)}");
+
             // 7. optional: five real minutes at Living speed with no input, counting what the world does on its own
             if (System.Environment.GetCommandLineArgs().Contains("-goaCount"))
             {

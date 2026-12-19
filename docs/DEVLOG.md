@@ -303,3 +303,23 @@ Goal from playtest feedback (rated 4/10): make the first ten minutes exciting an
   - native AdMob, Unity IAP and UMP integrations (need your accounts; see MONETIZATION.md)
   - Android and iOS builds; iOS needs a Mac
 - Art is procedural low-poly by design, not placeholders, but there is room for richer detail: roof textures in geometry, more building variety, villager faces and clothing.
+
+## Round 4 (2026-12-18/19): fixes from play, then an art and farming pass
+
+**Fixes (live 2026-12-18).** The fullscreen button hides whenever a game panel is open (the page is told through a small jslib), so it never covers a close X. Every pop-up card (news, chain reaction, turning point) has an X, and Settings has a "News pop-ups" switch. Sandbox goals are now a ladder of twelve, and the next one always says how to do it.
+
+**Art pass.**
+- Instanced drawing was missing from every build: trees, meadow grass, flowers, rocks and crops never rendered outside the Editor. The build stripped the shader's instancing variants because no saved material asked for them (the materials are made in code). `GraphicsSettings: m_InstancingStripping` is now "keep all". This is the biggest visual change in the round.
+- Smoke: chimney, fire and dust particles use eight painted puffs from Kenney's Smoke Particles (CC0), one picked per particle, turning slowly.
+- Ground: greyscale detail from two Poly Haven scans (grass, cracked earth; CC0) multiplies the stylized colours near the camera and fades with distance. The palette stays the game's own.
+- Fields: wheat, corn, barley and cabbages in rows, with five looks a year (sprouts, young, tall, ripe, stubble with stooks). The fields are bare in winter.
+- Licences are in `docs/ASSET_LICENSES.md`.
+
+**Farming and purpose.**
+- Harvest weeks (summer days 5-7, autumn days 1-4): after work, farmers carry a sheaf on the shoulder to the barn and set it down. The barn yard shows one stook for every two days of food in store.
+- Winter: farmers push wooden ploughs up and down their fields (they used to wait in the barn).
+- Less wandering: field work follows the crop rows, a couple of metres at a time; chats are small circles; idling and trading mostly stand still. Only play and festivals roam.
+- New test: `FarmersBringTheHarvestToTheBarnAndPloughInWinter`. 66/66 pass.
+
+**Checked:** Windows showcase at 1280x720 (`Screenshots/art-pass`): day 1, harvest fields, harvest barn, winter ploughing.
+**Not checked:** the art pass on the phone, and the frame rate on the phone now that foliage really draws (it adds GPU work).

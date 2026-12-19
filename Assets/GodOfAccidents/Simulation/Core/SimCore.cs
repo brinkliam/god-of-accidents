@@ -132,6 +132,10 @@ namespace GOA.Sim
         public static double HourOfDay(long t) => (t % Day) / 3600.0;
         public static double HourOfDay(double t) => (t % Day) / 3600.0;
         public static bool IsHolyDay(long t) => DayOfSeason(t) == DaysPerSeason;
+        /// <summary>Late summer and early autumn: the grain is ripe and comes in from the fields.</summary>
+        public static bool IsHarvest(long t) { var s = SeasonOf(t); int d = DayOfSeason(t); return (s == Season.Summer && d >= 5) || (s == Season.Autumn && d <= 4); }
+        /// <summary>Winter: the fields are bare and the farmers turn the soil with wooden ploughs.</summary>
+        public static bool IsPloughing(long t) => SeasonOf(t) == Season.Winter;
         public static long StartOfDay(long t) => t - t % Day;
         public static long At(long dayStart, double hour) => dayStart + (long)(hour * Hour);
 

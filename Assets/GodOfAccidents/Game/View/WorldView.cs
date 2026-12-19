@@ -32,8 +32,6 @@ namespace GOA.Game
         ParticleSystem _gustFx;
         ParticleSystem _dust, _sparkles, _splash;
         ParticleSystem _waterfallMist;
-        Mesh[] _cropStage;
-        readonly List<Matrix4x4[]> _cropBatches = new List<Matrix4x4[]>();
         Material _cropMat;
         Transform _selection;
         Material _selectionMat;
@@ -185,28 +183,103 @@ namespace GOA.Game
             go.AddComponent<MeshRenderer>().sharedMaterial = Mats.Stylized("props", rim: 0.2f);
         }
 
+        // field crops: field 0 and 2 grow wheat and barley, field 1 corn, field 3 cabbages.
+        // Five looks a year: sprouts, young, tall and green, ripe, then stubble with stooks drying.
+        Mesh[][] _cropKinds;                       // [kind][stage]
+        int[] _fieldKind = { 0, 1, 2, 3 };
+        readonly List<Matrix4x4[]>[] _fieldBatches = { new List<Matrix4x4[]>(), new List<Matrix4x4[]>(), new List<Matrix4x4[]>(), new List<Matrix4x4[]>() };
+        Mesh _stook;
+        Matrix4x4[] _fieldStooks;
+        readonly Bounds[] _fieldBounds = new Bounds[4];
+        Bounds _stookBounds, _barnBounds;
+
+        /// <summary>Culling box around the instances themselves (the ground under the fields is well above zero).</summary>
+        static Bounds BoundsOf(List<Matrix4x4> list, float height)
+        {
+            if (list.Count == 0) return new Bounds();
+            var b = new Bounds(list[0].GetColumn(3), Vector3.one);
+            foreach (var m in list) b.Encapsulate((Vector3)m.GetColumn(3));
+            b.Expand(new Vector3(2f, height * 2f, 2f));
+            return b;
+        }
+        Matrix4x4[] _barnStooks = new Matrix4x4[0];
+        int _barnStookCount = -1;
+
         void BuildCrops(World w)
         {
             _cropMat = Mats.Stylized("crops", wind: 2.4f, foliage: 0.3f, rim: 0.2f, wrap: 0.7f, snow: 0.5f, detail: 2);
-            _cropStage = new[]
+            var sprout = new Color(0.52f, 0.78f, 0.32f);
+            var barley = new Color(0.88f, 0.8f, 0.5f);
+            var stubble = new Color(0.78f, 0.68f, 0.42f);
+            Mesh[] Wheat(int s, Color ripe) => new[]
             {
-                Foliage.CropMesh(1, Palette.WheatGreen * 1.1f, 0.25f),
-                Foliage.CropMesh(2, Palette.WheatGreen, 0.7f),
-                Foliage.CropMesh(3, Palette.Wheat, 0.95f),
-                Foliage.CropMesh(4, Palette.Wheat * 0.85f, 0.18f),
+                Foliage.WheatRow(s + 1, sprout, 0.2f, null, 7),
+                Foliage.WheatRow(s + 2, Palette.WheatGreen * 1.05f, 0.5f, null),
+                Foliage.WheatRow(s + 3, Palette.WheatGreen * 0.95f, 0.85f, Palette.WheatGreen * 1.1f),
+                Foliage.WheatRow(s + 4, ripe * 0.92f, 0.95f, ripe * 1.08f),
+                Foliage.WheatRow(s + 5, stubble, 0.14f, null, 7),
             };
-            var list = new List<Matrix4x4>();
-            foreach (var f in VillageLayout.Fields)
+            _cropKinds = new[]
             {
+                Wheat(10, Palette.Wheat),
+                new[]
+                {
+                    Foliage.CornRow(21, 0.25f, sprout, false, false),
+                    Foliage.CornRow(22, 0.7f, Palette.WheatGreen, false, false),
+                    Foliage.CornRow(23, 1.5f, Palette.WheatGreen * 0.9f, false, false),
+                    Foliage.CornRow(24, 1.7f, new Color(0.62f, 0.68f, 0.3f), true, false),
+                    Foliage.CornRow(25, 1.0f, Palette.WheatGreen, false, true),
+                },
+                Wheat(30, barley),
+                new[]
+                {
+                    Foliage.CabbageRow(41, 0.45f, sprout),
+                    Foliage.CabbageRow(42, 0.75f, new Color(0.45f, 0.66f, 0.38f)),
+                    Foliage.CabbageRow(43, 1.0f, new Color(0.42f, 0.62f, 0.42f)),
+                    Foliage.CabbageRow(44, 1.15f, new Color(0.46f, 0.6f, 0.4f)),
+                    Foliage.CabbageRow(45, 0.5f, new Color(0.5f, 0.55f, 0.34f)),
+                },
+            };
+            _stook = Foliage.Stook(Palette.Wheat * 0.95f);
+
+            // rows run along each field; phones and low quality get every other row
+            float rowGap = GameSettings.Quality == 0 ? 1.3f : 0.9f;
+            var stooks = new List<Matrix4x4>();
+            for (int fi = 0; fi < VillageLayout.Fields.Length; fi++)
+            {
+                var f = VillageLayout.Fields[fi];
                 float cs = Mathf.Cos(f.rotation), sn = Mathf.Sin(f.rotation);
-                for (float lz = -f.size.z * 0.5f + 1.2f; lz < f.size.z * 0.5f - 1; lz += 1.43f)
-                    for (float lx = -f.size.x * 0.5f + 1.0f; lx < f.size.x * 0.5f - 0.8f; lx += 1.05f)
+                var list = new List<Matrix4x4>();
+                int row = 0;
+                for (float lz = -f.size.z * 0.5f + 1.0f; lz < f.size.z * 0.5f - 0.8f; lz += rowGap, row++)
+                    for (float lx = -f.size.x * 0.5f + 1.0f; lx < f.size.x * 0.5f - 0.8f; lx += 1.0f)
                     {
                         float x = f.center.x + lx * cs - lz * sn, z = f.center.z + lx * sn + lz * cs;
-                        list.Add(Matrix4x4.TRS(TerrainBuilder.Ground(x, z), Quaternion.Euler(0, f.rotation * -Mathf.Rad2Deg + (lx * 13 % 20), 0), Vector3.one));
+                        float jitter = ((Mathf.Abs(lx * 7.31f + row * 3.7f) % 1f) - 0.5f) * 12f;
+                        list.Add(Matrix4x4.TRS(TerrainBuilder.Ground(x, z), Quaternion.Euler(0, f.rotation * -Mathf.Rad2Deg + jitter, 0), Vector3.one));
+                        // after the harvest, stooks stand in loose lines across the grain fields
+                        if (_fieldKind[fi] != 3 && _fieldKind[fi] != 1 && row % 4 == 1 && Mathf.RoundToInt(lx) % 4 == 0)
+                            stooks.Add(Matrix4x4.TRS(TerrainBuilder.Ground(x, z), Quaternion.Euler(0, jitter * 9, 0), Vector3.one * 1.1f));
                     }
+                for (int i = 0; i < list.Count; i += 1023) _fieldBatches[fi].Add(list.GetRange(i, Mathf.Min(1023, list.Count - i)).ToArray());
+                _fieldBounds[fi] = BoundsOf(list, 2.5f);
             }
-            for (int i = 0; i < list.Count; i += 1023) _cropBatches.Add(list.GetRange(i, Mathf.Min(1023, list.Count - i)).ToArray());
+            _fieldStooks = stooks.Count > 1023 ? stooks.GetRange(0, 1023).ToArray() : stooks.ToArray();
+            _stookBounds = BoundsOf(stooks, 1.5f);
+        }
+
+        /// <summary>Which look the fields have today: 0 sprouts, 1 young, 2 tall green, 3 ripe, 4 stubble; -1 bare (winter).</summary>
+        static int CropStage(double t)
+        {
+            var season = SimTime.SeasonOf((long)t);
+            int d = SimTime.DayOfSeason((long)t);
+            return season switch
+            {
+                Season.Spring => d <= 3 ? 0 : 1,
+                Season.Summer => d <= 4 ? 2 : 3,
+                Season.Autumn => d <= 4 ? 3 : 4,
+                _ => -1
+            };
         }
 
         static Mesh SheepMesh()
@@ -315,20 +388,56 @@ namespace GOA.Game
             DrawCrops(t, cam);
         }
 
+        /// <summary>What the fields are drawing right now (for the showcase log).</summary>
+        public string CropDebug(double t)
+        {
+            int stage = CropStage(t);
+            var sb = new System.Text.StringBuilder($"crop stage {stage}, mat {(_cropMat ? _cropMat.shader.name : "null")}, barn stooks {_barnStookCount}");
+            for (int fi = 0; fi < _fieldBatches.Length; fi++)
+            {
+                int n = 0; foreach (var b in _fieldBatches[fi]) n += b.Length;
+                var m = stage >= 0 ? _cropKinds[_fieldKind[fi]][stage] : null;
+                sb.Append($" | field {fi}: {n} rows, mesh {(m ? m.vertexCount : -1)} verts, bounds {_fieldBounds[fi].center} {_fieldBounds[fi].size}");
+            }
+            return sb.ToString();
+        }
+
         void DrawCrops(double t, Camera cam)
         {
-            var season = SimTime.SeasonOf((long)t);
-            float sp = (float)((t / SimTime.Day) % SimTime.DaysPerSeason) / SimTime.DaysPerSeason;
-            Mesh m = season switch
+            int stage = CropStage(t);
+            var rp = new RenderParams(_cropMat) { shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true };
+            if (stage >= 0)
+                for (int fi = 0; fi < _fieldBatches.Length; fi++)
+                {
+                    rp.worldBounds = _fieldBounds[fi];
+                    var m = _cropKinds[_fieldKind[fi]][stage];
+                    foreach (var b in _fieldBatches[fi]) Graphics.RenderMeshInstanced(rp, m, 0, b, b.Length);
+                }
+            rp.worldBounds = _stookBounds;
+            if (stage == 4 && _fieldStooks.Length > 0) Graphics.RenderMeshInstanced(rp, _stook, 0, _fieldStooks, _fieldStooks.Length);
+
+            // the barn yard: one stook for every two days of food in store, so the harvest you see is the harvest you have
+            var w = World;
+            var barn = w?.FirstBuilding(BuildingType.Barn, true);
+            if (barn == null) return;
+            int n = Mathf.Clamp(Mathf.RoundToInt(w.DaysOfFood / 2f), 0, 16);
+            if (n != _barnStookCount)
             {
-                Season.Spring => sp < 0.5f ? _cropStage[0] : _cropStage[1],
-                Season.Summer => sp < 0.6f ? _cropStage[1] : _cropStage[2],
-                Season.Autumn => sp < 0.55f ? _cropStage[2] : _cropStage[3],
-                _ => null
-            };
-            if (m == null) return;
-            var rp = new RenderParams(_cropMat) { shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true, worldBounds = new Bounds(new Vector3(0, 0, -68), new Vector3(120, 10, 70)) };
-            foreach (var b in _cropBatches) Graphics.RenderMeshInstanced(rp, m, 0, b, b.Length);
+                _barnStookCount = n;
+                _barnStooks = new Matrix4x4[n];
+                var node = w.Nav.Node(w.Nav["Barn"]).pos;
+                for (int i = 0; i < n; i++)
+                {
+                    float x = node.x + 1.6f + (i % 4) * 1.05f, z = node.z - 1.2f - (i / 4) * 1.05f;
+                    _barnStooks[i] = Matrix4x4.TRS(TerrainBuilder.Ground(x, z), Quaternion.Euler(0, i * 47, 0), Vector3.one * 1.15f);
+                }
+                _barnBounds = BoundsOf(new List<Matrix4x4>(_barnStooks), 1.5f);
+            }
+            if (n > 0)
+            {
+                var rpb = rp; rpb.worldBounds = _barnBounds;
+                Graphics.RenderMeshInstanced(rpb, _stook, 0, _barnStooks, n);
+            }
         }
 
         void TickProps(double t, float dt)

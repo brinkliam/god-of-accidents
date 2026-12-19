@@ -7,7 +7,8 @@ namespace GOA.Game
     public sealed class CitizenView : MonoBehaviour
     {
         public int citizenId;
-        Transform _body, _legL, _legR, _armL, _armR, _carry, _pack;
+        Transform _body, _legL, _legR, _armL, _armR, _carry, _pack, _sheaf, _plough;
+        static Mesh _ploughMesh, _sheafMesh;
         /// <summary>Shared puff emitter for footsteps (set by the world view).</summary>
         public static ParticleSystem StepDust;
         public static Vector3 CameraPos;
@@ -179,6 +180,23 @@ namespace GOA.Game
                 _pack.gameObject.AddComponent<MeshRenderer>().sharedMaterial = Mat;
                 _pack.gameObject.SetActive(false);
             }
+            // farmers: a sheaf for the walk in from the harvest, a wooden plough for the winter fields
+            if (c.occupation == Occupation.Farmer)
+            {
+                if (!_sheafMesh) { var sk = new MeshKit(); Foliage.Sheaf(sk, Palette.Wheat); _sheafMesh = sk.ToMesh("Sheaf"); }
+                if (!_ploughMesh) _ploughMesh = Foliage.Plough();
+                _sheaf = new GameObject("Sheaf").transform;
+                _sheaf.SetParent(_body, false);
+                _sheaf.gameObject.AddComponent<MeshFilter>().sharedMesh = _sheafMesh;
+                _sheaf.gameObject.AddComponent<MeshRenderer>().sharedMaterial = Mat;
+                _sheaf.gameObject.SetActive(false);
+                _plough = new GameObject("Plough").transform;
+                _plough.SetParent(transform, false);
+                _plough.gameObject.AddComponent<MeshFilter>().sharedMesh = _ploughMesh;
+                _plough.gameObject.AddComponent<MeshRenderer>().sharedMaterial = Mat;
+                _plough.gameObject.SetActive(false);
+            }
+            else { _sheaf = null; _plough = null; }
             _renderers = GetComponentsInChildren<MeshRenderer>(true);
         }
 
@@ -201,10 +219,22 @@ namespace GOA.Game
             var kind = c.activity.kind;
             if (kind == ActivityKind.Sleep) pos.y -= 0.3f;
 
+            // winter ploughing: walk the plough up and down a furrow either side of the work spot
+            bool farmer = c.occupation == Occupation.Farmer;
+            // the plough stays in hand for the short walks along a furrow, too
+            bool ploughing = farmer && (kind == ActivityKind.Work || (kind == ActivityKind.Travel && c.activity.pathLength < 8f))
+                && SimTime.IsPloughing((long)t) && c.activity.nodeId >= 0 && w.Nav.Node(c.activity.nodeId).kind == NodeKind.Field;
+            if (ploughing && kind == ActivityKind.Work)
+            {
+                float u = (float)(t / 300.0) + c.id * 0.37f;
+                float run = Mathf.PingPong(u, 2f) - 1f;   // -1..1 along the furrow
+                pos = TerrainBuilder.Ground(p2.x + run * 3.5f, p2.z + (c.id % 3 - 1) * 0.6f);
+            }
+
             Vector3 vel = _hasLast && dt > 0 ? (pos - _lastPos) / dt : Vector3.zero;
             _lastPos = pos; _hasLast = true;
             float planar = new Vector2(vel.x, vel.z).magnitude;
-            bool moving = kind == ActivityKind.Travel && planar > 0.02f;
+            bool moving = (kind == ActivityKind.Travel || ploughing) && planar > 0.02f;
 
             // facing
             float targetYaw = _yaw;
@@ -217,17 +247,19 @@ namespace GOA.Game
             _yaw = Mathf.LerpAngle(_yaw, targetYaw, 1 - Mathf.Exp(-dt * 10));
 
             float animRate = Mathf.Clamp(simSpeed / 120f, 0.6f, 4f);
-            _phase += dt * (moving ? 9f * animRate : 3f);
+            _phase += dt * (moving ? (ploughing ? 5f : 9f) * animRate : 3f);
             float s = Mathf.Sin(_phase);
             float bob = 0;
             float legA = 0, armL = 0, armR = 0, tilt = 0, armSideL = 0, armSideR = 0;
             switch (kind)
             {
                 case ActivityKind.Travel:
+                    if (ploughing) { legA = s * 20; armL = -58; armR = -58; tilt = 16; bob = Mathf.Abs(s) * 0.02f; break; }
                     legA = s * 32; armL = -s * 26; armR = s * 26; bob = Mathf.Abs(s) * 0.05f; break;
                 case ActivityKind.Work:
                 case ActivityKind.Build:
-                    if (c.occupation == Occupation.Farmer || c.occupation == Occupation.Builder || c.occupation == Occupation.Woodcutter || c.occupation == Occupation.Smith)
+                    if (ploughing) { legA = s * 20; armL = -58; armR = -58; tilt = 16; bob = Mathf.Abs(s) * 0.02f; }
+                    else if (c.occupation == Occupation.Farmer || c.occupation == Occupation.Builder || c.occupation == Occupation.Woodcutter || c.occupation == Occupation.Smith)
                     { float ws = Mathf.Sin(_phase * 1.6f); armR = -60 - ws * 50; armL = -40 - ws * 40; tilt = 12 + ws * 6; }
                     else { armR = -20 + s * 10; tilt = 4; }
                     break;
@@ -256,6 +288,19 @@ namespace GOA.Game
                 bool carrying = kind == ActivityKind.Travel && c.AgeYears((long)t) >= 14
                     && (c.cargoItem != ItemType.None || c.occupation == Occupation.Woodcutter || (c.id + SimTime.DayIndex((long)t)) % 3 != 0);
                 if (_pack.gameObject.activeSelf != carrying) _pack.gameObject.SetActive(carrying);
+            }
+            if (farmer)
+            {
+                var act = c.activity;
+                bool harvest = SimTime.IsHarvest((long)t);
+                // home from the fields with a sheaf; at the barn it is carried in and set down
+                bool sheaf = harvest && ((kind == ActivityKind.Travel && act.path != null && act.path.Count > 0 && act.path[0].z < -40f)
+                    || (kind == ActivityKind.Work && act.nodeId == w.Nav["Barn"] && t - act.start < 0.45 * (act.end - act.start)));
+                if (_sheaf && _sheaf.gameObject.activeSelf != sheaf) _sheaf.gameObject.SetActive(sheaf);
+                if (sheaf && _pack && _pack.gameObject.activeSelf) _pack.gameObject.SetActive(false);
+                if (_plough && _plough.gameObject.activeSelf != ploughing) _plough.gameObject.SetActive(ploughing);
+                if (_carry && _carry.gameObject.activeSelf == ploughing) _carry.gameObject.SetActive(!ploughing);
+                if (sheaf && kind == ActivityKind.Travel) { armR = -150; armSideR = 10; }   // a hand up steadying the load
             }
             // a puff of dust at each footfall, only near the camera and at watchable speeds
             if (kind == ActivityKind.Travel && StepDust && simSpeed <= 700 && Visible)

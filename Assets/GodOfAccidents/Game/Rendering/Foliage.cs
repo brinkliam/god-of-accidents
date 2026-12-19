@@ -171,6 +171,143 @@ namespace GOA.Game
             return k.ToMesh("Crop");
         }
 
+        // ------------------------------------------------------------------ field crops: one metre of a row per instance
+
+        /// <summary>Wheat or barley: a metre of blades; ripe stalks carry ears; stubble is short and pale.</summary>
+        /// <summary>A blade seen from both sides (the stylized shader culls back faces).</summary>
+        static void Tri2(MeshKit k, Vector3 a, Vector3 b, Vector3 d, Color col, float sa = 0, float sb = 0, float sd = 0)
+        {
+            k.Tri(a, b, d, col, sa, sb, sd);
+            k.Tri(a, d, b, col * 0.92f, sa, sd, sb);
+        }
+
+        public static Mesh WheatRow(int seed, Color stalk, float height, Color? ear, int blades = 9)
+        {
+            var k = new MeshKit();
+            var rng = new System.Random(seed);
+            for (int i = 0; i < blades; i++)
+            {
+                float x = -0.5f + (i + (float)rng.NextDouble() * 0.8f) / blades;
+                float zz = ((float)rng.NextDouble() - 0.5f) * 0.28f;
+                var b = new Vector3(x, 0, zz);
+                float h = height * (0.82f + (float)rng.NextDouble() * 0.3f);
+                var lean = new Vector3(((float)rng.NextDouble() - 0.5f) * 0.12f, 0, ((float)rng.NextDouble() - 0.5f) * 0.12f);
+                var top = b + Vector3.up * h + lean;
+                var col = stalk * (0.9f + (float)rng.NextDouble() * 0.18f); col.a = 1;
+                Tri2(k, b + new Vector3(-0.035f, 0, 0), top, b + new Vector3(0.035f, 0, 0), col, 0, 1, 0);
+                Tri2(k, b + new Vector3(0, 0, -0.035f), top, b + new Vector3(0, 0, 0.035f), col * 0.86f, 0, 1, 0);
+                if (ear.HasValue)
+                {
+                    // a fat diamond of grain at the tip, nodding a little
+                    var e = ear.Value * (0.92f + (float)rng.NextDouble() * 0.14f); e.a = 1;
+                    var a0 = top - lean * 0.2f; var a1 = top + Vector3.up * 0.2f + lean * 0.6f;
+                    Tri2(k, a0, a1, a0 + new Vector3(0.05f, 0.09f, 0), e, 1, 1, 1);
+                    Tri2(k, a0, a0 + new Vector3(-0.05f, 0.09f, 0), a1, e * 0.9f, 1, 1, 1);
+                }
+            }
+            return k.ToMesh("WheatRow");
+        }
+
+        /// <summary>Two corn plants: a stalk, long arching leaves, and (when ripe) a cob and a tassel.</summary>
+        public static Mesh CornRow(int seed, float height, Color leaf, bool cobs, bool dry)
+        {
+            var k = new MeshKit();
+            var rng = new System.Random(seed);
+            for (int p = 0; p < 2; p++)
+            {
+                var b = new Vector3(-0.25f + p * 0.5f + ((float)rng.NextDouble() - 0.5f) * 0.12f, 0, ((float)rng.NextDouble() - 0.5f) * 0.1f);
+                float h = height * (0.85f + (float)rng.NextDouble() * 0.25f);
+                var stalk = dry ? new Color(0.66f, 0.55f, 0.32f) : leaf * 0.85f; stalk.a = 1;
+                Tri2(k, b + new Vector3(-0.04f, 0, 0), b + Vector3.up * h, b + new Vector3(0.04f, 0, 0), stalk, 0, 1, 0);
+                Tri2(k, b + new Vector3(0, 0, -0.04f), b + Vector3.up * h, b + new Vector3(0, 0, 0.04f), stalk * 0.9f, 0, 1, 0);
+                int leaves = height > 0.5f ? 5 : 3;
+                for (int i = 0; i < leaves; i++)
+                {
+                    float y = h * (0.18f + 0.62f * i / leaves);
+                    float ang = (i * 137f + p * 60f + (float)rng.NextDouble() * 30f) * Mathf.Deg2Rad;
+                    var dir = new Vector3(Mathf.Cos(ang), 0, Mathf.Sin(ang));
+                    float len = 0.28f + 0.22f * height;
+                    var root = b + Vector3.up * y;
+                    var tip = root + dir * len + Vector3.up * (len * 0.15f - 0.08f);
+                    var side = Vector3.Cross(dir, Vector3.up) * 0.05f;
+                    var lc = dry ? new Color(0.72f, 0.6f, 0.36f) : leaf * (0.9f + 0.15f * (float)rng.NextDouble()); lc.a = 1;
+                    Tri2(k, root - side, tip, root + side + Vector3.up * 0.04f, lc, 0.3f, 1, 0.3f);
+                }
+                if (cobs)
+                {
+                    var cob = b + Vector3.up * (h * 0.5f) + new Vector3(0.05f, 0, 0.03f);
+                    k.Box(cob, new Vector3(0.06f, 0.18f, 0.06f), new Color(0.95f, 0.78f, 0.3f));
+                    Tri2(k, b + Vector3.up * h + new Vector3(-0.07f, 0, 0), b + Vector3.up * (h + 0.16f), b + Vector3.up * h + new Vector3(0.07f, 0, 0), new Color(0.82f, 0.7f, 0.42f), 1, 1, 1);
+                }
+            }
+            return k.ToMesh("CornRow");
+        }
+
+        /// <summary>Two cabbage heads: a pale heart and splayed outer leaves.</summary>
+        public static Mesh CabbageRow(int seed, float size, Color col)
+        {
+            var k = new MeshKit();
+            var rng = new System.Random(seed);
+            for (int p = 0; p < 2; p++)
+            {
+                var b = new Vector3(-0.25f + p * 0.5f + ((float)rng.NextDouble() - 0.5f) * 0.1f, 0, ((float)rng.NextDouble() - 0.5f) * 0.1f);
+                float s = size * (0.85f + (float)rng.NextDouble() * 0.3f);
+                var heart = col * 1.25f; heart.a = 1;
+                k.Cylinder(b, 0.11f * s, 0.16f * s, 5, heart * 0.9f, heart, 0.07f * s);
+                for (int i = 0; i < 6; i++)
+                {
+                    float ang = (i * 60f + p * 25f) * Mathf.Deg2Rad;
+                    var dir = new Vector3(Mathf.Cos(ang), 0, Mathf.Sin(ang));
+                    var side = Vector3.Cross(dir, Vector3.up) * 0.1f * s;
+                    var lc = col * (0.85f + 0.2f * (float)rng.NextDouble()); lc.a = 1;
+                    k.Tri(b + Vector3.up * 0.02f - side, b + dir * 0.26f * s + Vector3.up * 0.12f * s, b + Vector3.up * 0.02f + side, lc, 0, 0.4f, 0);
+                }
+            }
+            return k.ToMesh("CabbageRow");
+        }
+
+        /// <summary>A stook: sheaves stood up together to dry, tied round the middle.</summary>
+        public static Mesh Stook(Color straw)
+        {
+            var k = new MeshKit();
+            k.Cone(Vector3.zero, 0.36f, 0.95f, 7, straw, 0, 0);
+            k.Cylinder(Vector3.up * 0.42f, 0.2f, 0.07f, 7, straw * 0.7f);
+            var head = straw * 1.12f; head.a = 1;
+            k.Cone(Vector3.up * 0.78f, 0.16f, 0.32f, 6, head, 30, 0);
+            return k.ToMesh("Stook");
+        }
+
+        /// <summary>A bundle of sheaves on a villager's shoulder (in the villager's own space).</summary>
+        public static void Sheaf(MeshKit k, Color straw)
+        {
+            var m = k.M;
+            k.M = Matrix4x4.TRS(new Vector3(0.16f, 1.2f, -0.05f), Quaternion.Euler(0, 0, 72), Vector3.one);
+            k.Cylinder(new Vector3(0, -0.45f, 0), 0.12f, 0.9f, 6, straw, straw * 1.1f, 0.15f);
+            k.Cylinder(new Vector3(0, -0.04f, 0), 0.14f, 0.07f, 6, straw * 0.65f);
+            var ears = straw * 1.15f; ears.a = 1;
+            k.Cone(new Vector3(0, 0.45f, 0), 0.2f, 0.22f, 6, ears);
+            k.M = m;
+        }
+
+        /// <summary>A wooden plough: two handles, a beam and an iron share, pushed from behind.</summary>
+        public static Mesh Plough()
+        {
+            var k = new MeshKit();
+            var wood = new Color(0.5f, 0.36f, 0.22f); var iron = new Color(0.32f, 0.32f, 0.35f);
+            k.M = Matrix4x4.TRS(new Vector3(0, 0.38f, 0.75f), Quaternion.Euler(-12, 0, 0), Vector3.one);
+            k.Box(Vector3.zero, new Vector3(0.07f, 0.07f, 1.1f), wood);                                  // beam
+            k.M = Matrix4x4.identity;
+            k.M = Matrix4x4.TRS(new Vector3(-0.14f, 0.55f, 0.32f), Quaternion.Euler(38, 0, 0), Vector3.one);
+            k.Box(Vector3.zero, new Vector3(0.05f, 0.05f, 0.62f), wood);                                 // left handle
+            k.M = Matrix4x4.TRS(new Vector3(0.14f, 0.55f, 0.32f), Quaternion.Euler(38, 0, 0), Vector3.one);
+            k.Box(Vector3.zero, new Vector3(0.05f, 0.05f, 0.62f), wood);                                 // right handle
+            k.M = Matrix4x4.identity;
+            k.Box(new Vector3(0, 0.12f, 0.62f), new Vector3(0.08f, 0.24f, 0.08f), wood);                 // standard
+            k.Box(new Vector3(0, 0.05f, 0.78f), new Vector3(0.1f, 0.08f, 0.3f), iron);                   // share
+            k.Box(new Vector3(0, 0.03f, 1.35f), new Vector3(0.5f, 0.04f, 0.04f), wood * 0.8f);           // yoke bar
+            return k.ToMesh("Plough");
+        }
+
         // ------------------------------------------------------------------ placement
 
         static float H01(int x, int z, int salt)

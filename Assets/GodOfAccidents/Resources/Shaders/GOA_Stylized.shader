@@ -45,6 +45,9 @@ Shader "GOA/Stylized"
         half4 _GOA_AmbientSky;
         half4 _GOA_AmbientGround;
         half4 _GOA_RimColor;
+        // greyscale detail from CC0 photo scans (Poly Haven): R = grass, G = dry earth; 0.5 = no change
+        TEXTURE2D(_GOA_GroundDetail); SAMPLER(sampler_GOA_GroundDetail);
+        half _GOA_GroundDetailOn;
 
         // ---- procedural surface detail (no textures needed): world-space patterns, faded with distance
         float GoaHash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
@@ -125,6 +128,16 @@ Shader "GOA/Stylized"
                 shade += (streak - 0.5) * 0.12 * nearK;
                 half sp = GoaHash(floor(p.xz * 5.5));
                 shade *= lerp(1.0, sp > 0.9 ? 1.08 : (sp < 0.08 ? 0.92 : 1.0), nearK);
+                if (_GOA_GroundDetailOn > 0.5)
+                {
+                    // two scales, rotated against each other, so the 4 m scan never shows a repeat
+                    half2 d1 = SAMPLE_TEXTURE2D(_GOA_GroundDetail, sampler_GOA_GroundDetail, p.xz * 0.25).rg;
+                    half2 d2 = SAMPLE_TEXTURE2D(_GOA_GroundDetail, sampler_GOA_GroundDetail, float2(p.x * 0.61 - p.z * 0.35, p.x * 0.35 + p.z * 0.61) * 0.16).rg;
+                    half2 d = d1 * 0.6 + d2 * 0.4;
+                    half grassy = saturate((albedo.g - albedo.r) * 7.0);   // green ground reads as grass, brown as soil and paths
+                    half v = lerp(d.g, d.r, grassy) - 0.5;
+                    shade *= 1.0 + v * lerp(0.75, 0.6, grassy) * lerp(0.35, 1.0, nearK);
+                }
                 return shade;
             }
             // rock and bark: mottled
