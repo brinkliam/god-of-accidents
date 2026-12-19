@@ -323,6 +323,7 @@ namespace GOA.Sim
 
         void BeginPath(Citizen c, List<Vec2> path, int nodeId, int cause)
         {
+            path = AvoidBuildings(path);
             float len = NavGraph.Length(path);
             float speed = SpeedOf(c);
             long dur = Math.Max(1, (long)Math.Ceiling(len / speed));

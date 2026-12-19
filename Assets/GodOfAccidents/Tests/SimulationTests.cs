@@ -534,6 +534,25 @@ namespace GOA.Tests
         }
 
         [Test]
+        public void VillagersWalkAroundBuildingsNotThroughThem()
+        {
+            var w = new World(1, ScenarioDef.Sandbox);
+            int checkedPaths = 0, crossings = 0;
+            for (int step = 1; step <= 96; step++)   // two days, every half hour
+            {
+                w.AdvanceTo(World.StartTime + step * (SimTime.Hour / 2));
+                foreach (var c in w.Citizens)
+                {
+                    if (!c.IsActive || c.activity == null || c.activity.kind != ActivityKind.Travel || c.activity.path == null) continue;
+                    checkedPaths++;
+                    if (w.PathCrossesBuilding(c.activity.path)) crossings++;
+                }
+            }
+            Assert.Greater(checkedPaths, 50, "enough walks were checked");
+            Assert.AreEqual(0, crossings, "no walk cuts through a standing building");
+        }
+
+        [Test]
         public void FarmersBringTheHarvestToTheBarnAndPloughInWinter()
         {
             var w = new World(1, ScenarioDef.Sandbox);

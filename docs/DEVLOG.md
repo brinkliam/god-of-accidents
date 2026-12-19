@@ -323,3 +323,5 @@ Goal from playtest feedback (rated 4/10): make the first ten minutes exciting an
 
 **Checked:** Windows showcase at 1280x720 (`Screenshots/art-pass`): day 1, harvest fields, harvest barn, winter ploughing.
 **Not checked:** the art pass on the phone, and the frame rate on the phone now that foliage really draws (it adds GPU work).
+
+**Walking around buildings.** Walks used to go straight between path points, so villagers cut through houses (about half of all walks crossed one). Every walk is now bent around any building in its way, a metre clear of the walls, the short way round, and still ends at the door. A grid of buildings with cached rotations keeps this cheap: 9 s of a 102 s, 30-year simulation. New test: `VillagersWalkAroundBuildingsNotThroughThem` (two days, every walk checked). 67/67 pass.
