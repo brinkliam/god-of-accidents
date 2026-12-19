@@ -225,10 +225,11 @@ namespace GOA.Game
             {
                 var c = S.Challenge;
                 bool challenge = S.Timeline.Scenario.isChallenge;
-                _objective.Q<Label>("objTitle").text = challenge ? S.Timeline.Scenario.title.ToUpperInvariant() : "FIRST STEPS";
                 _objHead.text = c.headline;
                 int doneCount = 0;
                 foreach (var st in c.steps) if (st.done) doneCount++;
+                _objective.Q<Label>("objTitle").text = challenge ? S.Timeline.Scenario.title.ToUpperInvariant()
+                    : $"{(doneCount < 6 ? "FIRST STEPS" : "BIGGER DREAMS")}  ·  {doneCount}/{c.steps.Count}";
                 // a small celebration when an optional goal is reached
                 if (!challenge && _goalsDone >= 0 && doneCount > _goalsDone)
                 {
@@ -239,13 +240,19 @@ namespace GOA.Game
                 _objSteps.Clear();
                 // once the hard part is done, the long wait (years of practice) can be skipped
                 Show(_skipBtn, challenge && c.state == ChallengeState.InProgress && doneCount >= 3 && S.Mode == SessionMode.Playing);
-                int shownOpen = 0;
-                foreach (var (text, done) in c.steps)
+                int shownOpen = 0, lastDone = -1;
+                for (int i = 0; i < c.steps.Count; i++) if (c.steps[i].done) lastDone = i;
+                for (int i = 0; i < c.steps.Count; i++)
                 {
-                    // sandbox: show the finished goals and the next two, not a wall of text
+                    var (text, done) = c.steps[i];
+                    // sandbox: the latest finished goal and the next two open ones, never a wall of text
+                    if (!challenge && done && i != lastDone) continue;
                     if (!challenge && !done && ++shownOpen > 2) continue;
                     var ic = new UIIcon(done ? "check" : "dotEmpty", 14) { Tint = done ? new Color(0.6f, 0.95f, 0.55f) : new Color(1, 1, 1, 0.5f) };
                     _objSteps.Add(Row(ic, L(" " + text, done ? "small" : "tiny")));
+                    // the very next goal says how to do it
+                    if (!challenge && !done && shownOpen == 1 && i < c.hints.Count && !string.IsNullOrEmpty(c.hints[i]))
+                        _objSteps.Add(L("How: " + c.hints[i], "goal-hint"));
                 }
             }
         }

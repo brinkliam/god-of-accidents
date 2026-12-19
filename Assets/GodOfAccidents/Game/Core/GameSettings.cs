@@ -22,6 +22,8 @@ namespace GOA.Game
         public static bool ConsentAsked { get => B("consentasked", false); set => SetB("consentasked", value); }
         public static bool TutorialDone { get => B("tutorial", false); set => SetB("tutorial", value); }
         /// <summary>Flashing opportunity markers where a nudge would cause something juicy.</summary>
+        /// <summary>"News from the vale" cards for things you did not cause.</summary>
+        public static bool NewsPopups { get => B("newspopups", true); set => SetB("newspopups", value); }
         public static bool Hints { get => B("hints", true); set => SetB("hints", value); }
 
         public static float QualityScale => Quality switch { 0 => 0.45f, 1 => 0.75f, _ => 1f };

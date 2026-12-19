@@ -149,6 +149,7 @@ namespace GOA.Game
             b.Add(L("ACCESSIBILITY", "h2"));
             b.Add(ToggleRow("Cinematic camera on turning points", GameSettings.Cinematics, v => GameSettings.Cinematics = v));
             b.Add(ToggleRow("Reduce motion", GameSettings.ReduceMotion, v => GameSettings.ReduceMotion = v));
+            b.Add(ToggleRow("News pop-ups (things you did not cause)", GameSettings.NewsPopups, v => GameSettings.NewsPopups = v));
             b.Add(ToggleRow("Larger text", GameSettings.LargeText, v => { GameSettings.LargeText = v; _root.EnableInClassList("large-text", v); }));
             b.Add(L("PRIVACY", "h2"));
             b.Add(ToggleRow("Share anonymous gameplay analytics", GameSettings.AnalyticsConsent, v => { GameSettings.AnalyticsConsent = v; Svc.Analytics.SetConsent(v); }));

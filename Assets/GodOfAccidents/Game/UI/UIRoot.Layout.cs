@@ -219,6 +219,7 @@ namespace GOA.Game
         void TickNews()
         {
             if (_newsPending == null || Time.unscaledTime < _newsNextAt || _modal.childCount > 0 || _timelineOpen) return;
+            if (!GameSettings.NewsPopups) { _newsPending = null; return; }
             var e = _newsPending; _newsPending = null;
             _newsNextAt = Time.unscaledTime + 6f;
             _newsEl?.RemoveFromHierarchy();
@@ -238,6 +239,7 @@ namespace GOA.Game
             card.Add(text);
             var pos = TerrainBuilder.Ground(e.pos);
             card.Add(Btn("Look", () => { Rig.Follow = null; Rig.FocusOn(pos, 40, GameSettings.ReduceMotion ? 0.01f : 1.2f); card.RemoveFromHierarchy(); }, "btn-ghost", "news-look"));
+            card.Add(CloseX(card));
             _bannerLayer.Add(card);
             _newsEl = card;
             PopIn(card, 0.35f);

@@ -127,8 +127,9 @@ namespace GOA.Game
                 card.Add(row);
             }
             var trace = Btn("Trace the chain", () => ShowEvent(last), "btn-ghost");
-            trace.style.marginTop = 6;
-            card.Add(trace);
+            var actions = new VisualElement(); actions.AddToClassList("popup-actions");
+            actions.Add(trace); actions.Add(CloseX(card));
+            card.Add(actions);
             _chainLayer.Add(card);
             PopIn(card);
             Audio?.TurningPoint(true);

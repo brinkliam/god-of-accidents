@@ -424,6 +424,9 @@ namespace GOA.Tests
             Assert.AreEqual(ChallengeState.None, s.state);
             Assert.GreaterOrEqual(s.steps.Count, 4);
             Assert.IsFalse(s.steps[0].done, "no power used yet");
+            Assert.GreaterOrEqual(s.steps.Count, 12, "goals keep coming after the first six");
+            Assert.AreEqual(s.steps.Count, s.hints.Count);
+            foreach (var h in s.hints) Assert.IsNotEmpty(h, "every goal says how to do it");
         }
 
         [TestCase(1UL)]

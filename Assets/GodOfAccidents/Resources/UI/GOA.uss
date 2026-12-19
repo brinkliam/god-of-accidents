@@ -321,3 +321,8 @@ Label { color: rgb(248, 242, 228); font-size: 15px; white-space: normal; }
 .portrait .title-xl { font-size: 38px; letter-spacing: 6px; white-space: normal; }
 .portrait .title-sub { font-size: 13px; letter-spacing: 2px; margin-left: 12px; margin-right: 12px; }
 .portrait .btn-menu { height: 48px; margin: 5px; }
+
+/* round 4: the next goal says how; pop-ups can be closed */
+.goal-hint { font-size: 12px; color: rgb(242, 214, 150); white-space: normal; margin: 2px 0 4px 18px; flex-shrink: 0; }
+.popup-x { width: 36px; height: 36px; min-width: 36px; min-height: 36px; margin-left: 6px; padding: 0; }
+.popup-actions { flex-direction: row; align-items: center; justify-content: center; margin-top: 6px; }

@@ -88,6 +88,9 @@ namespace GOA.Sim
         public int stars;
         public int winningEventId = -1;
         public readonly List<(string text, bool done)> steps = new List<(string, bool)>();
+        /// <summary>How to make each step happen (same order as steps; may be empty).</summary>
+        public readonly List<string> hints = new List<string>();
+        public void Add(string text, bool done, string hint = "") { steps.Add((text, done)); hints.Add(hint); }
     }
 
     public static class Challenges
@@ -104,26 +107,51 @@ namespace GOA.Sim
             return s;
         }
 
-        /// <summary>Light, optional direction for sandbox worlds. Never wins or fails anything.</summary>
+        /// <summary>Light, optional direction for sandbox worlds. Never wins or fails anything.
+        /// A ladder of twelve: each comes with a tip on how to make it happen.</summary>
         static void OptionalGoals(World w, ChallengeStatus s)
         {
             s.state = ChallengeState.None;
             s.headline = "Optional goals - play however you like.";
-            bool chain3 = false, meet = false, spark = false, friends = false;
+            bool chain3 = false, chain6 = false, meet = false, spark = false, friends = false, romance = false, apprentice = false, invention = false;
             foreach (var e in w.Ledger.Events)
             {
+                if (e.type == SimEventType.Invention) invention = true;
                 if (e.roots.Length == 0) continue;
                 if (e.depth >= 3) chain3 = true;
+                if (e.depth >= 6) chain6 = true;
                 if (e.type == SimEventType.Meeting) meet = true;
                 if (e.type == SimEventType.Spark) spark = true;
                 if (e.type == SimEventType.Friendship) friends = true;
+                if (e.type == SimEventType.Courtship || e.type == SimEventType.Marriage) romance = true;
+                if (e.type == SimEventType.Apprenticeship) apprentice = true;
             }
-            s.steps.Add(("Use a divine power (tap a glowing marker)", w.InterventionCount > 0));
-            s.steps.Add(("Start a chain reaction three links long", chain3));
-            s.steps.Add(("Bring two strangers together", meet));
-            s.steps.Add(("Turn a meeting you caused into a friendship", friends));
-            s.steps.Add(("Wake a spark of wonder in a young mind", spark));
-            s.steps.Add(("Grow the hamlet into a village", w.Era >= Era.Village));
+            s.Add("Use a divine power (tap a glowing marker)", w.InterventionCount > 0,
+                "Pick a power at the bottom, then tap one of the glowing rings.");
+            s.Add("Start a chain reaction three links long", chain3,
+                "Nudge the tavern lantern or the cart's wheel chock - one push can knock over the next thing.");
+            s.Add("Bring two strangers together", meet,
+                "Distract someone who is standing near other people. Anyone close by wanders over to look.");
+            s.Add("Turn a meeting you caused into a friendship", friends,
+                "Distract the same two people a second time. Two shared moments make friends.");
+            s.Add("Wake a spark of wonder in a young mind", spark,
+                "Nudge a gear, lens or book into a curious child's path, or Distract a child near the tinkerer.");
+            s.Add("Grow the hamlet into a village", w.Era >= Era.Village,
+                "Reach 40 people or one invention. Speed time up with the fast-forward button.");
+            s.Add("Kindle a romance", romance,
+                "Bring two unmarried adults together again and again. Romantic souls fall fastest.");
+            s.Add("Set a youngster on a new path (an apprenticeship)", apprentice,
+                "Distract a curious youngster next to the tinkerer, the smith or a scholar.");
+            s.Add("A chain reaction six links long", chain6,
+                "Fire and panic travel far: Gust the embers or roll the cart near a crowd.");
+            s.Add("A village of 50 souls", w.Population >= 50,
+                "Weddings and full bellies grow families. Let the seasons turn.");
+            s.Add("See an invention change the vale", invention,
+                "A sparked child plus a mentor plus a few years. Speed time up and watch.");
+            s.Add("Grow the village into a market town", w.Era >= Era.Town,
+                "Two inventions turn a village into a town.");
+            int done = 0; foreach (var st in s.steps) if (st.done) done++;
+            if (done == s.steps.Count) s.headline = "Every goal reached. The vale is yours to play with.";
         }
 
         static int Stars(World w)

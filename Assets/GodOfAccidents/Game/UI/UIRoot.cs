@@ -125,6 +125,9 @@ namespace GOA.Game
             return b;
         }
 
+        /// <summary>A small X that closes a pop-up card at once.</summary>
+        Button CloseX(VisualElement card) => IconBtn("close", () => card.RemoveFromHierarchy(), "Close", 12, "btn-ghost", "popup-x");
+
         Button IconBtn(string icon, Action onClick, string tooltip, float size = 18, params string[] classes)
         {
             var b = Btn("", onClick, classes);
@@ -195,6 +198,7 @@ namespace GOA.Game
             TickSnapLabel();
             TickGuideLabel();
             TickNews();
+            PageBridge.SetOverlay(_timelineOpen || _modal.childCount > 0);
             if (_adTick != null && _adTick()) _adTick = null;
             _hudTick -= Time.unscaledDeltaTime;
             if (_hudTick <= 0 && S.Mode != SessionMode.Menu) { _hudTick = 0.15f; RefreshHud(); }
@@ -266,10 +270,11 @@ namespace GOA.Game
             if (e != null)
             {
                 var trace = Btn("Trace the chain", () => ShowEvent(e), "btn-ghost");
-                trace.style.marginTop = 8;
-                b.Add(trace);
+                var actions = new VisualElement(); actions.AddToClassList("popup-actions");
+                actions.Add(trace); actions.Add(CloseX(b));
+                b.Add(actions);
             }
-            foreach (var ch in b.Children()) if (!(ch is Button)) ch.pickingMode = PickingMode.Ignore;
+            foreach (var ch in b.Children()) if (!(ch is Button) && !ch.ClassListContains("popup-actions")) ch.pickingMode = PickingMode.Ignore;
             _bannerLayer.Add(b);
             _bannerEl = b;
             PopIn(b, 0.45f);
