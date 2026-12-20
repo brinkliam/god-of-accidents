@@ -63,8 +63,8 @@ namespace GOA.EditorTools
             PlayerSettings.companyName = "God of Accidents";
             PlayerSettings.productName = "God of Accidents";
             PlayerSettings.bundleVersion = "0.1.0";
-            PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.godofaccidents.game");
-            PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.iOS, "com.godofaccidents.game");
+            PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, AndroidPackage);
+            PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.iOS, AndroidPackage);
             PlayerSettings.runInBackground = true;
 
             Directory.CreateDirectory("Assets/Scenes");
@@ -125,6 +125,43 @@ namespace GOA.EditorTools
             var opts = new BuildPlayerOptions { scenes = new[] { ScenePath }, locationPathName = "Builds/Windows/GodOfAccidents.exe", target = BuildTarget.StandaloneWindows64 };
             var report = BuildPipeline.BuildPlayer(opts);
             Debug.Log("[GOA] Windows build: " + report.summary.result);
+            if (Application.isBatchMode) EditorApplication.Exit(report.summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);
+        }
+
+        // ------------------------------------------------------------------ Android
+
+        /// <summary>Same publisher prefix as Omnivex. Free to change until the first Google Play upload, permanent after.</summary>
+        public const string AndroidPackage = "com.brinksoftware.godofaccidents";
+        const string JdkPath = @"C:\Users\brink\Tools\jdk-17.0.21.1+2";   // Unity's bundled OpenJDK isn't installed here
+
+        /// <summary>Test build for the phone: a debug-signed APK (adb install). Ads and purchases stay in test mode.</summary>
+        [MenuItem("God of Accidents/Build Android (APK, test)")]
+        public static void BuildAndroid()
+        {
+            if (Directory.Exists(JdkPath)) UnityEditor.Android.AndroidExternalToolsSettings.jdkRootPath = JdkPath;
+            EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
+            Run();
+            var android = UnityEditor.Build.NamedBuildTarget.Android;
+            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;   // Android 8.0+
+            PlayerSettings.Android.targetSdkVersion = (AndroidSdkVersions)36;               // Google Play's current target API
+            PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;         // test builds: 64-bit only (half the build time)
+            PlayerSettings.SetManagedStrippingLevel(android, ManagedStrippingLevel.Medium);
+            PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
+            PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.Vulkan, GraphicsDeviceType.OpenGLES3 });
+            PlayerSettings.Android.optimizedFramePacing = true;
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
+            PlayerSettings.allowedAutorotateToPortrait = true;
+            PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
+            PlayerSettings.allowedAutorotateToLandscapeLeft = true;
+            PlayerSettings.allowedAutorotateToLandscapeRight = true;
+            PlayerSettings.Android.useCustomKeystore = false;   // debug-signed: fine for sideloading, not for Play
+            EditorUserBuildSettings.buildAppBundle = false;
+            Directory.CreateDirectory("Builds/Android");
+            const string path = "Builds/Android/GodOfAccidents.apk";
+            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = new[] { ScenePath }, locationPathName = path, target = BuildTarget.Android });
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[GOA] Android build: {report.summary.result} {(File.Exists(path) ? new FileInfo(path).Length / (1024 * 1024) : 0)} MB  {path}");
             if (Application.isBatchMode) EditorApplication.Exit(report.summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);
         }
     }
