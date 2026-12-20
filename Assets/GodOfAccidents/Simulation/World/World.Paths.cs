@@ -4,9 +4,11 @@ using System.Collections.Generic;
 namespace GOA.Sim
 {
     /// <summary>
-    /// Walking around buildings. Every travel path is bent around any building it would cut through:
-    /// it goes to the nearest corner, follows the walls (a metre out) the short way round, and carries on.
-    /// Paths still end at the door, so a villager arriving from behind a house walks round to the front.
+    /// Walking around buildings. A walk into or out of a building goes through the wall nearest its target (its door,
+    /// for a door point), and any leg that would cut through a building is replaced by the shortest way round:
+    /// a small search over building corners (a metre clear of the walls, pushed further out where neighbours crowd in)
+    /// in which every leg is clear. Routes between the same two points repeat all day, so results are cached for as long
+    /// as the set of standing buildings is unchanged. The cache is a pure function of that state, so replays match.
     /// </summary>
     public partial class World
     {
@@ -16,48 +18,218 @@ namespace GOA.Sim
         public List<Vec2> AvoidBuildings(List<Vec2> path)
         {
             if (path == null || path.Count < 2) return path;
+            RefreshStanding();
+            path = ThroughDoors(path);
             var outp = new List<Vec2>(path.Count + 8) { path[0] };
-            int budget = 24;   // detours per walk; tightly packed buildings can't make a walk explode
-            for (int i = 1; i < path.Count; i++) AppendAround(outp, outp[outp.Count - 1], path[i], 0, ref budget);
+            for (int i = 1; i < path.Count; i++)
+            {
+                var a = outp[outp.Count - 1]; var b = path[i];
+                if (Vec2.Distance(a, b) < 0.05f) continue;
+                if (!Blocked(a, b)) { outp.Add(b); continue; }
+                foreach (var p in Detour(a, b)) outp.Add(p);
+            }
             return outp;
         }
 
-        void AppendAround(List<Vec2> outp, Vec2 a, Vec2 b, int depth, ref int budget)
+        // ------------------------------------------------------------------ doors
+
+        /// <summary>A walk into a building (its door, a spot against its wall) first goes to just outside the nearest wall,
+        /// so only that last short step crosses the wall line. Same leaving. A lane junction that happens to sit inside a
+        /// wall is walked past, not into.</summary>
+        List<Vec2> ThroughDoors(List<Vec2> path)
         {
-            if (depth > 3 || budget <= 0 || Vec2.Distance(a, b) < 0.05f) { if (Vec2.Distance(outp[outp.Count - 1], b) > 0.05f) outp.Add(b); return; }
-            Building hit = null; float bestT = float.MaxValue;
+            var outp = new List<Vec2>(path.Count + 4) { path[0] };
+            int prevIn = Containing(path[0]);
+            for (int i = 1; i < path.Count; i++)
+            {
+                var p = path[i];
+                int inP = Containing(p);
+                if (inP == prevIn) { outp.Add(p); continue; }
+                if (prevIn >= 0) outp.Add(Outside(prevIn, path[i - 1]));
+                if (inP >= 0)
+                {
+                    outp.Add(Outside(inP, p));
+                    if (i < path.Count - 1 && Containing(path[i + 1]) != inP) { prevIn = -1; continue; }
+                }
+                outp.Add(p);
+                prevIn = inP;
+            }
+            return outp;
+        }
+
+        /// <summary>Index (into the cached building info) of a standing building whose footprint holds p, or -1.</summary>
+        int Containing(Vec2 p)
+        {
+            var near = NearSegment(p, p);
+            for (int n = 0; n < near.Count; n++)
+            {
+                int i = near[n];
+                if (!_standing[i]) continue;
+                if (Inside(LocalOf(ref _bInfo[i], p), _bInfo[i].hx, _bInfo[i].hz)) return i;
+            }
+            return -1;
+        }
+
+        static Vec2 LocalOf(ref BInfo bi, Vec2 p)
+        {
+            float x = p.x - bi.b.pos.x, z = p.z - bi.b.pos.z;
+            return new Vec2(x * bi.cs + z * bi.sn, -x * bi.sn + z * bi.cs);
+        }
+
+        static Vec2 WorldOf(ref BInfo bi, Vec2 l) => bi.b.pos + new Vec2(l.x * bi.cs - l.z * bi.sn, l.x * bi.sn + l.z * bi.cs);
+
+        /// <summary>Just outside the wall nearest to p (which is inside the footprint), clear of the corners.</summary>
+        Vec2 Outside(int idx, Vec2 p)
+        {
+            ref var bi = ref _bInfo[idx];
+            var l = LocalOf(ref bi, p);
+            float ox = bi.hx + WallClear - WallTest, oz = bi.hz + WallClear - WallTest;
+            float fx = Math.Max(0, bi.hx - WallTest - 0.3f), fz = Math.Max(0, bi.hz - WallTest - 0.3f);
+            float dxp = bi.hx - l.x, dxn = bi.hx + l.x, dzp = bi.hz - l.z, dzn = bi.hz + l.z;
+            float m = Math.Min(Math.Min(dxp, dxn), Math.Min(dzp, dzn));
+            Vec2 o;
+            if (m == dxp) o = new Vec2(ox, Clamp(l.z, fz));
+            else if (m == dxn) o = new Vec2(-ox, Clamp(l.z, fz));
+            else if (m == dzp) o = new Vec2(Clamp(l.x, fx), oz);
+            else o = new Vec2(Clamp(l.x, fx), -oz);
+            return WorldOf(ref bi, o);
+        }
+
+        static float Clamp(float v, float r) => v < -r ? -r : v > r ? r : v;
+
+        // ------------------------------------------------------------------ detours
+
+        /// <summary>Does a-b pass through a standing building (other than one it starts or ends in)?</summary>
+        bool Blocked(Vec2 a, Vec2 b)
+        {
             var near = NearSegment(a, b);
             for (int n = 0; n < near.Count; n++)
             {
-                ref var bi = ref _bInfo[near[n]];
-                var bd = bi.b;
-                if (bd.destroyed && bd.buildProgress <= 0) continue;
-                if (!bd.Complete && bd.buildProgress < 0.15f) continue;
-                if (SegDistSq(a, b, bd.pos) > bi.r2) continue;   // nowhere near: skip the box test
-                // local coordinates (rotation by -angle, cached)
-                float ax = a.x - bd.pos.x, az = a.z - bd.pos.z, bx = b.x - bd.pos.x, bz = b.z - bd.pos.z;
-                var la = new Vec2(ax * bi.cs + az * bi.sn, -ax * bi.sn + az * bi.cs);
-                var lb = new Vec2(bx * bi.cs + bz * bi.sn, -bx * bi.sn + bz * bi.cs);
-                // a walk that starts or ends against this building (its door, a builder's spot) is not a crossing
+                int i = near[n];
+                if (!_standing[i]) continue;
+                ref var bi = ref _bInfo[i];
+                if (SegDistSq(a, b, bi.b.pos) > bi.r2) continue;
+                var la = LocalOf(ref bi, a); var lb = LocalOf(ref bi, b);
                 if (Inside(la, bi.hx, bi.hz) || Inside(lb, bi.hx, bi.hz)) continue;
-                if (SegmentHitsBox(la, lb, bi.hx, bi.hz, out float t) && t < bestT) { bestT = t; hit = bd; }
+                if (SegmentHitsBox(la, lb, bi.hx, bi.hz, out _)) return true;
             }
-            if (hit == null) { outp.Add(b); return; }
-            budget--;
-
-            // the four corners, a metre clear of the walls, in order round the building
-            float cx = hit.size.x * 0.5f + WallClear, cz = hit.size.z * 0.5f + WallClear;
-            var c = new[] { ToWorld(hit, new Vec2(cx, cz)), ToWorld(hit, new Vec2(-cx, cz)), ToWorld(hit, new Vec2(-cx, -cz)), ToWorld(hit, new Vec2(cx, -cz)) };
-            int ia = Nearest(c, a), ib = Nearest(c, b);
-            var fwd = new List<Vec2>(); var back = new List<Vec2>();
-            for (int k = ia; ; k = (k + 1) % 4) { fwd.Add(c[k]); if (k == ib) break; }
-            for (int k = ia; ; k = (k + 3) % 4) { back.Add(c[k]); if (k == ib) break; }
-            var way = Around(a, fwd, b) <= Around(a, back, b) ? fwd : back;
-
-            var prev = a;
-            foreach (var p in way) { AppendAround(outp, prev, p, depth + 1, ref budget); prev = outp[outp.Count - 1]; }
-            AppendAround(outp, prev, b, depth + 1, ref budget);
+            return false;
         }
+
+        readonly Dictionary<(int, int, int, int), Vec2[]> _detours = new Dictionary<(int, int, int, int), Vec2[]>();
+        readonly List<Vec2> _nodes = new List<Vec2>();
+        readonly List<int> _area = new List<int>();
+
+        /// <summary>The shortest way from a to b round the buildings in between (b included, a not).</summary>
+        Vec2[] Detour(Vec2 a, Vec2 b)
+        {
+            var key = (BitConverter.SingleToInt32Bits(a.x), BitConverter.SingleToInt32Bits(a.z), BitConverter.SingleToInt32Bits(b.x), BitConverter.SingleToInt32Bits(b.z));
+            if (_detours.TryGetValue(key, out var hit)) return hit;
+            if (_detours.Count > 20000) _detours.Clear();
+
+            // most walks have one building in the way: go round its nearer side if that is clear
+            var simple = AroundFirst(a, b);
+            if (simple != null) { _detours[key] = simple; return simple; }
+
+            // corners of every standing building around the walk, each pushed clear of any neighbour it lands in
+            _nodes.Clear(); _nodes.Add(a); _nodes.Add(b);
+            float pad = 8f;
+            var lo = new Vec2(Math.Min(a.x, b.x) - pad, Math.Min(a.z, b.z) - pad);
+            var hi = new Vec2(Math.Max(a.x, b.x) + pad, Math.Max(a.z, b.z) + pad);
+            _area.Clear(); _area.AddRange(NearSegment(lo, hi));
+            foreach (int i in _area)
+            {
+                if (!_standing[i]) continue;
+                float cx = _bInfo[i].hx - WallTest + WallClear, cz = _bInfo[i].hz - WallTest + WallClear;
+                for (int k = 0; k < 4; k++)
+                {
+                    float sx = k == 0 || k == 3 ? 1 : -1, sz = k < 2 ? 1 : -1;
+                    for (float extra = 0; extra <= 4f; extra += 1f)
+                    {
+                        var c = WorldOf(ref _bInfo[i], new Vec2(sx * (cx + extra), sz * (cz + extra)));
+                        if (Containing(c) < 0) { _nodes.Add(c); break; }
+                    }
+                }
+            }
+
+            // Dijkstra over the corners; a leg counts only if it is clear of every building
+            int N = _nodes.Count;
+            var dist = new float[N]; var prev = new int[N]; var done = new bool[N];
+            for (int i = 0; i < N; i++) { dist[i] = float.MaxValue; prev[i] = -1; }
+            dist[0] = 0;
+            for (int it = 0; it < N; it++)
+            {
+                int u = -1; float best = float.MaxValue;
+                for (int i = 0; i < N; i++) if (!done[i] && dist[i] < best) { best = dist[i]; u = i; }
+                if (u < 0 || u == 1) break;
+                done[u] = true;
+                for (int v = 0; v < N; v++)
+                {
+                    if (done[v]) continue;
+                    float d = dist[u] + Vec2.Distance(_nodes[u], _nodes[v]);
+                    if (d >= dist[v]) continue;
+                    if (Blocked(_nodes[u], _nodes[v])) continue;
+                    dist[v] = d; prev[v] = u;
+                }
+            }
+            Vec2[] route;
+            if (prev[1] < 0) route = new[] { b };   // boxed in: walk straight rather than stand still
+            else
+            {
+                var rev = new List<Vec2>();
+                for (int v = 1; v != 0; v = prev[v]) rev.Add(_nodes[v]);
+                rev.Reverse();
+                route = rev.ToArray();
+            }
+            _detours[key] = route;
+            return route;
+        }
+
+        Vec2[] AroundFirst(Vec2 a, Vec2 b)
+        {
+            int first = -1; float bestT = float.MaxValue;
+            var near = NearSegment(a, b);
+            for (int n = 0; n < near.Count; n++)
+            {
+                int i = near[n];
+                if (!_standing[i]) continue;
+                ref var bi = ref _bInfo[i];
+                if (SegDistSq(a, b, bi.b.pos) > bi.r2) continue;
+                var la = LocalOf(ref bi, a); var lb = LocalOf(ref bi, b);
+                if (Inside(la, bi.hx, bi.hz) || Inside(lb, bi.hx, bi.hz)) continue;
+                if (SegmentHitsBox(la, lb, bi.hx, bi.hz, out float t) && t < bestT) { bestT = t; first = i; }
+            }
+            if (first < 0) return null;
+            float cx = _bInfo[first].hx - WallTest + WallClear, cz = _bInfo[first].hz - WallTest + WallClear;
+            var c = new Vec2[4];
+            for (int k = 0; k < 4; k++)
+            {
+                float sx = k == 0 || k == 3 ? 1 : -1, sz = k < 2 ? 1 : -1;
+                c[k] = WorldOf(ref _bInfo[first], new Vec2(sx * cx, sz * cz));
+                if (Containing(c[k]) >= 0) return null;   // crowded: leave it to the full search
+            }
+            int ia = NearestOf(c, a), ib = NearestOf(c, b);
+            Vec2[] best = null; float bestLen = float.MaxValue;
+            for (int dir = 1; dir <= 3; dir += 2)
+            {
+                var way = new List<Vec2>();
+                for (int k = ia; ; k = (k + dir) % 4) { way.Add(c[k]); if (k == ib) break; }
+                way.Add(b);
+                float len = 0; var prev = a; bool ok = true;
+                foreach (var p in way) { len += Vec2.Distance(prev, p); if (Blocked(prev, p)) { ok = false; break; } prev = p; }
+                if (ok && len < bestLen) { bestLen = len; best = way.ToArray(); }
+            }
+            return best;
+        }
+
+        static int NearestOf(Vec2[] c, Vec2 p)
+        {
+            int best = 0;
+            for (int i = 1; i < c.Length; i++) if (Vec2.Distance(c[i], p) < Vec2.Distance(c[best], p)) best = i;
+            return best;
+        }
+
+        // ------------------------------------------------------------------ building cache
 
         // a coarse grid of buildings so a walk only looks at the few beside it, with each building's rotation
         // and size cached (they never change once placed); rebuilt when buildings are added
@@ -66,28 +238,52 @@ namespace GOA.Sim
         readonly Dictionary<long, List<int>> _bGrid = new Dictionary<long, List<int>>();
         readonly List<int> _near = new List<int>();
         BInfo[] _bInfo = new BInfo[0];
+        bool[] _standing = new bool[0];
+        long _standingHash = -1;
         int _bGridCount = -1; float _bGridReach;
 
         static long CellKey(int x, int z) => ((long)x << 32) ^ (uint)z;
 
+        static bool Stands(Building b) => !(b.destroyed && b.buildProgress <= 0) && (b.Complete || b.buildProgress >= 0.15f);
+
+        /// <summary>Which buildings block walking right now; any change (a fire, a finished cottage) clears the detour cache.</summary>
+        void RefreshStanding()
+        {
+            EnsureGrid();
+            long h = Buildings.Count;
+            for (int i = 0; i < Buildings.Count; i++)
+            {
+                bool s = Stands(Buildings[i]);
+                _standing[i] = s;
+                if (s) h = h * 31 + i + 1;
+            }
+            if (h != _standingHash) { _standingHash = h; _detours.Clear(); }
+        }
+
+        void EnsureGrid()
+        {
+            if (_bGridCount == Buildings.Count) return;
+            _bGrid.Clear(); _bGridReach = 0; _bGridCount = Buildings.Count;
+            _bInfo = new BInfo[Buildings.Count];
+            _standing = new bool[Buildings.Count];
+            _standingHash = -1;
+            for (int i = 0; i < Buildings.Count; i++)
+            {
+                var bd = Buildings[i];
+                float hx = bd.size.x * 0.5f + WallTest, hz = bd.size.z * 0.5f + WallTest;
+                _bInfo[i] = new BInfo { b = bd, cs = (float)Math.Cos(bd.rotation), sn = (float)Math.Sin(bd.rotation), hx = hx, hz = hz, r2 = hx * hx + hz * hz };
+                _standing[i] = Stands(bd);
+                float r = (float)Math.Sqrt(hx * hx + hz * hz);
+                if (r > _bGridReach) _bGridReach = r;
+                long k = CellKey((int)Math.Floor(bd.pos.x / GridCell), (int)Math.Floor(bd.pos.z / GridCell));
+                if (!_bGrid.TryGetValue(k, out var list)) _bGrid[k] = list = new List<int>();
+                list.Add(i);
+            }
+        }
+
         List<int> NearSegment(Vec2 a, Vec2 b)
         {
-            if (_bGridCount != Buildings.Count)
-            {
-                _bGrid.Clear(); _bGridReach = 0; _bGridCount = Buildings.Count;
-                _bInfo = new BInfo[Buildings.Count];
-                for (int i = 0; i < Buildings.Count; i++)
-                {
-                    var bd = Buildings[i];
-                    float hx = bd.size.x * 0.5f + WallTest, hz = bd.size.z * 0.5f + WallTest;
-                    _bInfo[i] = new BInfo { b = bd, cs = (float)Math.Cos(bd.rotation), sn = (float)Math.Sin(bd.rotation), hx = hx, hz = hz, r2 = hx * hx + hz * hz };
-                    float r = (float)Math.Sqrt(hx * hx + hz * hz);
-                    if (r > _bGridReach) _bGridReach = r;
-                    long k = CellKey((int)Math.Floor(bd.pos.x / GridCell), (int)Math.Floor(bd.pos.z / GridCell));
-                    if (!_bGrid.TryGetValue(k, out var list)) _bGrid[k] = list = new List<int>();
-                    list.Add(i);
-                }
-            }
+            EnsureGrid();
             _near.Clear();
             int x0 = (int)Math.Floor((Math.Min(a.x, b.x) - _bGridReach) / GridCell), x1 = (int)Math.Floor((Math.Max(a.x, b.x) + _bGridReach) / GridCell);
             int z0 = (int)Math.Floor((Math.Min(a.z, b.z) - _bGridReach) / GridCell), z1 = (int)Math.Floor((Math.Max(a.z, b.z) + _bGridReach) / GridCell);
@@ -98,6 +294,8 @@ namespace GOA.Sim
             return _near;
         }
 
+        // ------------------------------------------------------------------ geometry
+
         static float SegDistSq(Vec2 a, Vec2 b, Vec2 p)
         {
             float dx = b.x - a.x, dz = b.z - a.z, L = dx * dx + dz * dz;
@@ -107,31 +305,11 @@ namespace GOA.Sim
             return ex * ex + ez * ez;
         }
 
-        static float Around(Vec2 a, List<Vec2> way, Vec2 b)
-        {
-            float L = Vec2.Distance(a, way[0]);
-            for (int i = 1; i < way.Count; i++) L += Vec2.Distance(way[i - 1], way[i]);
-            return L + Vec2.Distance(way[way.Count - 1], b);
-        }
-
-        static int Nearest(Vec2[] c, Vec2 p)
-        {
-            int best = 0; float d = float.MaxValue;
-            for (int i = 0; i < c.Length; i++) { float di = Vec2.Distance(c[i], p); if (di < d) { d = di; best = i; } }
-            return best;
-        }
-
         static Vec2 ToLocal(Building b, Vec2 p)
         {
             var l = p - b.pos;
             float cs = (float)Math.Cos(-b.rotation), sn = (float)Math.Sin(-b.rotation);
             return new Vec2(l.x * cs - l.z * sn, l.x * sn + l.z * cs);
-        }
-
-        static Vec2 ToWorld(Building b, Vec2 l)
-        {
-            float cs = (float)Math.Cos(b.rotation), sn = (float)Math.Sin(b.rotation);
-            return b.pos + new Vec2(l.x * cs - l.z * sn, l.x * sn + l.z * cs);
         }
 
         static bool Inside(Vec2 l, float hx, float hz) => Math.Abs(l.x) < hx && Math.Abs(l.z) < hz;
@@ -157,17 +335,30 @@ namespace GOA.Sim
             return true;
         }
 
-        /// <summary>For tests: does any walking segment of this path cut through a standing building?</summary>
-        public bool PathCrossesBuilding(List<Vec2> path)
+        /// <summary>For tests: does any walking segment of this path cut through a standing building, or step into one
+        /// from anywhere but just outside a wall? (why says which.)</summary>
+        public bool PathCrossesBuilding(List<Vec2> path) => PathCrossesBuilding(path, out _);
+
+        public bool PathCrossesBuilding(List<Vec2> path, out string why)
         {
+            why = "";
             for (int i = 1; i < path.Count; i++)
                 foreach (var bd in Buildings)
                 {
                     if (!bd.Complete) continue;
                     float hx = bd.size.x * 0.5f, hz = bd.size.z * 0.5f;
                     var la = ToLocal(bd, path[i - 1]); var lb = ToLocal(bd, path[i]);
-                    if (Inside(la, hx + WallTest, hz + WallTest) || Inside(lb, hx + WallTest, hz + WallTest)) continue;
-                    if (SegmentHitsBox(la, lb, hx, hz, out _)) return true;
+                    bool ia = Inside(la, hx + WallTest, hz + WallTest), ib = Inside(lb, hx + WallTest, hz + WallTest);
+                    if (ia && ib) continue;   // moving about inside one building
+                    if (ia || ib)
+                    {
+                        var o = ia ? lb : la;
+                        float ex = Math.Max(0, Math.Abs(o.x) - hx), ez = Math.Max(0, Math.Abs(o.z) - hz);
+                        if (ex * ex + ez * ez > (WallClear + 0.6f) * (WallClear + 0.6f))
+                        { why = $"step {(ia ? "out of" : "into")} {bd.type}#{bd.id} (leg {i}) from {Math.Sqrt(ex * ex + ez * ez):0.0} m away"; return true; }
+                        continue;
+                    }
+                    if (SegmentHitsBox(la, lb, hx, hz, out _)) { why = $"crosses {bd.type}#{bd.id} (leg {i})"; return true; }
                 }
             return false;
         }

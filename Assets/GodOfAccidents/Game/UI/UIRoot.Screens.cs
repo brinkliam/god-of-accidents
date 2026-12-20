@@ -218,7 +218,7 @@ namespace GOA.Game
             b.Add(Btn("Codex", () => { CloseModal(dim); ShowCodex(); }, "btn-ghost"));
             b.Add(Btn("Settings", () => { CloseModal(dim); ShowSettings(); }, "btn-ghost"));
             b.Add(Btn("Main menu", () => { CloseAllModals(); S.ReturnToMenu(); }, "btn-ghost"));
-            b.Add(L("Controls: drag to pan · right-drag to orbit · wheel to zoom · 1-4 powers · Space pause · F1-F6 speed · T timeline", "tiny"));
+            b.Add(L("Controls: drag to pan · right-drag to orbit · wheel to zoom · 1-5 powers · Space pause · F1-F6 speed · T timeline", "tiny"));
         }
 
         void ShowCodex()

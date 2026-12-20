@@ -102,7 +102,9 @@ namespace GOA.EditorTools
             var prop = ubs?.GetProperty("codeOptimization", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
             if (prop != null) { prop.SetValue(null, System.Enum.Parse(prop.PropertyType, "BuildTimes")); Debug.Log("[GOA] WebGL code optimization: BuildTimes"); }
             else Debug.LogWarning("[GOA] WebGL UserBuildSettings.codeOptimization not found");
-            var opts = new BuildPlayerOptions { scenes = new[] { ScenePath }, locationPathName = "Builds/Web", target = BuildTarget.WebGL, options = BuildOptions.None };
+            // -goaDev: a development build (function names in stack traces) into Builds/WebDev, for diagnosing crashes
+            bool dev = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-goaDev") >= 0;
+            var opts = new BuildPlayerOptions { scenes = new[] { ScenePath }, locationPathName = dev ? "Builds/WebDev" : "Builds/Web", target = BuildTarget.WebGL, options = dev ? BuildOptions.Development : BuildOptions.None };
             var report = BuildPipeline.BuildPlayer(opts);
             Debug.Log("[GOA] Web build: " + report.summary.result + " " + report.summary.totalSize / (1024 * 1024) + " MB");
             if (Application.isBatchMode) EditorApplication.Exit(report.summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);

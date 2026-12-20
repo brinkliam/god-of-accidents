@@ -48,6 +48,15 @@ namespace GOA.Game
                     p.BeginPath(); p.Arc(P(0.55f, -0.55f), s * 0.07f, 0, 360); p.Fill();
                     p.BeginPath(); p.Arc(P(-0.55f, 0.5f), s * 0.05f, 0, 360); p.Fill();
                     break;
+                case "beckon":
+                    // two figures, one drawn toward the other
+                    p.BeginPath(); p.Arc(P(-0.55f, -0.35f), s * 0.11f, 0, 360); p.Fill();
+                    p.BeginPath(); p.MoveTo(P(-0.75f, 0.55f)); p.LineTo(P(-0.55f, -0.12f)); p.LineTo(P(-0.35f, 0.55f)); p.ClosePath(); p.Fill();
+                    p.BeginPath(); p.Arc(P(0.55f, -0.35f), s * 0.11f, 0, 360); p.Fill();
+                    p.BeginPath(); p.MoveTo(P(0.35f, 0.55f)); p.LineTo(P(0.55f, -0.12f)); p.LineTo(P(0.75f, 0.55f)); p.ClosePath(); p.Fill();
+                    p.BeginPath(); p.MoveTo(P(-0.32f, -0.6f)); p.BezierCurveTo(P(-0.1f, -0.85f), P(0.1f, -0.85f), P(0.3f, -0.62f)); p.Stroke();
+                    p.BeginPath(); p.MoveTo(P(0.3f, -0.62f)); p.LineTo(P(0.12f, -0.66f)); p.MoveTo(P(0.3f, -0.62f)); p.LineTo(P(0.26f, -0.8f)); p.Stroke();
+                    break;
                 case "drop":
                     p.BeginPath(); p.MoveTo(P(-0.75f, -0.45f)); p.LineTo(P(-0.25f, -0.1f)); p.LineTo(P(0f, -0.35f)); p.LineTo(P(0.25f, -0.1f)); p.LineTo(P(0.75f, -0.45f)); p.Stroke();
                     p.BeginPath(); p.Arc(P(0f, 0.45f), s * 0.13f, 0, 360); p.Fill();

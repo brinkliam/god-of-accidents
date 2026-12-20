@@ -12,7 +12,7 @@ namespace GOA.Game
     {
         static readonly (PowerType p, string icon, string name)[] PowerDefs =
         {
-            (PowerType.Nudge, "nudge", "Nudge"), (PowerType.Gust, "gust", "Gust"), (PowerType.Distract, "distract", "Distract"), (PowerType.Drop, "drop", "Drop"),
+            (PowerType.Nudge, "nudge", "Nudge"), (PowerType.Gust, "gust", "Gust"), (PowerType.Distract, "distract", "Distract"), (PowerType.Beckon, "beckon", "Beckon"), (PowerType.Drop, "drop", "Drop"),
         };
 
 
@@ -359,6 +359,12 @@ namespace GOA.Game
             int age = c.AgeYears(w.Time);
             b.Add(L($"{World.OccupationName(c.occupation)} · {age} years{(c.alive ? "" : " · died")}{(c.id == w.ElderId ? " · ELDER" : "")}", "gold"));
             b.Add(L(Doing(w, c), "small"));
+            // who they love: what Beckon needs for a romance
+            var spouse = c.spouseId >= 0 ? w.GetCitizen(c.spouseId) : null;
+            Citizen sweetheart = null;
+            foreach (var r in c.relations.Values) if (r.kind == RelationKind.Courting) { sweetheart = w.GetCitizen(r.otherId); break; }
+            string heart = spouse != null ? $"Married to {spouse.Name}" : sweetheart != null ? $"Courting {sweetheart.Name}" : age >= 16 ? "Single" : "";
+            if (heart != "") b.Add(L(heart, "small"));
             if (c.offMapResident && c.cargo != "") b.Add(L($"Carrying today: {c.cargo}", "small"));
             if (!string.IsNullOrEmpty(c.goal)) b.Add(L("Dreams of: " + c.goal, "small"));
             var tags = new VisualElement(); tags.AddToClassList("row"); tags.AddToClassList("wrap");

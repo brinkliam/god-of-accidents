@@ -208,6 +208,8 @@ namespace GOA.Sim
                 case TaskKind.NoticeScan: NoticeScan(); break;
                 case TaskKind.CartStep: CartStep(); break;
                 case TaskKind.BirdArrive: BirdArrive(task.a); break;
+                case TaskKind.HeroToast: HeroToast(task.a, task.b); break;
+                case TaskKind.BeckonCheck: BeckonCheck(task.a, task.b, task.c); break;
                 case TaskKind.LanternIgnite: LanternIgnite(task.a, task.b); break;
                 case TaskKind.GustTick: GustTick(); break;
                 case TaskKind.WindCheck: NaturalWindCheck(); break;

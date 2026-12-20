@@ -22,6 +22,7 @@ namespace GOA.Sim
         public float chainEnergy = 0.5f;       // refund for each link of a chain reaction you started
         public int maxInterventions;       // 0 = unlimited
         public double naturalSparkRate = 0.0006;
+        public bool onlyPlayerSparks;           // "left alone, she never builds a thing": every spark must trace back to you
         public bool lensFirstInNest;
         public int deadlineYear;           // challenge fails when this year begins (0 = none)
         public bool isChallenge;
@@ -39,7 +40,7 @@ namespace GOA.Sim
             fixedSeed = 1207,
             startEnergy = 6, maxEnergy = 6, energyRegenPerDay = 0.75f,
             maxInterventions = 3, richLife = false, energyPerHourEarly = 0, energyPerHourLate = 0, chainEnergy = 0,
-            naturalSparkRate = 0.0006,
+            naturalSparkRate = 0.0006, onlyPlayerSparks = true,
             deadlineYear = 21,
             isChallenge = true,
         };
@@ -129,27 +130,27 @@ namespace GOA.Sim
             s.Add("Use a divine power (tap a glowing marker)", w.InterventionCount > 0,
                 "Pick a power at the bottom, then tap one of the glowing rings.");
             s.Add("Start a chain reaction three links long", chain3,
-                "Nudge the tavern lantern or the cart's wheel chock - one push can knock over the next thing.");
+                "Nudge the tavern lantern in the evening (a hero stamps it out and the tavern drinks to them), or Nudge the hay cart's wheel chock and wait for the builders to start mending the well next morning.");
             s.Add("Bring two strangers together", meet,
-                "Distract someone who is standing near other people. Anyone close by wanders over to look.");
+                "Beckon: tap one villager, then someone they don't know. The first walks over and they meet.");
             s.Add("Turn a meeting you caused into a friendship", friends,
-                "Distract the same two people a second time. Two shared moments make friends.");
+                "Beckon the same two people together again. Two good talks make friends.");
             s.Add("Wake a spark of wonder in a young mind", spark,
-                "Nudge a gear, lens or book into a curious child's path, or Distract a child near the tinkerer.");
+                "Beckon a Curious child over to the tinkerer or a scholar (tap villagers to see who is Curious).");
             s.Add("Grow the hamlet into a village", w.Era >= Era.Village,
                 "Reach 40 people or one invention. Speed time up with the fast-forward button.");
             s.Add("Kindle a romance", romance,
-                "Bring two unmarried adults together again and again. Romantic souls fall fastest.");
+                "Beckon two single grown-ups of about the same age together (tap a villager to see if they're single). Romantic ones fall fastest; if nothing sparks, beckon them together again or try another pair.");
             s.Add("Set a youngster on a new path (an apprenticeship)", apprentice,
-                "Distract a curious youngster next to the tinkerer, the smith or a scholar.");
+                "Beckon a Curious youngster (7-19) to the tinkerer or a scholar who is Kind, Curious or lonely.");
             s.Add("A chain reaction six links long", chain6,
-                "Fire and panic travel far: Gust the embers or roll the cart near a crowd.");
+                "On a dry night, once the tavern has emptied (about 11pm), Nudge its lantern, then Gust from the tavern toward the nearest cottage. Watch the fire, the rebuilding and the toasts that follow.");
             s.Add("A village of 50 souls", w.Population >= 50,
-                "Weddings and full bellies grow families. Let the seasons turn.");
+                "Weddings and full bellies grow families. Kindle a romance or two, then let the seasons turn.");
             s.Add("See an invention change the vale", invention,
-                "A sparked child plus a mentor plus a few years. Speed time up and watch.");
+                "Get a youngster an apprenticeship, then speed time up: in a few years they build something.");
             s.Add("Grow the village into a market town", w.Era >= Era.Town,
-                "Two inventions turn a village into a town.");
+                "Two inventions and 40 people, or one invention and 55 people.");
             int done = 0; foreach (var st in s.steps) if (st.done) done++;
             if (done == s.steps.Count) s.headline = "Every goal reached. The vale is yours to play with.";
         }
@@ -173,8 +174,10 @@ namespace GOA.Sim
             bool touched = false;
             foreach (var e in w.Ledger.Events)
                 if (e.roots.Length > 0 && Array.IndexOf(e.actors, wren.id) >= 0) { touched = true; break; }
-            s.steps.Add(("Catch Wren's eye with something new", touched || spark));
-            s.steps.Add(("Wren feels a spark of wonder", spark));
+            s.Add("Catch Wren's eye with something new", touched || spark,
+                "Beckon someone over to Wren, Distract her, or have the crow Drop its trinket beside her.");
+            s.Add("Wren feels a spark of wonder", spark,
+                "Beckon Wren over to Ambrose the tinkerer (or Ambrose over to Wren).");
             string guide = null;
             if (!spark && w.InterventionCount < w.Scenario.maxInterventions)
             {
@@ -183,12 +186,15 @@ namespace GOA.Sim
                            : h < 17 ? "Ambrose is out walking now. Watch for the violet marker near Wren."
                            : "Tomorrow afternoon, Ambrose walks past the green again.";
             }
-            s.steps.Add(("Someone takes her seriously (an apprenticeship, a calling)", mentor || trade));
-            s.steps.Add(($"Wren masters her craft (craft {wren.craft:0}, lore {wren.lore:0})", wren.craft >= 42 || wren.lore >= 38));
+            s.Add("Someone takes her seriously (an apprenticeship, a calling)", mentor || trade,
+                "Bringing Wren and Ambrose together can win her an apprenticeship. One Beckon may do it all.");
+            s.Add($"Wren masters her craft (craft {wren.craft:0}, lore {wren.lore:0})", wren.craft >= 42 || wren.lore >= 38,
+                "This takes years. Speed time up and let her learn.");
             SimEvent win = null;
             foreach (var e in w.Ledger.Events)
                 if (e.type == SimEventType.Invention && Array.IndexOf(e.actors, wren.id) >= 0) { win = e; break; }
-            s.steps.Add(("Wren invents something that changes the vale", win != null));
+            s.Add("Wren invents something that changes the vale", win != null,
+                "Once she is skilled, an invention follows. Keep fast-forwarding.");
             if (win != null)
             {
                 s.state = ChallengeState.Won;
@@ -209,8 +215,10 @@ namespace GOA.Sim
             SimEvent win = null;
             foreach (var e in w.Ledger.Events)
                 if (e.magnitude >= 4 && e.roots.Length > 0 && (e.type == SimEventType.Invention || e.type == SimEventType.Election || e.type == SimEventType.EraChange)) { win = e; break; }
-            s.steps.Add(("Make your one intervention", w.InterventionCount > 0));
-            s.steps.Add(("A world-changing turning point traces back to it", win != null));
+            s.Add("Make your one intervention", w.InterventionCount > 0,
+                "Choose carefully. Beckoning a Curious child to the tinkerer can set off years of change.");
+            s.Add("A world-changing turning point traces back to it", win != null,
+                "An invention, a new Elder or a new era. Speed time up and watch your thread grow.");
             if (win != null)
             {
                 s.state = ChallengeState.Won; s.stars = 3; s.winningEventId = win.id;

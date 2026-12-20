@@ -62,8 +62,11 @@ namespace GOA.Sim
                 if (firstArrived == null || c.activity.start < firstArrived.activity.start) firstArrived = c;
             }
             fire.firefighters = ff;
+            // a gust over the fire fans it the way it blows
+            bool fanned = Gust != null && Gust.end > Time && Vec2.Distance(Gust.origin, fire.pos) < 45f;
+            var spreadDir = fanned ? Gust.dir : WindDir;
             float wind = WindStrength + (Gust != null && Gust.end > Time ? Gust.strength : 0);
-            float growth = 0.1f + 0.08f * wind;
+            float growth = 0.1f + 0.08f * wind + (fanned ? 0.1f : 0f);
             if (Weather == Weather.Rain || Weather == Weather.Storm || Weather == Weather.Snow) growth -= 0.2f;
             float fight = 0.075f * ff * (Policy == Policy.Watch ? 1.4f : 1f);
             fire.intensity = Math.Min(1f, fire.intensity + growth - fight);
@@ -76,8 +79,8 @@ namespace GOA.Sim
                     float dist = Vec2.Distance(o.pos, b.pos);
                     if (dist > 13f) continue;
                     var dir = (o.pos - b.pos).Normalized;
-                    float downwind = Math.Max(0, Vec2.Dot(dir, WindDir));
-                    double p = 0.07 * fire.intensity * (0.5 + downwind) * (1 - dist / 14f);
+                    float downwind = Math.Max(0, Vec2.Dot(dir, spreadDir));
+                    double p = 0.07 * fire.intensity * (0.5 + downwind) * (1 - dist / 14f) * (fanned ? 1 + 2 * downwind : 1);
                     if (Rand.Chance(p, Seed, fire.id, Time, o.id, (int)Salt.Spread))
                         StartFire(o, C(fire.causeEventId), $"Flames leap from {b.name} to {o.name}.", SimEventType.FireSpread);
                 }
@@ -96,6 +99,7 @@ namespace GOA.Sim
                         $"{firstArrived.Name} was first to the flames at {b.name}{(unlikely ? " - nobody expected it of them" : "")}.", 2,
                         C(e.id), C(firstArrived.id), b.pos);
                     Remember(firstArrived, $"Fought the fire at {b.name}", h.id);
+                    ScheduleToast(firstArrived, h.id);
                 }
                 ReleaseFirefighters(fid);
                 return;
@@ -174,7 +178,9 @@ namespace GOA.Sim
             // the living village raises cottages quickly: neighbours lend a hand, so growth shows within days
             if (Scenario.richLife && b.type == BuildingType.House) b.workRequired *= 0.35f;
             b.causeEventId = cause;
-            Projects.Add(new ConstructionProject { buildingId = b.id, causeEventId = cause });
+            // a broken well comes first: everyone needs water
+            var proj = new ConstructionProject { buildingId = b.id, causeEventId = cause };
+            if (b.type == BuildingType.Well) Projects.Insert(0, proj); else Projects.Add(proj);
             if (rebuild) b.tier = HouseTierForEra();
         }
 
@@ -182,11 +188,73 @@ namespace GOA.Sim
         {
             var site = ActiveProjectSite();
             if (site == null || hours <= 0) return;
+            NoteRebuildBegins(c, site);
             float woodNeed = hours * 0.5f;
             float rate = Wood >= woodNeed ? 1f : 0.35f;
             Wood = Math.Max(0, Wood - woodNeed);
             site.buildProgress = Math.Min(1f, site.buildProgress + hours * rate / Math.Max(1f, site.workRequired));
             if (site.buildProgress >= 1f) CompleteConstruction(site);
+        }
+
+        /// <summary>The first work on mending something an accident broke: the village rallying is part of the story.</summary>
+        void NoteRebuildBegins(Citizen c, Building site)
+        {
+            foreach (var p in Projects)
+            {
+                if (p.buildingId != site.id || p.begun) continue;
+                p.begun = true;
+                var cause = Ledger.Get(p.causeEventId);
+                if (cause == null || (cause.type != SimEventType.WellBroken && cause.type != SimEventType.BuildingDestroyed)) return;
+                bool well = site.type == BuildingType.Well;
+                var e = Record(SimEventType.Construction, well ? $"{c.Name} starts mending {site.name}" : $"{c.Name} starts rebuilding {site.name}",
+                    well ? $"Neighbours haul stone and rope; {c.Name} sets the first course back in place." : $"{c.Name} clears the ash and lays the first timbers of a new {site.name}.",
+                    1, C(p.causeEventId), C(c.id), site.pos);
+                p.causeEventId = e.id;   // the finished building follows from the work, not just the loss
+                Remember(c, well ? "Began mending the well" : $"Began rebuilding {site.name}", e.id);
+                return;
+            }
+        }
+
+        // ------------------------------------------------------------------ heroes are toasted
+
+        /// <summary>A hero gets their due: that evening (or the next, if it is late) the tavern drinks to them.</summary>
+        void ScheduleToast(Citizen hero, int heroEvent)
+        {
+            double h = SimTime.HourOfDay(Time);
+            long when = h >= 17 && h < 22 ? Time + 30 * SimTime.Minute
+                : SimTime.At(SimTime.StartOfDay(Time) + (h >= 22 ? SimTime.Day : 0), 19.5);
+            Schedule(when, TaskKind.HeroToast, hero.id, heroEvent);
+        }
+
+        void HeroToast(int heroId, int heroEvent)
+        {
+            var hero = GetCitizen(heroId);
+            if (hero == null || !hero.IsActive) return;
+            var tavern = FirstBuilding(BuildingType.Tavern);
+            bool inn = tavern != null && tavern.Complete && FireAt(tavern.id) == null;
+            int n = 0;
+            foreach (var o in Citizens)
+            {
+                if (o.id == hero.id || !o.IsActive || o.activity == null || o.activity.kind == ActivityKind.Sleep || o.activity.kind == ActivityKind.OffMap) continue;
+                if (o.AgeYears(Time) < 14 || Vec2.Distance(PositionNow(o), PositionNow(hero)) > 40f) continue;
+                if (n++ >= 6) break;
+            }
+            if (n == 0) return;
+            var deed = Ledger.Get(heroEvent);
+            var e = Record(SimEventType.Celebration, inn ? $"The Crooked Kettle drinks to {hero.Name}" : $"The village cheers {hero.Name}",
+                $"Mugs are raised for {hero.Name}{(deed != null ? $" ({deed.title.ToLowerInvariant()})" : "")}. Someone starts a song about it.", 1, C(heroEvent), C(hero.id),
+                inn ? tavern.pos : PositionNow(hero));
+            hero.fame += 1;
+            hero.mood = Math.Min(1f, hero.mood + 0.15f);
+            int k = 0;
+            foreach (var o in Citizens)
+            {
+                if (o.id == hero.id || !o.IsActive || o.activity == null || o.activity.kind == ActivityKind.Sleep || o.activity.kind == ActivityKind.OffMap) continue;
+                if (o.AgeYears(Time) < 14 || Vec2.Distance(PositionNow(o), PositionNow(hero)) > 40f) continue;
+                AdjustAffinity(hero, o, 6, e.id);
+                if (++k >= 6) break;
+            }
+            Remember(hero, "The village drank to me", e.id);
         }
 
         void CompleteConstruction(Building b)
@@ -208,7 +276,7 @@ namespace GOA.Sim
 
         // ------------------------------------------------------------------ embers & wind
 
-        struct EmberSource { public Vec2 pos; public int cause; public string name; public int buildingId; }
+        struct EmberSource { public Vec2 pos; public int cause; public string name; public int buildingId; public float heat; }
 
         List<EmberSource> EmberSources()
         {
@@ -218,15 +286,15 @@ namespace GOA.Sim
             if (forge != null)
                 foreach (var c in Citizens)
                     if (c.IsActive && c.occupation == Occupation.Smith && c.activity != null && c.activity.kind == ActivityKind.Work && c.activity.nodeId == Nav["Forge"])
-                    { list.Add(new EmberSource { pos = forge.pos, cause = -1, name = "the forge", buildingId = forge.id }); break; }
+                    { list.Add(new EmberSource { pos = forge.pos, cause = -1, name = "the forge", buildingId = forge.id, heat = 1 }); break; }
             foreach (var f in Fires)
-                if (f.active) list.Add(new EmberSource { pos = f.pos, cause = f.causeEventId, name = "the blaze", buildingId = f.buildingId });
+                if (f.active) list.Add(new EmberSource { pos = f.pos, cause = f.causeEventId, name = "the blaze", buildingId = f.buildingId, heat = 2.5f });   // a burning building throws far more than a hearth
             if (SimTime.IsHolyDay(Time) && h >= 14 && h < 18)
-                list.Add(new EmberSource { pos = Nav.Node(Nav["Green"]).pos, cause = -1, name = "the festival bonfire", buildingId = -1 });
+                list.Add(new EmberSource { pos = Nav.Node(Nav["Green"]).pos, cause = -1, name = "the festival bonfire", buildingId = -1, heat = 1 });
             if (h >= 17 && h < 22)
                 foreach (var b in Buildings)
                     if (b.type == BuildingType.House && b.Complete && b.tier < 3)
-                        list.Add(new EmberSource { pos = b.pos, cause = -1, name = $"the hearth of {b.name}", buildingId = b.id });
+                        list.Add(new EmberSource { pos = b.pos, cause = -1, name = $"the hearth of {b.name}", buildingId = b.id, heat = 1 });
             return list;
         }
 
@@ -251,7 +319,7 @@ namespace GOA.Sim
                     if (d < 4f || d > 34f) continue;
                     float cos = Vec2.Dot(to.Normalized, dir);
                     if (cos < 0.86f) continue;
-                    double p = baseChance * strength * (1.0 - d / 40.0) * (cos - 0.8) * 5;
+                    double p = baseChance * strength * s.heat * (1.0 - d / 40.0) * (cos - 0.8) * 5;
                     if (!Rand.Chance(p, Seed, b.id, Time, (long)(s.pos.x * 7 + s.pos.z * 13), (int)Salt.Ignite)) continue;
                     var causes = new List<int>();
                     if (gustCause >= 0) causes.Add(gustCause);
@@ -293,6 +361,7 @@ namespace GOA.Sim
                 var h = Record(SimEventType.Heroism, $"{stamper.Name} stamps out the lantern fire",
                     $"{stamper.Name} smothers the burning oil before it reaches the thatch of the Crooked Kettle.", 2, C(fallEvent), C(stamper.id), lantern.pos);
                 Remember(stamper, "Stamped out a fire at the tavern", h.id);
+                ScheduleToast(stamper, h.id);
                 lantern.state = 2; // smashed, out
                 return;
             }

@@ -276,6 +276,18 @@ namespace GOA.Sim
                 }
             }
 
+            // --- young singles, so a sandbox player has someone to match (Rafe Brack is the third) ---
+            // added last, from their own random stream, so everyone above is generated exactly as before;
+            // the challenges keep their fixed cast
+            if (!Scenario.isChallenge)
+            {
+                var yr = new SeqRandom(Seed * 31 + 7);
+                var bryony = NewCitizen("Bryony", "Thornbury", true, 18, Occupation.Farmer, Trait.Romantic | Trait.Kind, houses[0].id, yr);
+                bryony.goal = "Dance at her own wedding on the green";
+                var jory = NewCitizen("Jory", "Pell", false, 20, Occupation.Woodcutter, Trait.Charismatic | Trait.Diligent, houses[1].id, yr);
+                jory.goal = "Fell the great oak on the ridge";
+            }
+
             ElderId = oswin.id;
             foreach (var c in Citizens) AssignWorkNode(c);
         }

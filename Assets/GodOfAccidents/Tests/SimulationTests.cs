@@ -146,7 +146,9 @@ namespace GOA.Tests
                     // counterfactual: the same day without the nudge has no such trip
                     var baseline = new World(seed);
                     baseline.AdvanceTo(At(day, 12));
-                    Assert.IsFalse(baseline.Ledger.Events.Any(e => e.type == SimEventType.Trip), "the merchant must not trip without the pebble");
+                    int merchant = trip.actors[0];
+                    // (her longer route round the buildings can cross other natural pebbles; what matters is this spot)
+                    Assert.IsFalse(baseline.Ledger.Events.Any(e => e.type == SimEventType.Trip && e.actors.Contains(merchant) && Vec2.Distance(e.pos, trip.pos) < 4f), "the merchant must not trip there without the pebble");
                     break;
                 }
                 day++;
@@ -537,7 +539,7 @@ namespace GOA.Tests
         public void VillagersWalkAroundBuildingsNotThroughThem()
         {
             var w = new World(1, ScenarioDef.Sandbox);
-            int checkedPaths = 0, crossings = 0;
+            int checkedPaths = 0, crossings = 0; string first = "";
             for (int step = 1; step <= 96; step++)   // two days, every half hour
             {
                 w.AdvanceTo(World.StartTime + step * (SimTime.Hour / 2));
@@ -545,11 +547,11 @@ namespace GOA.Tests
                 {
                     if (!c.IsActive || c.activity == null || c.activity.kind != ActivityKind.Travel || c.activity.path == null) continue;
                     checkedPaths++;
-                    if (w.PathCrossesBuilding(c.activity.path)) crossings++;
+                    if (w.PathCrossesBuilding(c.activity.path, out var why)) { if (crossings == 0) first = $"{c.Name}: {why}"; crossings++; }
                 }
             }
             Assert.Greater(checkedPaths, 50, "enough walks were checked");
-            Assert.AreEqual(0, crossings, "no walk cuts through a standing building");
+            Assert.AreEqual(0, crossings, "no walk cuts through a standing building; first: " + first);
         }
 
         [Test]

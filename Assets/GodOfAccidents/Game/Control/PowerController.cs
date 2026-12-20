@@ -27,6 +27,7 @@ namespace GOA.Game
         Vector2 _downScreen;
         Vector3 _downWorld;
         int _dragProp = -1;
+        int _beckonFirst = -1;   // Beckon: the villager chosen to walk over (first tap)
         bool _pressed;
         LineRenderer _line;
         Transform _ghost;
@@ -64,6 +65,7 @@ namespace GOA.Game
         public void Select(PowerType? p)
         {
             Active = Active == p ? null : p;
+            _beckonFirst = -1;
             Cancel();
             if (Active.HasValue) OnHint?.Invoke(HintFor(Active.Value));
         }
@@ -74,6 +76,7 @@ namespace GOA.Game
             PowerType.Gust => "Press where the wind should start, then drag the direction it blows.",
             PowerType.Distract => "Tap a villager who is outdoors. A glimmer will stop them in their tracks.",
             PowerType.Drop => "Tap a spot. The crow will fly from the old oak and drop whatever it carries.",
+            PowerType.Beckon => "Tap a villager, then tap the person they should go and talk to. The first walks over and they meet.",
             _ => ""
         };
 
@@ -166,7 +169,20 @@ namespace GOA.Game
                 if (kb.digit2Key.wasPressedThisFrame) Select(PowerType.Gust);
                 if (kb.digit3Key.wasPressedThisFrame) Select(PowerType.Distract);
                 if (kb.digit4Key.wasPressedThisFrame) Select(PowerType.Drop);
+                if (kb.digit5Key.wasPressedThisFrame) Select(PowerType.Beckon);
                 if (kb.escapeKey.wasPressedThisFrame && Active.HasValue) Select(null);
+            }
+            // Beckon: keep the first chosen villager ringed while the second is picked
+            if (Active == PowerType.Beckon && _beckonFirst >= 0)
+            {
+                var fc = View.World.GetCitizen(_beckonFirst);
+                if (fc == null || !View.World.IsAwakeOutside(fc)) { _beckonFirst = -1; _ghost.gameObject.SetActive(false); OnHint?.Invoke(HintFor(PowerType.Beckon)); }
+                else
+                {
+                    _ghost.gameObject.SetActive(true);
+                    _ghost.position = View.PositionOf(PickKind.Citizen, _beckonFirst, Session.DisplayTime) + Vector3.up * 0.12f;
+                    _ghost.localScale = new Vector3(1.4f, 1, 1.4f);
+                }
             }
             if (!PointerState(out var pos, out bool down, out bool held, out bool up)) { HasSnap = false; return; }
             var cam = Rig.Cam;
@@ -212,7 +228,7 @@ namespace GOA.Game
 
         void UpdateHover(Camera cam, Vector2 pos, double t)
         {
-            if (Active == PowerType.Distract || Active == PowerType.Drop) return; // snapped targeting draws the ring
+            if (Active == PowerType.Distract || Active == PowerType.Drop || Active == PowerType.Beckon) return; // snapped targeting draws the ring
             _hoverMat.SetColor("_Color", new Color(0.6f, 1.1f, 1.6f));
             if (IsOverUI(pos) || _pressed) { _hover.gameObject.SetActive(false); return; }
             var pick = View.Pick(cam, pos, t, Active == PowerType.Nudge, Px(56));
@@ -249,6 +265,14 @@ namespace GOA.Game
                 label = "Distract " + w.GetCitizen(id).Name;
                 return true;
             }
+            if (Active == PowerType.Beckon)
+            {
+                var first = _beckonFirst >= 0 ? w.GetCitizen(_beckonFirst) : null;
+                var firstPos = first != null ? w.PositionNow(first) : default;
+                if (!View.SnapCitizen(cam, pos, Px(110), c => w.IsAwakeOutside(c) && !c.offMapResident && (first == null || (c.id != first.id && Vec2.Distance(w.PositionNow(c), firstPos) <= World.BeckonRange)), out id, out at)) return false;
+                label = first == null ? "Beckon " + w.GetCitizen(id).Name : $"Send {first.firstName} to {w.GetCitizen(id).Name}";
+                return true;
+            }
             if (Active == PowerType.Drop)
             {
                 // drop at a villager's feet if one is near the pointer, so they will find it; else on the ground
@@ -268,7 +292,7 @@ namespace GOA.Game
         void UpdateSnap(Camera cam, Vector2 pos, bool pointerActive)
         {
             HasSnap = false;
-            if (!pointerActive || IsOverUI(pos) || (Active != PowerType.Distract && Active != PowerType.Drop)) { _snapId = -1; return; }
+            if (!pointerActive || IsOverUI(pos) || (Active != PowerType.Distract && Active != PowerType.Drop && Active != PowerType.Beckon)) { _snapId = -1; return; }
             if (!SnapTarget(cam, pos, out _snapId, out _snapAt, out var label)) { _snapId = -1; return; }
             HasSnap = true; SnapWorld = _snapAt; SnapLabel = label;
             _hover.gameObject.SetActive(true);
@@ -276,7 +300,7 @@ namespace GOA.Game
             float r = Active == PowerType.Drop ? 1.6f : 1.3f;
             r *= 1 + Mathf.Sin(Time.unscaledTime * 7f) * 0.06f;
             _hover.localScale = new Vector3(r, 1, r);
-            _hoverMat.SetColor("_Color", Active == PowerType.Distract ? new Color(0.85f, 0.4f, 1.3f) : new Color(1.2f, 1.1f, 1.2f));
+            _hoverMat.SetColor("_Color", Active == PowerType.Distract ? new Color(0.85f, 0.4f, 1.3f) : Active == PowerType.Beckon ? new Color(1.5f, 0.75f, 0.55f) : new Color(1.2f, 1.1f, 1.2f));
         }
         Vector3 ClampNudge(Prop p, Vector3 world)
         {
@@ -371,6 +395,26 @@ namespace GOA.Game
                     if (!tap) return; // a drag is a camera move, not a choice
                     if (!SnapTarget(cam, pos, out var cid, out var cat, out _)) { OnHint?.Invoke("Tap near a villager who is outdoors (ringed targets)."); return; }
                     Session.Act(PlayerInput.DistractCitizen(cid), cat);
+                    return;
+                }
+                case PowerType.Beckon:
+                {
+                    if (!tap) return;
+                    if (!SnapTarget(cam, pos, out var bid, out var bat, out _))
+                    {
+                        OnHint?.Invoke(_beckonFirst < 0 ? "Tap a villager who is outdoors." : "Tap someone outdoors within a short walk of them.");
+                        return;
+                    }
+                    if (_beckonFirst < 0)
+                    {
+                        _beckonFirst = bid;
+                        OnHint?.Invoke($"Now tap who {w.GetCitizen(bid).firstName} should go and talk to.");
+                        return;
+                    }
+                    int first = _beckonFirst;
+                    _beckonFirst = -1;
+                    _ghost.gameObject.SetActive(false);
+                    Session.Act(PlayerInput.BeckonTo(first, bid), bat);
                     return;
                 }
                 case PowerType.Drop:

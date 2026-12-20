@@ -409,7 +409,7 @@ namespace GOA.Sim
                     {
                         double p = 0.012 * hours * (c.Has(Trait.Romantic) ? 2 : 1) * (o.Has(Trait.Romantic) ? 2 : 1);
                         if (Rand.Chance(p, Seed, Math.Min(c.id, o.id) * 10000L + Math.Max(c.id, o.id), Time, 0, (int)Salt.Courtship))
-                            BeginCourtship(c, o, -1);
+                            BeginCourtship(c, o, rel.causeEventId);   // grows out of whatever made them close
                     }
                 }
             }
@@ -707,6 +707,11 @@ namespace GOA.Sim
         {
             string key = "spark:" + field;
             if (c.marks.ContainsKey(key)) return;
+            if (Scenario.onlyPlayerSparks)
+            {
+                var ce = Ledger.Get(cause);
+                if (ce == null || (ce.roots.Length == 0 && ce.type != SimEventType.Intervention)) return;
+            }
             var e = Record(SimEventType.Spark, $"A spark of wonder in {c.Name}",
                 $"{c.Name} {flavour}. Something has woken up.", 3, cause >= 0 ? C(cause) : null, C(c.id), PositionNow(c), true);
             c.marks[key] = e.id;
@@ -735,6 +740,8 @@ namespace GOA.Sim
             Remember(a, $"Met {b.Name}", e.id);
             Remember(b, $"Met {a.Name}", e.id);
 
+            // a curious child brought to a maker or a scholar (by you) catches a spark of wonder
+            if (e.roots.Length > 0) { SparkFromMentor(a, b, e.id); SparkFromMentor(b, a, e.id); }
             // mentorship: an old craftsman and a curious young mind
             TryApprentice(a, b, e.id);
             TryApprentice(b, a, e.id);
@@ -752,6 +759,13 @@ namespace GOA.Sim
                 Remember(a, $"Became rivals with {b.Name}", r.id);
             }
             return e.id;
+        }
+
+        void SparkFromMentor(Citizen young, Citizen elder, int meetEvent)
+        {
+            if (!young.Has(Trait.Curious) || young.AgeYears(Time) > 20) return;
+            if (elder.occupation == Occupation.Tinkerer) Spark(young, "engineering", meetEvent, $"watches {elder.firstName}'s clever hands and asks a hundred questions");
+            else if (elder.occupation == Occupation.Scholar) Spark(young, "letters", meetEvent, $"hears {elder.firstName} talk of books and stars and wants all of it");
         }
 
         void TryApprentice(Citizen mentor, Citizen young, int meetEvent)

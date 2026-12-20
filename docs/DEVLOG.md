@@ -325,3 +325,31 @@ Goal from playtest feedback (rated 4/10): make the first ten minutes exciting an
 **Not checked:** the art pass on the phone, and the frame rate on the phone now that foliage really draws (it adds GPU work).
 
 **Walking around buildings.** Walks used to go straight between path points, so villagers cut through houses (about half of all walks crossed one). Every walk is now bent around any building in its way, a metre clear of the walls, the short way round, and still ends at the door. A grid of buildings with cached rotations keeps this cheap: 9 s of a 102 s, 30-year simulation. New test: `VillagersWalkAroundBuildingsNotThroughThem` (two days, every walk checked). 67/67 pass.
+
+## Round 5 (2026-12-19/20): every goal has a way to reach it
+
+**Android test build.** `God of Accidents > Build Android (APK, test)` makes a debug-signed ARM64 APK (`com.brinksoftware.godofaccidents`, min SDK 26, IL2CPP, Vulkan then GLES3). It built (29 MB) and is not installed yet. It is not for the Play Store: that needs an upload key and an AAB.
+
+**Goal audit.** A bot plays each sandbox goal on three seeds, using only the moves a player has (`Tests/GoalTests.cs`, report in `Logs/goal-report.txt`). Romance, friendship, a spark and an apprenticeship could not be caused by any power: they only happened by chance.
+
+**New power: Beckon (key 5, cost 2).** Tap one villager, then another within 60 m. The first walks over and they talk. Strangers meet; meet again and they become friends. A Curious youngster meeting the tinkerer or a scholar gets a spark and maybe an apprenticeship. Singles of about the same age can start courting. Villager cards now show "Married to X", "Courting X" or "Single". The starting village had no two singles who could court, so the romance goal was impossible. The sandbox now starts with Bryony Thornbury (18) and Jory Pell (20) alongside Rafe Brack (17). The challenges keep their cast.
+
+**Chain reactions you can actually start.**
+- A hero who stamps out the lantern, or leads a bucket line, is toasted at the tavern that evening (or the next).
+- The first day of mending the well, or rebuilding after a fire, is now news, and the finished building follows from it.
+- A broken well goes to the front of the repair queue.
+- A gust fans any fire it blows over (faster growth, spreading its way), and a burning building throws more embers than a hearth.
+
+The hints now say exactly what the tests do:
+- Three links: the lantern in the evening, or the cart and the next morning's mending.
+- Six links: the lantern on a dry night around 11pm, then a Gust from the tavern toward the nearest cottage.
+
+Rain damps fires, which is why the six-link hint says a dry night.
+
+**Fixes from play.**
+- Windmill sails no longer float over the field before the windmill is built.
+- Villagers no longer walk through the back of the tavern. Path junctions that sit inside a wall are walked past, not into. A detour that's blocked by the next building finds the shortest clear way round all of them, cached per building layout.
+- Web of History labels no longer overlap. Only the labels that fit are drawn (your interventions and the biggest events first), each on a dark backing, and they flip left near the edge.
+- The Forgotten Genius: new walking routes let Wren stumble on a dropped book and gear and invent on her own, which broke the challenge's premise. In that challenge every spark must now trace back to you.
+
+**Tests: 92/92 pass** (26 of them are the goal bots: 3 seeds each). The 30-year test takes 145 s.

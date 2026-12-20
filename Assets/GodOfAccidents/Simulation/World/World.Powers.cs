@@ -12,6 +12,7 @@ namespace GOA.Sim
         public InputKind kind;
         public PowerType power;
         public int targetId = -1;
+        public int targetId2 = -1;   // Beckon: the villager they are called over to
         public float x, z, dx, dz;
         public float amount;
 
@@ -20,6 +21,7 @@ namespace GOA.Sim
         public static PlayerInput Nudge(int propId, Vec2 to) => new PlayerInput { power = PowerType.Nudge, targetId = propId, x = to.x, z = to.z };
         public static PlayerInput GustAt(Vec2 origin, Vec2 dir) => new PlayerInput { power = PowerType.Gust, x = origin.x, z = origin.z, dx = dir.x, dz = dir.z };
         public static PlayerInput DistractCitizen(int citizenId) => new PlayerInput { power = PowerType.Distract, targetId = citizenId };
+        public static PlayerInput BeckonTo(int walkerId, int toId) => new PlayerInput { power = PowerType.Beckon, targetId = walkerId, targetId2 = toId };
         public static PlayerInput DropAt(Vec2 pos) => new PlayerInput { power = PowerType.Drop, x = pos.x, z = pos.z };
         public static PlayerInput Grant(float amount) => new PlayerInput { kind = InputKind.EnergyGrant, amount = amount };
     }
@@ -38,10 +40,13 @@ namespace GOA.Sim
 
         public static float CostOf(PowerType p) => p switch
         {
-            PowerType.Nudge => 1, PowerType.Distract => 1, PowerType.Gust => 2, PowerType.Drop => 2, _ => 3
+            PowerType.Nudge => 1, PowerType.Distract => 1, PowerType.Beckon => 2, PowerType.Gust => 2, PowerType.Drop => 2, _ => 3
         };
 
-        public static bool IsUnlocked(PowerType p) => p == PowerType.Nudge || p == PowerType.Gust || p == PowerType.Distract || p == PowerType.Drop;
+        public static bool IsUnlocked(PowerType p) => p == PowerType.Nudge || p == PowerType.Gust || p == PowerType.Distract || p == PowerType.Drop || p == PowerType.Beckon;
+
+        /// <summary>How far apart two villagers can be for a Beckon (a few minutes' walk).</summary>
+        public const float BeckonRange = 60f;
 
         public PowerResult Validate(PlayerInput input)
         {
@@ -72,6 +77,17 @@ namespace GOA.Sim
                     if (c == null || !c.IsActive) return PowerResult.Fail("No one is there.");
                     if (!IsAwakeOutside(c)) return PowerResult.Fail("They can't see a glimmer from where they are.");
                     if (c.activity.kind == ActivityKind.Distracted) return PowerResult.Fail("They are already lost in wonder.");
+                    return new PowerResult { ok = true };
+                }
+                case PowerType.Beckon:
+                {
+                    var a = GetCitizen(input.targetId); var b = GetCitizen(input.targetId2);
+                    if (a == null || !a.IsActive) return PowerResult.Fail("Choose who to call over.");
+                    if (b == null || !b.IsActive) return PowerResult.Fail("Choose who they should go to.");
+                    if (a.id == b.id) return PowerResult.Fail("Pick two different people.");
+                    if (!IsAwakeOutside(a) || !IsAwakeOutside(b)) return PowerResult.Fail("Both need to be awake and outdoors.");
+                    if (a.offMapResident || b.offMapResident) return PowerResult.Fail("Travelling folk won't linger.");
+                    if (Vec2.Distance(PositionNow(a), PositionNow(b)) > BeckonRange) return PowerResult.Fail("They are too far apart. Pick someone closer.");
                     return new PowerResult { ok = true };
                 }
                 case PowerType.Gust:
@@ -110,6 +126,7 @@ namespace GOA.Sim
                 case PowerType.Nudge: e = DoNudge(input); break;
                 case PowerType.Gust: e = DoGust(input); break;
                 case PowerType.Distract: e = DoDistract(input); break;
+                case PowerType.Beckon: e = DoBeckon(input); break;
                 default: e = DoDrop(input); break;
             }
             return new PowerResult { ok = true, eventId = e.id, message = e.title };
@@ -205,6 +222,48 @@ namespace GOA.Sim
             }
             RecheckTravellers();
             return e;
+        }
+
+        /// <summary>A feeling of "I should go and say hello": the first villager walks over to the second and they meet.</summary>
+        SimEvent DoBeckon(PlayerInput input)
+        {
+            var a = Citizens[input.targetId]; var b = Citizens[input.targetId2];
+            var at = PositionNow(b);
+            var e = Intervention(PowerType.Beckon, $"You beckoned {a.Name} toward {b.Name}", $"{a.Name} suddenly feels they ought to go and say hello to {b.Name}.", at);
+            Remember(a, $"Felt a pull to go and see {b.Name}", e.id);
+            // long enough for the walk (lanes and detours make it longer than the straight line) and a talk
+            float walk = Vec2.Distance(PositionNow(a), at) * 1.8f + 6f;
+            long wait = (long)(walk / Math.Max(0.05f, SpeedOf(a))) + 30 * SimTime.Minute;
+            long until = Time + wait;
+            // the one they are going to waits where they are; the walker comes to stand beside them
+            Interrupt(b, ActivityKind.Socialize, wait, e.id);
+            var side = at + (PositionNow(a) - at).Normalized * 1.2f;
+            SetDirective(a, ActivityKind.Socialize, Nav.Nearest(at, n => !VillageLayout.IndoorNodes.Contains(n.name)), side, until, e.id, -2);
+            Schedule(Time + 30, TaskKind.BeckonCheck, a.id, b.id, e.id);
+            RecheckTravellers();
+            return e;
+        }
+
+        void BeckonCheck(int aId, int bId, int cause)
+        {
+            var a = GetCitizen(aId); var b = GetCitizen(bId);
+            var d = a != null ? DirectiveOf(a) : null;
+            if (a == null || b == null || !a.IsActive || !b.IsActive || d == null || d.tag != -2 || d.causeEventId != cause) return;
+            if (Vec2.Distance(PositionNow(a), PositionNow(b)) <= 2.5f)
+            {
+                Meet(a, b, cause, "walks over and strikes up a conversation with", false);
+                // they talk for a while before going back to their day
+                _directives[a.id] = new Directive { kind = ActivityKind.Socialize, nodeId = d.nodeId, pos = d.pos, until = Math.Min(d.until, Time + 20 * SimTime.Minute), causeEventId = cause, tag = -3 };
+                return;
+            }
+            // the one they were going to has wandered off: follow while they are still outside and near
+            var pb = PositionNow(b);
+            if (Vec2.Distance(pb, d.pos) > 3f && IsAwakeOutside(b) && Vec2.Distance(PositionNow(a), pb) <= BeckonRange)
+            {
+                var side = pb + (PositionNow(a) - pb).Normalized * 1.2f;
+                SetDirective(a, ActivityKind.Socialize, Nav.Nearest(pb, n => !VillageLayout.IndoorNodes.Contains(n.name)), side, d.until, cause, -2);
+            }
+            Schedule(Time + 30, TaskKind.BeckonCheck, aId, bId, cause);
         }
 
         SimEvent DoDrop(PlayerInput input)

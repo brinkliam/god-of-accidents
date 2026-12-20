@@ -114,11 +114,21 @@ namespace GOA.Game
                 _pos[e.id] = new Vector2(x, y);
             }
             _labels.Clear();
+            // every label claims a box; later (less important) labels that would overlap one are left out
+            var taken = new List<Rect>();
+            bool Free(Rect q) { foreach (var t in taken) if (t.Overlaps(q)) return false; return true; }
+            static float TextW(string text, float size) => text.Length * size * 0.56f + 10;
             for (int i = 0; i < LaneNames.Length; i++)
             {
-                var l = new Label(LaneNames[i].ToUpperInvariant()) { pickingMode = PickingMode.Ignore };
+                string name = LaneNames[i].ToUpperInvariant();
+                var l = new Label(name) { pickingMode = PickingMode.Ignore };
                 l.AddToClassList("tiny");
                 l.style.position = Position.Absolute; l.style.left = 6; l.style.top = 30 + i * laneH + 2;
+                // readable even where early history crowds its dots onto the heading
+                l.style.backgroundColor = new Color(0.07f, 0.06f, 0.1f, 0.78f);
+                l.style.paddingLeft = 3; l.style.paddingRight = 3;
+                l.style.borderTopLeftRadius = l.style.borderTopRightRadius = l.style.borderBottomLeftRadius = l.style.borderBottomRightRadius = 3;
+                taken.Add(new Rect(6, 30 + i * laneH + 2, TextW(name, 10), 14));
                 _labels.Add(l);
             }
             // year ticks
@@ -133,18 +143,41 @@ namespace GOA.Game
                 l.style.position = Position.Absolute; l.style.left = x - 8; l.style.top = 4;
                 _labels.Add(l);
             }
-            // name the big moments
-            int named = 0;
+            // name the big moments: the selected one first, then your own acts, then the biggest; never on top of each other
+            var cands = new List<SimEvent>();
             foreach (var e in _shown)
+                if (e.id == Selected || e.magnitude >= 4 || e.IsIntervention) cands.Add(e);
+            cands.Sort((x, y) =>
             {
-                bool hot = e.id == Selected || (e.magnitude >= 4 && named < 14) || (e.IsIntervention && named < 20);
-                if (!hot || !_pos.TryGetValue(e.id, out var p)) continue;
-                if (p.x < 0 || p.x > r.width) continue;
+                int px = x.id == Selected ? 0 : x.IsIntervention ? 1 : 2, py = y.id == Selected ? 0 : y.IsIntervention ? 1 : 2;
+                if (px != py) return px.CompareTo(py);
+                if (x.magnitude != y.magnitude) return y.magnitude.CompareTo(x.magnitude);
+                return y.time.CompareTo(x.time);   // newer first
+            });
+            int maxNamed = Mathf.Clamp((int)(r.width / 70), 4, 24);
+            int named = 0;
+            foreach (var e in cands)
+            {
+                if (named >= maxNamed && e.id != Selected) break;
+                if (!_pos.TryGetValue(e.id, out var p) || p.x < 0 || p.x > r.width) continue;
+                bool sel = e.id == Selected;
+                string text = Shorten(e.title, sel ? 60 : 26);
+                float size = sel ? 13 : 11;
+                float w = TextW(text, size), h = size + 6;
+                // to the right of the dot, or to the left when it would run off the edge
+                float left = p.x + 9 + w > r.width ? p.x - 9 - w : p.x + 9;
+                var box = new Rect(left, p.y - h * 0.5f, w, h);
+                if (!sel && !Free(box)) continue;
+                taken.Add(box);
                 named++;
-                var l = new Label(Shorten(e.title, e.id == Selected ? 60 : 26)) { pickingMode = PickingMode.Ignore };
-                l.AddToClassList(e.id == Selected ? "gold" : "small");
-                l.style.position = Position.Absolute; l.style.left = p.x + 9; l.style.top = p.y - 9;
-                l.style.fontSize = e.id == Selected ? 13 : 11;
+                var l = new Label(text) { pickingMode = PickingMode.Ignore };
+                l.AddToClassList(sel ? "gold" : "small");
+                l.style.position = Position.Absolute; l.style.left = left; l.style.top = box.y;
+                l.style.fontSize = size;
+                l.style.backgroundColor = new Color(0.07f, 0.06f, 0.1f, 0.82f);
+                l.style.paddingLeft = 4; l.style.paddingRight = 4; l.style.paddingTop = 1; l.style.paddingBottom = 1;
+                l.style.borderTopLeftRadius = l.style.borderTopRightRadius = l.style.borderBottomLeftRadius = l.style.borderBottomRightRadius = 3;
+                l.style.marginLeft = 0; l.style.marginTop = 0;
                 _labels.Add(l);
             }
             MarkDirtyRepaint();

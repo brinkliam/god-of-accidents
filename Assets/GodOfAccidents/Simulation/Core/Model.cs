@@ -33,7 +33,7 @@ namespace GOA.Sim
         Build, Study, OffMap, Recover, Festival, Fetch
     }
 
-    public enum PowerType { Nudge, Gust, Distract, Drop, Delay, Redirect }
+    public enum PowerType { Nudge, Gust, Distract, Drop, Delay, Redirect, Beckon }
 
     public enum BuildingType
     {
@@ -230,5 +230,6 @@ namespace GOA.Sim
     {
         public int buildingId;
         public int causeEventId;
+        public bool begun;   // the first day's work on a rebuild is news in itself
     }
 }

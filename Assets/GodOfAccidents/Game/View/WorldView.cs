@@ -1009,6 +1009,8 @@ namespace GOA.Game
                     }
                     bool building = b.buildProgress < 1 && !b.destroyed;
                     _mr.enabled = !hidden && !ash;
+                    // sails and wheels belong to a finished, visible building (not one still to be invented, burnt, or on scaffolding)
+                    if (_spinner) _spinner.gameObject.SetActive(!hidden && !ash && !building);
                     _go.transform.localScale = new Vector3(1, building ? Mathf.Max(0.12f, b.buildProgress) : 1, 1);
                     if (_scaffold) UnityEngine.Object.Destroy(_scaffold);
                     if (building)
