@@ -26,7 +26,16 @@ const SPY = `(() => {
   const iv = setInterval(() => { const l = document.getElementById('loading'); if (window.unityInstance) mark('game'); if (l && l.classList.contains('done')) mark('leaving'); if (!l && document.body) { mark('title'); clearInterval(iv); } }, 20);
 })()`;
 
+// Windows sometimes holds on to a profile for a while after its browser is gone: what is still there a day later goes now
+function sweep() {
+  for (const name of fs.readdirSync(os.tmpdir())) {
+    const dir = path.join(os.tmpdir(), name);
+    try { if (name.startsWith('goa-phone-') && Date.now() - fs.statSync(dir).mtimeMs > 864e5) fs.rmSync(dir, { recursive: true, force: true }); } catch { }
+  }
+}
+
 export async function open({ width = 412, height = 915, dpr = 2.625, mobile = true, profile = null, shots = '.' } = {}) {
+  sweep();
   const dir = profile || fs.mkdtempSync(path.join(os.tmpdir(), 'goa-phone-')), portFile = path.join(dir, 'DevToolsActivePort');
   fs.rmSync(portFile, { force: true });      // from the visit before, with the same profile
   const child = spawn(EDGE, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--disable-sync',
