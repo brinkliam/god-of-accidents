@@ -398,15 +398,16 @@ namespace GOA.Sim
             cartProp.pos = pos;
             foreach (var c in Citizens)
             {
-                if (!IsAwakeOutside(c) || _cartHits.Contains(c.id)) continue;
+                if (!IsAwakeOutside(c) || _cartHits.Contains(c.id) || IsDown(c)) continue;
                 if (Vec2.Distance(PositionNow(c), pos) > 2.4f) continue;
                 _cartHits.Add(c.id);
                 Citizen rescuer = null;
                 foreach (var o in Citizens)
                 {
-                    if (o.id == c.id || !IsAwakeOutside(o) || o.AgeYears(Time) < 12) continue;
+                    if (o.id == c.id || !IsAwakeOutside(o) || o.AgeYears(Time) < 12 || IsDown(o)) continue;
                     if (Vec2.Distance(PositionNow(o), pos) > 9f) continue;
                     double react = o.Has(Trait.Brave) ? 0.85 : o.Has(Trait.Timid) ? 0.1 : 0.35;
+                    if (Mischief) react *= 0.4;   // being sent flying is the point
                     if (Rand.Chance(react, Seed, o.id, Time, c.id, (int)Salt.Rescue)) { rescuer = o; break; }
                 }
                 if (rescuer != null)
@@ -419,6 +420,12 @@ namespace GOA.Sim
                     Remember(c, $"Was saved by {rescuer.Name}", e.id);
                     Interrupt(c, ActivityKind.Idle, 10 * SimTime.Minute, e.id);
                     Interrupt(rescuer, ActivityKind.Idle, 10 * SimTime.Minute, e.id);
+                }
+                else if (Mischief && CanFall(c) && !Rand.Chance(0.15, Seed, c.id, Time, 0, (int)Salt.Hit))
+                {
+                    var e = Tumble(c, Cart.causeEventId, Look.Fly, Words(c.id, $"The hay cart sends {c.Name} flying", $"{c.Name} goes over the top of the hay cart", $"{c.Name} meets the hay cart"),
+                        Words(c.id + 1, "They land in the hay that fell off it.", "They will insist they jumped.", "There is hay everywhere."));
+                    CountToppled(PrankOf(e), e);
                 }
                 else
                 {
@@ -457,6 +464,7 @@ namespace GOA.Sim
             var bird = Birds[idx];
             if (bird.landed) return;
             bird.landed = true;
+            if (Mischief && bird.targetId >= 0 && CrowBonk(bird)) return;
             var e = Record(SimEventType.ItemDropped, $"The crow drops a {ItemName(bird.item)}",
                 $"A {ItemName(bird.item)} falls from the crow's beak and lands in the grass.", 1, C(bird.causeEventId), null, bird.to);
             if (bird.item != ItemType.Feather) SpawnGroundItem(bird.item, bird.to, e.id);

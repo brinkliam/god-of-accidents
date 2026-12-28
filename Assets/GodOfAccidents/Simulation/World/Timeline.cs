@@ -17,6 +17,7 @@ namespace GOA.Sim
         public int version = 1;
         public string seed;            // ulong as string (JsonUtility-safe)
         public string scenario;
+        public int rules = 1;          // the edition its first morning was lived by (saves from before editions have none)
         public long time;
         public string name;
         public string stateHash;
@@ -155,21 +156,24 @@ namespace GOA.Sim
     {
         public readonly ulong Seed;
         public readonly ScenarioDef Scenario;
+        /// <summary>The edition of the rules its first morning was lived by. (A recorded input may have upgraded it since.)</summary>
+        public readonly int StartRules;
         public readonly List<PlayerInput> Inputs = new List<PlayerInput>();
         public readonly List<Bookmark> Bookmarks = new List<Bookmark>();
         public World World { get; private set; }
         public string Name = "Prime Timeline";
 
-        public Timeline(ulong seed, ScenarioDef scenario)
+        public Timeline(ulong seed, ScenarioDef scenario, int rules = World.LatestRules)
         {
             Seed = seed;
             Scenario = scenario;
-            World = new World(seed, scenario);
+            StartRules = rules;
+            World = new World(seed, scenario, rules);
         }
 
-        Timeline(ulong seed, ScenarioDef scenario, World w, IEnumerable<PlayerInput> inputs)
+        Timeline(ulong seed, ScenarioDef scenario, int rules, World w, IEnumerable<PlayerInput> inputs)
         {
-            Seed = seed; Scenario = scenario; World = w;
+            Seed = seed; Scenario = scenario; StartRules = rules; World = w;
             foreach (var i in inputs) Inputs.Add(i.Clone());
         }
 
@@ -180,6 +184,12 @@ namespace GOA.Sim
             var r = World.Apply(i);
             if (r.ok) Inputs.Add(i);
             return r;
+        }
+
+        /// <summary>Bring an older village up to the current edition of the rules: a recorded input like any other, so its past stays exact.</summary>
+        public void Modernise()
+        {
+            if (World.Rules < World.LatestRules) Act(PlayerInput.Upgrade(World.LatestRules));
         }
 
         public void AdvanceTo(long t) => World.AdvanceTo(t);
@@ -213,7 +223,7 @@ namespace GOA.Sim
             while (same < inputs.Count && same < Inputs.Count && ReferenceEquals(inputs[same], Inputs[same])) same++;
             var m = Moments.Nearest(same, until);
             return m != null ? new Rebuild(World.FromSnapshot(m.Data), inputs, m.Inputs, until)
-                : new Rebuild(new World(Seed, Scenario), inputs, 0, until);
+                : new Rebuild(new World(Seed, Scenario, StartRules), inputs, 0, until);
         }
 
         /// <summary>This timeline's own inputs from before a time.</summary>
@@ -225,8 +235,8 @@ namespace GOA.Sim
         }
 
         /// <summary>The whole history from the first morning, in one go (tests and tools: the game uses Again).</summary>
-        public static World Replay(ulong seed, ScenarioDef scenario, IList<PlayerInput> inputs, long until)
-            => new Rebuild(new World(seed, scenario), inputs, 0, until).Finish();
+        public static World Replay(ulong seed, ScenarioDef scenario, IList<PlayerInput> inputs, long until, int rules = World.LatestRules)
+            => new Rebuild(new World(seed, scenario, rules), inputs, 0, until).Finish();
 
         /// <summary>An identical copy of this world as it is now.</summary>
         public World CloneWorld() => World.FromSnapshot(World.ToSnapshot());
@@ -237,7 +247,7 @@ namespace GOA.Sim
             var kept = InputsBefore(at);
             var r = Again(kept, at);
             while (!r.Done) { r.Step(); yield return r.Progress; }
-            var t = new Timeline(Seed, Scenario, r.World, kept) { Name = name };
+            var t = new Timeline(Seed, Scenario, StartRules, r.World, kept) { Name = name };
             foreach (var b in Bookmarks) if (b.time < at) t.Bookmarks.Add(b);
             t.Moments.TakeFrom(Moments, kept.Count, at);
             done(t);
@@ -270,7 +280,7 @@ namespace GOA.Sim
         {
             var s = new TimelineSave
             {
-                seed = Seed.ToString(), scenario = Scenario.id, time = World.Time, name = Name,
+                seed = Seed.ToString(), scenario = Scenario.id, rules = StartRules, time = World.Time, name = Name,
                 stateHash = World.StateHash().ToString(), worldTime = World.Time, worldInputs = Inputs.Count
             };
             foreach (var i in Inputs) s.inputs.Add(i.Clone());
@@ -293,9 +303,10 @@ namespace GOA.Sim
                 if (w != null && (w.Seed != seed || w.Scenario.id != sc.id || w.Time != s.worldTime)) w = null;
             }
             int happened = w != null ? s.worldInputs : 0;
-            var r = new Rebuild(w ?? new World(seed, sc), s.inputs, happened, s.time) { Moments = new Moments() };
+            int rules = Math.Max(1, s.rules);
+            var r = new Rebuild(w ?? new World(seed, sc, rules), s.inputs, happened, s.time) { Moments = new Moments() };
             while (!r.Done) { r.Step(); yield return r.Progress; }
-            var t = new Timeline(seed, sc, r.World, s.inputs) { Name = s.name ?? "Restored Timeline" };
+            var t = new Timeline(seed, sc, rules, r.World, s.inputs) { Name = s.name ?? "Restored Timeline" };
             if (s.bookmarks != null) t.Bookmarks.AddRange(s.bookmarks);
             t.Moments = r.Moments;
             t.KeepMoment();

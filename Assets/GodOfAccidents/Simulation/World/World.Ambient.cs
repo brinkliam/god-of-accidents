@@ -140,6 +140,13 @@ namespace GOA.Sim
             var e = Record(SimEventType.Mishap, $"A runaway {beast} bowls past {a.Name}", $"{a.firstName} gives chase, shouting, as the {beast} makes for the vegetable rows.", 2, null, C(a.id), here);
             Interrupt(a, ActivityKind.Fetch, 18 * SimTime.Minute, e.id);
             Remember(a, $"Chased a runaway {beast}", e.id);
+            if (Mischief)
+            {
+                // a real one: past them (not over them) and on through the middle of the village
+                var way = (new Vec2(5, 4) - here).Normalized;
+                var by = new Vec2(-way.z, way.x) * 2.1f;
+                LetLoose(beast == "goat" ? RunnerKind.Goat : RunnerKind.Pig, 0.036f, 0, e.id, new[] { here - way * 8f + by, here + by, here + way * 14f, here + way * 30f }, 0);
+            }
             var helper = Nearest(a, outside, 22f);
             if (helper != null) Schedule(Time + 6 * SimTime.Minute, TaskKind.AmbientFollow, (int)AmbientKind.StrayHelp, (a.id << 16) | helper.id, e.id);
             if (Rand.Chance(0.3, Seed, day, slot, 4, (int)Salt.Ambient))
@@ -255,6 +262,8 @@ namespace GOA.Sim
                         if (IsAwakeOutside(c) && Vec2.Distance(PositionNow(c), VillageLayout.CartEnd) < 18f)
                         { list.Add(new Opportunity { pos = p.pos, power = PowerType.Nudge, targetId = p.id, hint = $"{c.Name} is near the bottom of the lane", heat = 0.7f }); break; }
                 }
+                else if (Mischief && p.type == PropType.Pebble && StandingNear(p.pos, NudgeRange - 0.2f) is Citizen near && Within(PositionNow(near), 2.4f, CanFall).Count > 1)
+                    list.Add(new Opportunity { pos = p.pos, power = PowerType.Nudge, targetId = p.id, hint = $"{near.Name} is standing right there, and not alone", heat = 0.7f });
                 else if (p.type == PropType.Pebble || p.type == PropType.GroundItem)
                 {
                     foreach (var c in Citizens)
@@ -315,6 +324,7 @@ namespace GOA.Sim
                             && Vec2.Distance(PositionNow(c), PositionNow(wren)) < 13f)
                             list.Add(new Opportunity { pos = PositionNow(c), power = PowerType.Distract, targetId = c.id, hint = $"Distract {c.firstName} now - Wren is playing nearby", heat = 1.2f });
             }
+            ToyOpportunities(list);
             list.Sort((x, y) => y.heat.CompareTo(x.heat));
             var seen = new HashSet<long>();
             var result = new List<Opportunity>();
@@ -331,10 +341,18 @@ namespace GOA.Sim
         /// Where a one-tap Nudge should roll this pebble or trinket: onto the path of the soonest traveller who will
         /// pass within reach, else onto the nearest road, else a few paces toward the nearest villager. Pure query.
         /// </summary>
-        public Vec2 SuggestNudgeTarget(int propId)
+        public Vec2 SuggestNudgeTarget(int propId) => NudgeTarget(propId, out _);
+
+        /// <summary>Whether somebody would step on this pebble soon: they stand within its reach, or are on their way past.</summary>
+        public bool SomeoneFor(int propId) { NudgeTarget(propId, out double eta); return eta <= 40 * SimTime.Minute; }
+
+        Vec2 NudgeTarget(int propId, out double soonest)
         {
+            soonest = double.MaxValue;
             var p = GetProp(propId);
             if (p == null) return default;
+            // under the foot of somebody who is standing there already: nothing to wait for
+            if (Mischief && p.type == PropType.Pebble && StandingNear(p.pos, NudgeRange - 0.2f) is Citizen there) { soonest = 0; return PositionNow(there); }
             Vec2 best = p.pos; double bestEta = double.MaxValue; bool found = false;
             foreach (var c in Citizens)
             {
@@ -358,6 +376,7 @@ namespace GOA.Sim
                     walked += len;
                 }
             }
+            soonest = bestEta;
             if (found) return best;
             float bd = NudgeRange - 0.2f;
             foreach (var n in Nav.nodes)

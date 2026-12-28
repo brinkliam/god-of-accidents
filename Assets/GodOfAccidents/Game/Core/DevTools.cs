@@ -73,13 +73,60 @@ namespace GOA.Game
             return "no lantern";
         }
 
+        /// <summary>Push a toy and look at it: "toy Barrels".</summary>
+        static string Toy(string name)
+        {
+            var w = B.Session.World;
+            foreach (var p in w.Props)
+                if (World.IsToy(p.type) && p.type.ToString().ToLowerInvariant() == name.ToLowerInvariant())
+                {
+                    int n = w.InReach(p);
+                    Cam(p.pos.x, p.pos.z, 34, 200, 38);
+                    var r = B.Session.ActNow(GOA.Sim.PlayerInput.Nudge(p.id, p.pos));
+                    return $"{p.type} with {n} in reach: {(r.ok ? "ok" : r.message)}";
+                }
+            return "no such toy";
+        }
+
+        static string Reach()
+        {
+            var w = B.Session.World;
+            var sb = new System.Text.StringBuilder(SimTime.Format(w.Time));
+            foreach (var p in w.Props) if (World.IsToy(p.type)) sb.Append($" {p.type}={(p.state == 0 ? w.InReach(p).ToString() : "resting")}");
+            return sb.ToString();
+        }
+
+        static string Work(PowerType power, float x, float z)
+        {
+            B.Session.Score.Charge(1);
+            Cam(x, z, 46, 200, 42);
+            var r = B.Session.ActNow(GOA.Sim.PlayerInput.Miracle(power, new Vec2(x, z)));
+            return r.ok ? "worked: " + power : r.message;
+        }
+
+        static string Charge() { B.Session.Score.Charge(1); return "charged"; }
+        static string Points(int n) { B.Session.Score.Give(n); return $"{Profile.Data.points} points, {Profile.Title(Profile.Rank)}"; }
+        static string NewDay() { Profile.Data.day = ""; Today.Roll(); Profile.Touch(); return "day " + Profile.Data.daysPlayed; }
+        static string Quality(int q) { GameSettings.Quality = q; Bootstrap.ApplyQuality(); return "quality " + q; }
+
+        /// <summary>Play the guided first minute again.</summary>
+        static string Guide(ulong seed)
+        {
+            CloseModals();
+            Profile.Data.guided = false;
+            B.Session.NewGame(ScenarioDef.Sandbox, seed, true);
+            return "first prank: " + B.Session.FirstPrank + " at " + SimTime.Format(B.Session.World.Time);
+        }
+
         /// <summary>
         /// Text commands for scripted browser play-throughs, sent from the page with
         /// unityInstance.SendMessage("GOA", "Dev", "skip 9"). Only active when the page URL contains dev=1.
         /// </summary>
+        public static bool On => Application.isEditor || (Application.absoluteURL != null && Application.absoluteURL.Contains("dev=1"));
+
         public static string Run(string cmd)
         {
-            if (!Application.isEditor && (Application.absoluteURL == null || !Application.absoluteURL.Contains("dev=1"))) return "dev commands are off";
+            if (!On) return "dev commands are off";
             var a = cmd.Split(' ');
             float F(int i) => float.Parse(a[i], System.Globalization.CultureInfo.InvariantCulture);
             string r = a[0] switch
@@ -90,6 +137,15 @@ namespace GOA.Game
                 "cam" => Cam(F(1), F(2), F(3), F(4), F(5)),
                 "lantern" => NudgeLantern(),
                 "weather" => SetWeather(a[1]),
+                "toy" => Toy(a[1]),
+                "reach" => Reach(),
+                "miracle" => Work((PowerType)System.Enum.Parse(typeof(PowerType), a[1], true), F(2), F(3)),
+                "charge" => Charge(),
+                "points" => Points(int.Parse(a[1])),
+                "crowd" => B.View.CrowdDebug(),
+                "newday" => NewDay(),
+                "guide" => Guide(a.Length > 1 ? ulong.Parse(a[1]) : 2026),
+                "quality" => Quality(int.Parse(a[1])),
                 _ => State(),
             };
             Debug.Log("[GOA dev] " + cmd + " -> " + r);

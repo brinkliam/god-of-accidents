@@ -100,6 +100,33 @@ namespace GOA.Tests
         }
 
         [Test]
+        public void ABeckonLeadsToAMeeting()
+        {
+            // the waiting one used to leave just before the other arrived, one time in four
+            int tried = 0, met = 0;
+            foreach (ulong seed in Seeds)
+            {
+                var w = new World(seed, ScenarioDef.Sandbox);
+                for (int hour = 8; hour <= 18; hour += 2)
+                {
+                    w.AdvanceTo(hour * SimTime.Hour + 600);
+                    var about = w.Citizens.Where(c => Outside(w, c)).ToList();
+                    for (int k = 0; k + 1 < about.Count && k < 16; k += 2)
+                    {
+                        var copy = World.FromSnapshot(w.ToSnapshot());
+                        int before = copy.Ledger.Count;
+                        if (!copy.Apply(PlayerInput.BeckonTo(about[k].id, about[k + 1].id)).ok) continue;
+                        copy.AdvanceTo(copy.Time + 150 * SimTime.Minute);
+                        tried++;
+                        if (copy.Ledger.Events.Skip(before).Any(e => e.type == SimEventType.Meeting && e.roots.Length > 0 && e.actors.Contains(about[k].id) && e.actors.Contains(about[k + 1].id))) met++;
+                    }
+                }
+            }
+            Assert.Greater(tried, 40);
+            Assert.GreaterOrEqual(met / (double)tried, 0.93, $"{met} of {tried} beckons led to a meeting");
+        }
+
+        [Test]
         public void BeckonACuriousChildToAMakerForASpark([ValueSource(nameof(Seeds))] ulong seed)
         {
             var t = NewSandbox(seed);

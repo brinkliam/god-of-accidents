@@ -43,27 +43,51 @@ Each `SimEvent` lists the earlier events whose resulting state was read when it 
 
 ## Timelines, save/load, replay and branching
 
-A world is exactly `(seed, scenario, ordered inputs)`.
+A world is exactly `(seed, scenario, starting rules, ordered inputs)`.
 
-- **Save:** writes the inputs, the current time and a state hash. Load re-simulates and verifies the hash; 30 simulated years take about 7 s.
+- **Save:** writes the whole world as a snapshot (`World.Snapshot.cs`, about 90 KB for a village two weeks old, a few milliseconds) next to the inputs. Continue reads the snapshot, however old the village is. A save from before snapshots, or with an older snapshot format, is lived again from its inputs, a slice a frame behind a progress bar, and saved whole the next time.
+- **Rules versions:** a world remembers which rules it lives by. New rules only apply to new worlds; an old one gets them through a recorded `Upgrade` input, so its past never changes. Version 2 added the pranks. The challenges keep the odds they were designed with.
 - **Replay:** rebuilds the world just before an event and plays it back, applying later inputs at their recorded times.
 - **Branch:** keeps the inputs before time T and diverges from there.
 - **Glimpse of the future:** clones the world, applies a hypothetical input, runs two years with and without it, and lists the events that differ.
 - **Compare:** diffs event signatures between any two worlds at the same moment.
 
+## Mischief
+
+The part that makes it a game. Three layers, each of which only knows the one below it:
+
+- **The simulation** (`World.Pranks.cs`): toys that give way when nudged, runners that follow a path and bowl over whoever is in the way (barrels, goats, pigs, sheep), happenings that cover a patch for a while (frogs, coins, bees, a dance, a fallen star), dominoes, onlookers who laugh. Everything goes through one function, `Tumble`. `InReach` predicts how many people a push would catch at the moment it would happen: that is the gold number over each toy. Each event carries a `look`: what it should look like, never how to draw it.
+- **The score** (`Game/Fun`): `ScoreKeeper` listens to events that go back to the player, multiplies them while a run lasts and fills the miracle bar. `Profile` holds what outlives a world (points, rank, records). `Today` has the daily gift, tasks and chest, `WishBook` the villagers' wishes, `Gazette` writes the morning paper from the ledger alone. None of it can change what happens in the village.
+- **The show:** `ActionCam` follows what the last act set in motion, `Photographer` takes the picture for the paper, `UIRoot.Play.cs` has the comic words, the run meter and the badges.
+
+`Opening` finds a splendid first prank: the simulation is exact, so a push can be tried on a copy first. For a player's very first game it starts in one of twenty villages picked that way, at the right minute. Changing how people live means picking them again (`SimBench -goaScan 900`); a test notices.
+
+## Interface
+
+UI Toolkit, built in code (`UIRoot`, one file for each part) and styled in `Resources/UI/GOA.uss`. There are three layouts (upright phone, sideways phone, desktop), switched by classes on the root.
+
+- **One pop-up at a time** (`UIRoot.Moments.cs`): cards queue with a weight and a best-before time, and new ranks that come together are one card.
+- **Long jobs** (loading, skipping years, comparing worlds) run in steps behind a page with a bar and a Stop button. The camera draws nothing meanwhile (`CameraRig.Blind`).
+- **The web of history** (`TimelineGraph`) shows bands for how much went on, and dots only for the player's acts, turning points and what came of them; everything else gets a dot where there is room, so zooming in shows more.
+- **The codex** is an album of medals; `Codex` knows which picture and hint belong to each.
+
 ## Rendering
 
-All art is generated in code:
+Nearly all art is generated in code:
 
 - `MeshKit`: faceted low-poly primitives with vertex colours; vertex alpha carries the wind-sway weight
-- `TerrainBuilder`: a pure height function plus surface painting for roads, fields, shore, rock and snow
+- `TerrainBuilder`: a pure height function plus broad surface colours. What is finer than the mesh (the edges of lanes, the paving round the well, the furrows) is drawn per pixel by the ground shader
+- `VillageMap`: one 512-pixel picture of the village from above: where lamplight falls, how dark it is at the foot of a wall, how near a lane is. The ground, houses, people and animals all look things up in it, so two dozen street lamps cost one texture read
 - `Foliage`: GPU instancing in 48 m cells with frustum and distance culling
+- `Grass`: one patch of tufts drawn again and again around the camera; the shader takes the colour from the ground they stand on, bends them with the wind and keeps them off lanes and floors
 - `BuildingFactory`: 15 building types and five house tiers
-- `CitizenView`: articulated villagers with procedural animation
+- `CitizenView`, `People`: villagers with real proportions (CC0 bodies and movements, prepared by `tools/people`), posed in the vertex shader from baked frames and drawn many at a time
+- `Herd`, `Pigeons`, `Toys`: animals and loose things from soft tubes; every corner knows which limb it belongs to
 
 Custom URP shaders live in `Resources/Shaders`:
 
-- `GOA/Stylized`: wrapped lighting, shadows, point lights, rim light, wind, season tint and snow
+- `GOA/Stylized`: wrapped lighting, shadows, point lights, rim light, wind, season tint, snow, and the ground's lanes, paving and furrows
+- `GOA/Villager`, `GOA/Beast`: people and animals in the same light
 - `GOA/Water`: depth colour, foam and glints
 - `GOA/Sky`: gradient, sun, moon and stars
 - `GOA/Particle`: texture-free particles
@@ -73,7 +97,7 @@ Post-processing is ACES, bloom, grading, vignette, and a tilt-shift-style depth 
 
 ## Performance notes
 
-- The simulation is event-driven, so 30 simulated years take about 7 s headless.
+- The simulation is event-driven. A simulated year takes one to two seconds headless on the development laptop; `SimBench` measures it and prints a fingerprint of each world to compare before and after a change.
 - Foliage is instanced and culled per cell, and grass is skipped on Low quality.
 - Quality presets change shadow distance and cascades, MSAA, render scale and DOF.
 - Windows player, Ryzen 3 3250U with integrated graphics at 1280×720: about 79 fps average, 66 fps for the worst 1% (`-goaBenchmark`; see DEVLOG). In the Editor, about 35–45 fps with Game view overhead.

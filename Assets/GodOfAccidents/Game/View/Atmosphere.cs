@@ -7,6 +7,18 @@ namespace GOA.Game
     /// <summary>Sun, moon, sky, fog, seasons, snow, weather particles, drifting clouds and lightning.</summary>
     public sealed class Atmosphere : MonoBehaviour
     {
+        // the night, in one place: enough moonlight to see who is who, and a colour that leaves the lamps their gold
+        public static Color MoonColour = new Color(0.62f, 0.72f, 0.95f), NightSky = new Color(0.27f, 0.345f, 0.58f), NightGround = new Color(0.075f, 0.085f, 0.13f);
+        public static float MoonPower = 1.1f;
+        // the hours when the sun is low: warm, long shadows, but never darker than the night that follows
+        public static Color DuskSky = new Color(0.56f, 0.49f, 0.64f), DuskGround = new Color(0.22f, 0.17f, 0.19f);
+        public static Color GoldenSky = new Color(0.52f, 0.47f, 0.50f), GoldenGround = new Color(0.30f, 0.24f, 0.18f);
+        /// <summary>How strong the sun is when it has just come up, and how high it shines from at least (degrees): a sun at the horizon would light walls and leave the ground black.</summary>
+        public static float LowSun = 1.15f, LowestSun = 17f;
+
+        /// <summary>0 in the morning, 1 in the evening: the morning light is fresh and pale, the evening's is gold.</summary>
+        public static float Evening(long time) => Mathf.SmoothStep(0, 1, Mathf.InverseLerp(10, 14, (float)SimTime.HourOfDay(time)));
+
         public Light Sun;
         public float Night { get; private set; }
         public float SunElevation { get; private set; }
@@ -129,18 +141,18 @@ namespace GOA.Game
 
             float dayFrac = (float)((hour - 6) / 14.0);          // 06:00 sunrise .. 20:00 sunset
             float elev = Mathf.Sin(dayFrac * Mathf.PI) * maxElev;
-            if (dayFrac < 0 || dayFrac > 1) elev = -Mathf.Abs(Mathf.Sin(dayFrac * Mathf.PI)) * 30 - 2;
+            if (dayFrac < 0 || dayFrac > 1) elev = -Mathf.Abs(Mathf.Sin(dayFrac * Mathf.PI)) * 38;
             float az = (90 + 180 * dayFrac) * Mathf.Deg2Rad; // rises in the east, crosses the south, sets in the west
             SunElevation = elev;
-            float er = elev * Mathf.Deg2Rad;
-            var sunDir = new Vector3(Mathf.Sin(az) * Mathf.Cos(er), Mathf.Sin(er), Mathf.Cos(az) * Mathf.Cos(er)).normalized;
+            Vector3 From(float degrees) { float r = degrees * Mathf.Deg2Rad; return new Vector3(Mathf.Sin(az) * Mathf.Cos(r), Mathf.Sin(r), Mathf.Cos(az) * Mathf.Cos(r)).normalized; }
+            var sunDir = From(elev);
             var moonDir = new Vector3(-sunDir.x, Mathf.Max(0.35f, -sunDir.y), -sunDir.z).normalized;
             Night = Mathf.Clamp01(Mathf.InverseLerp(2f, -8f, elev));
 
             // weather blend
             CurrentWeather = w.Weather;
             float targetStorm = w.Weather switch { Weather.Storm => 1f, Weather.Rain => 0.65f, Weather.Cloudy => 0.35f, Weather.Snow => 0.5f, _ => 0f };
-            _weatherBlend = Mathf.MoveTowards(_weatherBlend, targetStorm, dt * 0.25f);
+            _weatherBlend = _snap ? targetStorm : Mathf.MoveTowards(_weatherBlend, targetStorm, dt * 0.25f);
             string wl = w.Weather == Weather.Cloudy ? "Overcast" : w.Weather.ToString();
             if (_weatherBlend < targetStorm - 0.15f) wl = w.Weather == Weather.Cloudy ? "Clouding over" : wl + " soon"; // short: the HUD pill must never wrap
             else if (_weatherBlend > targetStorm + 0.15f) wl = "Clearing";
@@ -148,10 +160,12 @@ namespace GOA.Game
 
             Color zenith = Lerp3(new Color(0.02f, 0.03f, 0.09f), new Color(0.16f, 0.18f, 0.38f), new Color(0.33f, 0.47f, 0.74f), new Color(0.3f, 0.55f, 0.88f), elev);
             Color horizon = Lerp3(new Color(0.06f, 0.08f, 0.17f), new Color(0.78f, 0.42f, 0.42f), new Color(1.0f, 0.74f, 0.52f), new Color(0.74f, 0.86f, 0.96f), elev);
-            Color sunCol = Lerp3(new Color(0.35f, 0.45f, 0.75f), new Color(0.95f, 0.42f, 0.32f), new Color(1.0f, 0.7f, 0.42f), new Color(1.0f, 0.96f, 0.88f), elev);
-            Color ambSky = Lerp3(new Color(0.11f, 0.14f, 0.27f), new Color(0.3f, 0.26f, 0.4f), new Color(0.44f, 0.4f, 0.46f), new Color(0.31f, 0.38f, 0.52f), elev); // a softer noon fill keeps contrast
-            Color ambGround = Lerp3(new Color(0.04f, 0.045f, 0.07f), new Color(0.14f, 0.1f, 0.12f), new Color(0.26f, 0.2f, 0.16f), new Color(0.26f, 0.24f, 0.18f), elev);
-            float sunI = elev > 0 ? Mathf.Lerp(0.6f, 1.32f, Mathf.Clamp01(elev / 25f)) : Mathf.Lerp(0.28f, 0.05f, Mathf.Clamp01(-elev / 4f) * (1 - Night)) ;
+            float late = Evening(w.Time);
+            Color sunCol = Lerp3(new Color(0.35f, 0.45f, 0.75f), Color.Lerp(new Color(0.98f, 0.60f, 0.50f), new Color(0.95f, 0.42f, 0.32f), late),
+                Color.Lerp(new Color(1.0f, 0.86f, 0.66f), new Color(1.0f, 0.7f, 0.42f), late), new Color(1.0f, 0.96f, 0.88f), elev);
+            Color ambSky = Lerp3(NightSky, DuskSky, Color.Lerp(new Color(0.44f, 0.48f, 0.58f), GoldenSky, late), new Color(0.31f, 0.38f, 0.52f), elev); // a softer noon fill keeps contrast
+            Color ambGround = Lerp3(NightGround, DuskGround, Color.Lerp(new Color(0.27f, 0.25f, 0.20f), GoldenGround, late), new Color(0.26f, 0.24f, 0.18f), elev);
+            float sunI = elev > 0 ? Mathf.Lerp(LowSun, 1.32f, Mathf.Clamp01(elev / 25f)) : LowSun * Mathf.Clamp01(1 + elev / 2.5f);
 
             var grey = new Color(0.52f, 0.56f, 0.6f);
             float wb = _weatherBlend;
@@ -188,13 +202,13 @@ namespace GOA.Game
             Shader.SetGlobalColor(IdAmbGround, ambGround);
             Shader.SetGlobalColor(IdRim, Color.Lerp(new Color(0.55f, 0.62f, 0.8f), new Color(1f, 0.7f, 0.45f), Mathf.Clamp01(1 - Mathf.Abs(elev - 6) / 14f)) * (1 - Night * 0.6f));
 
-            // main light follows the sun by day and the moon by night
-            bool moon = elev < -1;
-            var lightDir = moon ? moonDir : sunDir;
+            // main light follows the sun by day and the moon by night; the one has gone out before the other comes on
+            bool moon = elev < -2.5f;
+            var lightDir = moon ? moonDir : From(Mathf.Max(elev, LowestSun));
             Sun.transform.rotation = Quaternion.LookRotation(-lightDir);
-            Sun.color = moon ? new Color(0.55f, 0.65f, 0.95f) : sunCol;
-            Sun.intensity = moon ? 0.22f * (1 - wb * 0.6f) : sunI;
-            Sun.shadowStrength = moon ? 0.5f : Mathf.Lerp(0.85f, 0.35f, wb);
+            Sun.color = moon ? MoonColour : sunCol;
+            Sun.intensity = moon ? MoonPower * (1 - wb * 0.5f) * Mathf.Clamp01((-2.5f - elev) / 3f) : sunI;
+            Sun.shadowStrength = moon ? 0.6f : Mathf.Lerp(Mathf.Lerp(0.62f, 0.85f, elev / 25f), 0.35f, wb);
 
             RenderSettings.fogColor = Color.Lerp(horizon, ambSky, 0.3f);
             RenderSettings.fogStartDistance = Mathf.Lerp(170, 50, wb);
@@ -213,8 +227,10 @@ namespace GOA.Game
                 default: tint = new Color(0.68f, 0.64f, 0.55f); tintA = 0.5f; break;
             }
             Shader.SetGlobalColor(IdSeason, new Color(tint.r, tint.g, tint.b, tintA));
-            float snowTarget = season == Season.Winter ? (w.Weather == Weather.Snow ? 0.95f : 0.75f) : (season == Season.Spring && sp < 0.15f ? 0.3f : 0f);
-            _snowCover = Mathf.MoveTowards(_snowCover, snowTarget, dt * 0.15f);
+            // what is left of the winter melts in patches during the first days of spring (GoaSnow); no world begins with it
+            float thaw = season == Season.Spring && t > SimTime.Year ? Mathf.Clamp01(1 - sp / 0.3f) : 0;
+            float snowTarget = season == Season.Winter ? (w.Weather == Weather.Snow ? 0.95f : 0.75f) : thaw * 0.6f;
+            _snowCover = _snap ? snowTarget : Mathf.MoveTowards(_snowCover, snowTarget, dt * 0.15f);
             Shader.SetGlobalFloat(IdSnow, _snowCover);
 
             // wind (sim wind plus any divine gust)
@@ -222,7 +238,8 @@ namespace GOA.Game
             float ws = w.WindStrength;
             if (w.Gust != null && w.Gust.end > t) { wd = new Vector2(w.Gust.dir.x, w.Gust.dir.z); ws = Mathf.Max(ws, 1.2f); }
             var target = new Vector4(wd.x, 0, wd.y, ws);
-            _windSmoothed = Vector4.Lerp(_windSmoothed, target, 1 - Mathf.Exp(-dt * 1.5f));
+            _windSmoothed = _snap ? target : Vector4.Lerp(_windSmoothed, target, 1 - Mathf.Exp(-dt * 1.5f));
+            _snap = false;
             Shader.SetGlobalVector(IdWind, _windSmoothed);
 
             // weather particles
@@ -258,6 +275,14 @@ namespace GOA.Game
             }
             _cloudMat.SetColor("_BaseColor", Color.Lerp(Color.white, new Color(0.45f, 0.47f, 0.52f), wb) * Mathf.Lerp(1f, 0.35f, Night));
         }
+
+        /// <summary>Another world is on the screen: its sky, snow and wind are there at once and nothing of the last one's falls on it.</summary>
+        public void Snap()
+        {
+            _snap = true;
+            foreach (var ps in new[] { _rain, _snow, _leaves, _windStreaks }) if (ps) ps.Clear();
+        }
+        bool _snap = true;
 
         /// <summary>Flash the sky; with a target, draw a bolt down to it.</summary>
         public void Flash(Vector3? target)

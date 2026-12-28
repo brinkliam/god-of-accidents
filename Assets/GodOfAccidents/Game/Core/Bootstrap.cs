@@ -25,6 +25,8 @@ namespace GOA.Game
         Vector4 _grade = new Vector4(6, 22, 16, -0.1f); // temperature, saturation, contrast, exposure
         Color _filter = Color.white;
         float _dramaPulse;
+        /// <summary>What the night adds to the picture: temperature, saturation, contrast, exposure.</summary>
+        public static Vector4 NightGrade = new Vector4(-14, -10, 4, 0.05f);
 
         void Awake()
         {
@@ -72,6 +74,7 @@ namespace GOA.Game
             var audio = new GameObject("Audio").AddComponent<AudioDirector>();
             audio.Session = Session; audio.Rig = Rig;
             audio.Init();
+            View.OnFlutter += p => audio.At("flutter", p, 0.55f, 0.08f);
             atmo.OnThunder += p => audio.At("thunder", p == Vector3.zero ? Rig.Target + Vector3.up * 40 : p, p == Vector3.zero ? 0.5f : 1f);
 
             var pcGo = new GameObject("Powers");
@@ -90,6 +93,7 @@ namespace GOA.Game
                 ps.referenceResolution = new Vector2Int(1280, 720);
                 ps.match = 0.5f;
             }
+            ps = Instantiate(ps); // a copy: the layout changes its numbers while the game runs, and the asset should stay as it is
             Session.StartMenu();
             Session.OnDrama += _ => _dramaPulse = 1f;
             UI.Init(Session, pc, Rig, Services, audio, ps);
@@ -99,6 +103,7 @@ namespace GOA.Game
             pc.PressBeganOnUI = () => UI.PressBeganOnUI;
             Rig.IsOverUI = p => UI.IsOverUI(p) || UI.PressBeganOnUI;
             Rig.CameraFloor = View.CameraFloor;
+            Rig.RoofAt = View.RoofAt;
             ApplyQuality();
         }
 
@@ -156,12 +161,12 @@ namespace GOA.Game
                 case GOA.Sim.Season.Autumn: g = new Vector4(15, 32, 22, -0.15f); f = new Color(1.05f, 0.96f, 0.86f); break;
                 default: g = new Vector4(-9, 8, 17, -0.08f); f = new Color(0.93f, 0.98f, 1.06f); break;
             }
-            g += new Vector4(20, 14, 4, 0.05f) * golden;             // golden hour glows
+            g += new Vector4(16, 10, 2, 0.12f) * golden * Mathf.Lerp(0.3f, 1, Atmosphere.Evening(t));   // golden hour glows
             // high sun washes colour out: push saturation and contrast and pull exposure down around midday
             float noon = (1 - night) * Mathf.Clamp01((sun - 22f) / 28f);
             g += new Vector4(-2, 6, 8, -0.14f) * noon;
-            g += new Vector4(-26, -18, 6, -0.25f) * night;           // moonlit blue
-            f = Color.Lerp(f, new Color(0.82f, 0.9f, 1.12f), night * 0.6f);
+            g += NightGrade * night;                                 // moonlit blue
+            f = Color.Lerp(f, new Color(0.88f, 0.94f, 1.08f), night * 0.6f);
             float k = 1 - Mathf.Exp(-Time.unscaledDeltaTime * 1.5f);
             _grade = Vector4.Lerp(_grade, g, k);
             _filter = Color.Lerp(_filter, f, k);

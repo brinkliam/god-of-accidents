@@ -24,12 +24,15 @@ Gameplay code only ever names a **placement** (`Placements.*`); it never calls a
 | `rw_historical_insight` | full cause web plus a counterfactual check | 60 s, 6 per session, 15 per day |
 | `rw_bonus_world` | unlocks "The Restless Year" for the session | 600 s, 1 per session, 2 per day |
 | `rw_timeline_experiment` | one extra alternate timeline slot | 120 s, 3 per session, 8 per day |
+| `rw_double_gift` | today's gift or the finished tasks' chest, doubled | none, 1 per session, 1 per day |
+| `rw_fill_miracle` | fills the miracle bar once | 150 s, 4 per session, 10 per day |
+| `rw_double_paper` | the points in the morning paper, counted twice | 60 s, 4 per session, 10 per day |
 
 A reward is granted **only** on `Completed` with `rewardEarned`, and only once per show token. Duplicate SDK callbacks, skips, failures, no-fill and offline are all handled and covered by tests.
 
 ### Interstitials (natural breaks only)
 
-These fire after closing a challenge results card and when returning to the main menu. They are blocked during critical moments: an active fire, a rolling cart, a crow in flight, a recent player-caused chain, a cinematic, a replay, or a power gesture in progress. They are also blocked in the first 180 s of a session, back-to-back without gameplay in between, beyond 3 per session, within 240 s of each other, and for anyone who owns `goa_remove_ads`. All values live in `AdConfig.Default()`. Tune them with real retention data.
+These fire after closing a challenge results card, when returning to the main menu, and after the morning paper has been read (from the third paper on, not after one that was doubled with a rewarded ad, 300 s apart, 3 per session). They are blocked during critical moments: an active fire, a rolling cart, a crow in flight, a recent player-caused chain, a cinematic, a replay, or a power gesture in progress. They are also blocked in the first 180 s of a session, back-to-back without gameplay in between, beyond 3 per session, within 240 s of each other, and for anyone who owns `goa_remove_ads`. All values live in `AdConfig.Default()`. Tune them with real retention data.
 
 ### Ad-free purchase
 

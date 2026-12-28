@@ -1,32 +1,68 @@
+using System.Collections.Generic;
 using GOA.Sim;
 using UnityEngine;
 
 namespace GOA.Game
 {
-    /// <summary>A tiny hand-built villager: torso, head and hat in one mesh, with limbs on pivots for procedural animation.</summary>
+    /// <summary>
+    /// One villager as the player sees them: what they wear, which baked movement they are in the middle of, what they carry,
+    /// and little scenes acted out when something happens to them (falling over, arguing, dancing for joy). The simulation
+    /// knows nothing of any of this; it only says where they are and what they are up to.
+    /// </summary>
     public sealed class CitizenView : MonoBehaviour
     {
         public int citizenId;
-        Transform _body, _legL, _legR, _armL, _armR, _carry, _pack, _sheaf, _plough;
-        static Mesh _ploughMesh, _sheafMesh;
         /// <summary>Shared puff emitter for footsteps (set by the world view).</summary>
         public static ParticleSystem StepDust;
         public static Vector3 CameraPos;
-        float _lastStepSign;
-        float _phase, _yaw;
-        Vector3 _lastPos;
-        bool _hasLast;
-        Occupation _builtFor = (Occupation)(-1);
-        int _builtAge = -1;
-        float _scale = 1f;
-        MeshRenderer[] _renderers;
-        public Vector3 HeadPosition => transform.position + Vector3.up * 1.45f * _scale * _display;
-        /// <summary>Readability boost: villagers are chunkier than life and grow with distance from the camera.</summary>
-        float _display = 1.3f;
-        public const float BaseChunk = 1.3f;
-        public bool Visible { get; private set; }
+        public static Quaternion CameraFacing = Quaternion.identity;
+        public static Crowd Crowd;
+        public static Sprites Sprites;
+        public static Herd Herd;
+        /// <summary>Beyond this many metres the simpler bodies are drawn; within it, hats and tools cast shadows too.</summary>
+        public static float DetailDistance = 60f;
+        /// <summary>Soft round shadows under the feet for devices without real ones close by.</summary>
+        public static bool BlobShadows = true;
+        /// <summary>Villagers are drawn a little larger than life, and larger still from high up, so they stay readable.</summary>
+        public const float BaseChunk = 1.12f;
+        /// <summary>How much larger than life to draw somebody this far from the camera.</summary>
+        public static float Chunk(float away) => BaseChunk * Mathf.Lerp(1f, 2.5f, Mathf.InverseLerp(28f, 230f, away));
 
-        static Material Mat => Mats.Stylized("people", rim: 0.75f, wrap: 0.5f, gloss: 0.12f, snow: 0f); // strong rim = clear silhouette
+        // looks
+        int _rig, _builtAge = -1, _age;
+        Occupation _builtFor = (Occupation)(-1);
+        string _who;
+        Mesh _body, _bodyFar, _tool, _load, _plough, _sheaf, _lantern, _bucket, _frog, _sheet;
+        string _toolClips = "";
+        bool _toolWalks, _loadInArms, _hasHat;
+        readonly List<Mesh> _worn = new List<Mesh>();
+        Vector4 _dyes;
+        float _accent, _shoes, _head = 1.12f, _size = 1f;
+
+        // movement
+        People.Clip _clip, _before;
+        float _u, _uBefore, _mix, _mixTime = 0.2f;
+        float _yaw, _display = BaseChunk, _clock, _lastStep;
+        Vector3 _lastPos, _offset;
+        bool _hasLast;
+        Vector3? _face;
+        float _faceTimer;
+
+        // scenes
+        struct Beat { public People.Clip clip; public float secs, from, to; public bool loop; public float hop; }
+        readonly List<Beat> _beats = new List<Beat>();
+        float _beatTime, _flash;
+        bool _fell;
+        Vector3 _scenePos;
+
+        // feelings over the head
+        Feeling _feeling; float _feelTime = 99, _feelFor;
+        float _frogUntil, _sheetUntil, _beesUntil, _hatUntil;
+
+        public bool Visible { get; private set; }
+        public bool Acting => _beats.Count > 0;
+        public float Height => People.Height(_rig) * _size * _display;
+        public Vector3 HeadPosition => transform.position + Vector3.up * Height;
 
         public static CitizenView Create(Transform parent, Citizen c, long now)
         {
@@ -34,298 +70,470 @@ namespace GOA.Game
             go.transform.SetParent(parent, false);
             var v = go.AddComponent<CitizenView>();
             v.citizenId = c.id;
+            v._yaw = c.id * 77 % 360;
+            v._clock = c.id * 1.7f;
             v.Rebuild(c, now);
             return v;
         }
 
-        Transform Part(string name, Mesh m, Vector3 localPos)
+        // ------------------------------------------------------------------ looks
+
+        static readonly Color Leather = new Color(0.33f, 0.22f, 0.15f), Boots = new Color(0.22f, 0.16f, 0.12f), Cream = new Color(0.88f, 0.83f, 0.70f);
+        static readonly Color[] Trousers = { new Color(0.36f, 0.28f, 0.22f), new Color(0.27f, 0.29f, 0.34f), new Color(0.42f, 0.36f, 0.27f), new Color(0.30f, 0.24f, 0.26f), new Color(0.33f, 0.36f, 0.30f) };
+        static readonly Color[] Cloth =
         {
-            var t = new GameObject(name).transform;
-            t.SetParent(_body ? _body : transform, false);
-            t.localPosition = localPos;
-            t.gameObject.AddComponent<MeshFilter>().sharedMesh = m;
-            var mr = t.gameObject.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = Mat;
-            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-            return t;
-        }
+            new Color(0.24f, 0.42f, 0.63f), new Color(0.70f, 0.27f, 0.22f), new Color(0.32f, 0.52f, 0.29f), new Color(0.80f, 0.56f, 0.22f), new Color(0.46f, 0.30f, 0.52f),
+            new Color(0.20f, 0.48f, 0.49f), new Color(0.74f, 0.42f, 0.24f), new Color(0.76f, 0.44f, 0.52f), new Color(0.44f, 0.49f, 0.24f), new Color(0.36f, 0.39f, 0.52f),
+            new Color(0.60f, 0.21f, 0.33f), new Color(0.85f, 0.70f, 0.36f),
+        };
+        static readonly Color[] Accents = { new Color(0.89f, 0.84f, 0.72f), new Color(0.76f, 0.30f, 0.25f), new Color(0.34f, 0.45f, 0.62f), new Color(0.86f, 0.66f, 0.28f), new Color(0.40f, 0.55f, 0.38f) };
+
+        static int AgeBucket(int age) => age < 5 ? age : age < 14 ? 5 + age : age < 60 ? 30 : 31;
 
         public void Rebuild(Citizen c, long now)
         {
-            foreach (Transform ch in transform) Destroy(ch.gameObject);
-            _body = null;
-            int age = c.AgeYears(now);
-            _builtFor = c.occupation;
-            _builtAge = age < 5 ? 0 : age < 14 ? 1 : age < 60 ? 2 : 3;
-            _scale = age < 5 ? 0.5f : age < 14 ? 0.62f + age * 0.02f : 1f;
+            int age = _age = c.AgeYears(now);
+            _builtFor = c.occupation; _builtAge = AgeBucket(age);
+            _rig = c.female ? 1 : 0;
+            _who = c.female ? "woman/" : "man/";
+            _size = age < 5 ? 0.42f + age * 0.035f : age < 14 ? 0.6f + (age - 5) * 0.033f : age < 17 ? 0.94f : 1f;
+            _head = age < 5 ? 1.55f : age < 14 ? 1.42f - (age - 5) * 0.025f : 1.13f;
 
-            var rng = new System.Random(c.outfitSeed);
+            var rng = new System.Random(c.outfitSeed * 31 + 7);
+            T Any<T>(params T[] of) => of[rng.Next(of.Length)];
             var skin = Palette.Skin[c.skinTone % Palette.Skin.Length];
-            var hair = age >= 60 ? Palette.Hair[5] : Palette.Hair[c.hairColor % Palette.Hair.Length];
-            var outfit = Palette.Outfit[rng.Next(Palette.Outfit.Length)];
-            var outfit2 = Palette.Outfit[rng.Next(Palette.Outfit.Length)] * 0.8f;
-            var pants = Color.Lerp(new Color(0.3f, 0.25f, 0.22f), outfit2, 0.3f);
+            var hair = age >= 58 ? Color.Lerp(Palette.Hair[5], Color.white, (float)rng.NextDouble() * 0.45f) : Palette.Hair[c.hairColor % Palette.Hair.Length];
+            var shirt = Cloth[rng.Next(Cloth.Length)];
+            var legs = Trousers[rng.Next(Trousers.Length)];
+            var accent = Accents[rng.Next(Accents.Length)];
+            var shoes = Any(Leather, Boots, new Color(0.40f, 0.27f, 0.17f));
+            bool f = c.female, child = age < 14;
+            string outfit = f ? Any("skirt", "skirt", "tunic", "skirt") : Any("tunic", "tunic", "plain");
+            _worn.Clear();
+            void Wear(string what) { var m = People.Mesh(_who + what); if (m) _worn.Add(m); }
+            string hat = null, tool = null; _toolClips = ""; _toolWalks = false;
+            bool cape = false;
             switch (c.occupation)
             {
-                case Occupation.Priest: outfit = new Color(0.88f, 0.86f, 0.8f); outfit2 = outfit; break;
-                case Occupation.Smith: outfit2 = new Color(0.35f, 0.25f, 0.18f); break;
-                case Occupation.Elder: outfit = new Color(0.36f, 0.22f, 0.4f); break;
-                case Occupation.Merchant: outfit = new Color(0.7f, 0.2f, 0.18f); break;
+                case Occupation.Farmer: hat = rng.NextDouble() < 0.8 ? "hat_straw" : f ? "kerchief" : "cap"; tool = "hoe"; _toolClips = "harvest"; break;
+                case Occupation.Shepherd: hat = Any("hat_felt", "hat_straw"); tool = "crook"; _toolWalks = true; cape = rng.NextDouble() < 0.5; break;
+                case Occupation.Fisher: hat = Any("hat_straw", "cap"); outfit = f ? "tunic" : "plain"; tool = "rod"; _toolClips = "fish"; break;
+                case Occupation.Smith: outfit = "apron"; accent = new Color(0.36f, 0.25f, 0.18f); shirt = Any(new Color(0.55f, 0.50f, 0.44f), new Color(0.62f, 0.28f, 0.22f)); tool = "hammer"; _toolClips = "hammer fix_low"; break;
+                case Occupation.Shopkeeper: outfit = "apron"; accent = Any(new Color(0.88f, 0.84f, 0.74f), new Color(0.38f, 0.55f, 0.40f)); if (f) hat = "kerchief"; break;
+                case Occupation.Innkeeper: outfit = "apron"; accent = new Color(0.91f, 0.87f, 0.78f); if (f) hat = "kerchief"; break;
+                case Occupation.Miller: outfit = "apron"; accent = new Color(0.90f, 0.88f, 0.82f); shirt = new Color(0.72f, 0.70f, 0.64f); hat = "cap"; break;
+                case Occupation.Merchant: outfit = f ? "skirt" : "tunic"; shirt = new Color(0.66f, 0.17f, 0.20f); accent = new Color(0.86f, 0.64f, 0.24f); hat = "hat_felt"; cape = true; break;
+                case Occupation.Priest: outfit = "robe"; shirt = new Color(0.86f, 0.82f, 0.72f); accent = new Color(0.55f, 0.42f, 0.24f); hat = "hood"; break;
+                case Occupation.Scholar: outfit = "robe"; shirt = Any(new Color(0.24f, 0.30f, 0.50f), new Color(0.30f, 0.42f, 0.36f)); accent = new Color(0.84f, 0.68f, 0.34f); hat = "cap"; break;
+                case Occupation.Elder: outfit = "robe"; shirt = new Color(0.42f, 0.24f, 0.46f); accent = new Color(0.86f, 0.70f, 0.32f); cape = true; tool = "staff"; _toolWalks = true; break;
+                case Occupation.Tinkerer: outfit = "apron"; accent = new Color(0.55f, 0.38f, 0.22f); hat = "goggles"; tool = "hammer"; _toolClips = "hammer fix_low"; break;
+                case Occupation.Woodcutter: outfit = f ? "tunic" : Any("tunic", "plain"); shirt = Any(new Color(0.66f, 0.24f, 0.20f), new Color(0.30f, 0.45f, 0.30f)); hat = "cap"; tool = "axe"; _toolClips = "chop"; break;
+                case Occupation.Builder: outfit = f ? "tunic" : "plain"; hat = Any("cap", "hat_felt"); tool = "hammer"; _toolClips = "hammer fix_low"; break;
+                default: if (!child && rng.NextDouble() < 0.35) hat = f ? "kerchief" : "cap"; break;
             }
+            if (child) { hat = age >= 6 && rng.NextDouble() < 0.3 ? Any("cap", "hat_straw") : null; cape = false; }
+            if (age >= 68 && !f && outfit != "apron") outfit = "robe";
 
-            // torso + head + headwear
-            var k = new MeshKit();
-            bool skirt = c.female && rng.NextDouble() < 0.75;
-            if (skirt) k.Cylinder(new Vector3(0, 0.12f, 0), 0.27f, 0.55f, 8, outfit2, null, 0.18f);
-            k.Cylinder(new Vector3(0, 0.55f, 0), 0.2f, 0.5f, 8, outfit, null, 0.17f);
-            if (c.occupation == Occupation.Smith || c.occupation == Occupation.Shopkeeper || c.occupation == Occupation.Innkeeper)
-                k.Box(new Vector3(0, 0.7f, 0.17f), new Vector3(0.3f, 0.5f, 0.05f), c.occupation == Occupation.Smith ? new Color(0.4f, 0.3f, 0.2f) : Palette.Plaster);
-            k.Box(new Vector3(0, 1.08f, 0), new Vector3(0.12f, 0.08f, 0.12f), skin);
-            k.Blob(new Vector3(0, 1.24f, 0), new Vector3(0.17f, 0.18f, 0.17f), skin, c.id, 0.04f, 1);
-            // eyes
-            k.Box(new Vector3(-0.06f, 1.26f, 0.155f), new Vector3(0.035f, 0.045f, 0.02f), new Color(0.12f, 0.1f, 0.1f));
-            k.Box(new Vector3(0.06f, 1.26f, 0.155f), new Vector3(0.035f, 0.045f, 0.02f), new Color(0.12f, 0.1f, 0.1f));
-            // hair
-            k.Blob(new Vector3(0, 1.32f, -0.03f), new Vector3(0.18f, 0.12f, 0.17f), hair, c.id + 5, 0.08f, 1);
-            if (c.female && age >= 8) k.Blob(new Vector3(0, 1.13f, -0.14f), new Vector3(0.12f, 0.16f, 0.07f), hair, c.id + 9, 0.08f, 0);
-            switch (c.occupation)
+            _body = People.Mesh(_who + outfit);
+            _bodyFar = People.Mesh(_who + outfit + ".far");
+            if (hat != null) Wear(hat);
+            _hasHat = _worn.Count > 0;
+            if (cape) Wear("cape");
+            if (f && hat != "hood") Wear(age < 25 || rng.NextDouble() < 0.35 ? "braid" : "bun");
+            if (!f && age >= 20 && hat != "goggles")
             {
-                case Occupation.Farmer:
-                case Occupation.Shepherd:
-                    k.Cylinder(new Vector3(0, 1.36f, 0), 0.34f, 0.03f, 10, Palette.Thatch);
-                    k.Cylinder(new Vector3(0, 1.38f, 0), 0.16f, 0.12f, 10, Palette.Thatch);
-                    break;
-                case Occupation.Merchant:
-                    k.Cylinder(new Vector3(0, 1.36f, 0), 0.32f, 0.04f, 10, new Color(0.3f, 0.15f, 0.12f));
-                    k.Cylinder(new Vector3(0, 1.39f, 0), 0.17f, 0.18f, 10, new Color(0.3f, 0.15f, 0.12f));
-                    k.Box(new Vector3(0.12f, 1.52f, -0.05f), new Vector3(0.03f, 0.22f, 0.03f), Palette.Cloth3);
-                    break;
-                case Occupation.Priest:
-                    k.Blob(new Vector3(0, 1.3f, -0.03f), new Vector3(0.21f, 0.2f, 0.2f), outfit, c.id + 2, 0.02f, 1);
-                    break;
-                case Occupation.Tinkerer:
-                    k.Box(new Vector3(0, 1.33f, 0.12f), new Vector3(0.28f, 0.06f, 0.06f), Palette.Timber);
-                    k.Cylinder(new Vector3(-0.07f, 1.31f, 0.15f), 0.045f, 0.06f, 6, Palette.Brass);
-                    k.Cylinder(new Vector3(0.07f, 1.31f, 0.15f), 0.045f, 0.06f, 6, Palette.Brass);
-                    break;
-                case Occupation.Woodcutter:
-                case Occupation.Builder:
-                    k.Blob(new Vector3(0, 1.36f, 0), new Vector3(0.18f, 0.09f, 0.18f), Palette.Cloth1 * 0.8f, c.id, 0.05f, 0);
-                    break;
-                case Occupation.Elder:
-                    k.Box(new Vector3(0, 1.1f, 0.13f), new Vector3(0.14f, 0.16f, 0.06f), hair);
-                    break;
+                double beard = age >= 58 ? 0.8 : c.occupation == Occupation.Woodcutter || c.occupation == Occupation.Smith ? 0.8 : 0.35;
+                if (rng.NextDouble() < beard) Wear(age >= 58 && rng.NextDouble() < 0.7 ? "beard_long" : "beard");
             }
-            var torsoMesh = k.ToMesh("Torso");
-
-            var bodyGo = new GameObject("Body");
-            bodyGo.transform.SetParent(transform, false);
-            _body = bodyGo.transform;
-            _body.localScale = Vector3.one * _scale;
-            bodyGo.AddComponent<MeshFilter>().sharedMesh = torsoMesh;
-            var br = bodyGo.AddComponent<MeshRenderer>();
-            br.sharedMaterial = Mat;
-
-            var lk = new MeshKit();
-            lk.Box(new Vector3(0, -0.24f, 0), new Vector3(0.11f, 0.48f, 0.12f), pants);
-            lk.Box(new Vector3(0, -0.47f, 0.03f), new Vector3(0.12f, 0.06f, 0.18f), new Color(0.25f, 0.18f, 0.13f));
-            var legMesh = lk.ToMesh("Leg");
-            var ak = new MeshKit();
-            ak.Box(new Vector3(0, -0.19f, 0), new Vector3(0.085f, 0.38f, 0.095f), outfit * 0.95f);
-            ak.Blob(new Vector3(0, -0.41f, 0), new Vector3(0.05f, 0.05f, 0.05f), skin, 3, 0.05f, 0);
-            var armMesh = ak.ToMesh("Arm");
-            _legL = Part("LegL", legMesh, new Vector3(-0.08f, 0.5f, 0));
-            _legR = Part("LegR", legMesh, new Vector3(0.08f, 0.5f, 0));
-            _armL = Part("ArmL", armMesh, new Vector3(-0.25f, 1.0f, 0));
-            _armR = Part("ArmR", armMesh, new Vector3(0.25f, 1.0f, 0));
-
-            // tools and carried things
-            var tk = new MeshKit();
-            switch (c.occupation)
-            {
-                case Occupation.Farmer: tk.Box(new Vector3(0, -0.4f, 0.1f), new Vector3(0.04f, 0.04f, 0.9f), Palette.Timber); tk.Box(new Vector3(0, -0.46f, 0.55f), new Vector3(0.18f, 0.12f, 0.04f), Palette.Iron); break;
-                case Occupation.Smith: tk.Box(new Vector3(0, -0.42f, 0.12f), new Vector3(0.04f, 0.04f, 0.3f), Palette.Timber); tk.Box(new Vector3(0, -0.42f, 0.28f), new Vector3(0.08f, 0.1f, 0.14f), Palette.Iron); break;
-                case Occupation.Woodcutter: tk.Box(new Vector3(0, -0.42f, 0.2f), new Vector3(0.04f, 0.04f, 0.5f), Palette.Timber); tk.Box(new Vector3(0, -0.42f, 0.42f), new Vector3(0.03f, 0.16f, 0.14f), Palette.Iron); break;
-                case Occupation.Merchant: tk.Box(new Vector3(-0.25f, 0.05f, -0.22f), new Vector3(0.38f, 0.42f, 0.24f), new Color(0.5f, 0.35f, 0.22f)); break;
-                case Occupation.Elder: tk.Box(new Vector3(0, -0.2f, 0.12f), new Vector3(0.04f, 1.1f, 0.04f), Palette.Timber); break;
-                case Occupation.Shepherd: tk.Box(new Vector3(0, -0.15f, 0.1f), new Vector3(0.04f, 1.2f, 0.04f), Palette.Timber); break;
-                case Occupation.Fisher: tk.M = Matrix4x4.TRS(new Vector3(0, -0.4f, 0.1f), Quaternion.Euler(-35, 0, 0), Vector3.one); tk.Box(new Vector3(0, 0, 0.9f), new Vector3(0.03f, 0.03f, 1.8f), Palette.Timber); break;
-            }
-            if (tk.v.Count > 0)
-            {
-                _carry = new GameObject("Tool").transform;
-                _carry.SetParent(c.occupation == Occupation.Merchant ? _body : _armR, false);
-                _carry.gameObject.AddComponent<MeshFilter>().sharedMesh = tk.ToMesh("Tool");
-                _carry.gameObject.AddComponent<MeshRenderer>().sharedMaterial = Mat;
-            }
-            // loads carried on the road: a log bundle, a sack on the back or a basket on the hip
-            if (c.occupation != Occupation.Merchant && c.occupation != Occupation.Toddler)
-            {
-                var pk = new MeshKit();
-                if (c.occupation == Occupation.Woodcutter)
-                {
-                    pk.M = Matrix4x4.TRS(new Vector3(0, 1.32f, -0.05f), Quaternion.Euler(0, 0, 90), Vector3.one);
-                    for (int i = 0; i < 3; i++) pk.Cylinder(new Vector3(-0.07f + i * 0.07f, -0.35f, 0.02f * i), 0.06f, 0.7f, 6, Palette.Timber * (1.1f + i * 0.08f));
-                }
-                else if (c.id % 2 == 0)
-                    pk.Blob(new Vector3(0, 0.95f, -0.2f), new Vector3(0.2f, 0.24f, 0.13f), new Color(0.72f, 0.62f, 0.44f), c.id, 0.06f, 0);
-                else
-                {
-                    pk.Cylinder(new Vector3(0.3f, 0.62f, 0.08f), 0.15f, 0.16f, 8, new Color(0.62f, 0.44f, 0.22f));
-                    pk.Blob(new Vector3(0.3f, 0.79f, 0.08f), new Vector3(0.12f, 0.06f, 0.12f), c.id % 3 == 0 ? new Color(0.8f, 0.16f, 0.1f) : new Color(0.55f, 0.7f, 0.3f), c.id, 0.05f, 0);
-                }
-                _pack = new GameObject("Pack").transform;
-                _pack.SetParent(_body, false);
-                _pack.gameObject.AddComponent<MeshFilter>().sharedMesh = pk.ToMesh("Pack");
-                _pack.gameObject.AddComponent<MeshRenderer>().sharedMaterial = Mat;
-                _pack.gameObject.SetActive(false);
-            }
-            // farmers: a sheaf for the walk in from the harvest, a wooden plough for the winter fields
-            if (c.occupation == Occupation.Farmer)
-            {
-                if (!_sheafMesh) { var sk = new MeshKit(); Foliage.Sheaf(sk, Palette.Wheat); _sheafMesh = sk.ToMesh("Sheaf"); }
-                if (!_ploughMesh) _ploughMesh = Foliage.Plough();
-                _sheaf = new GameObject("Sheaf").transform;
-                _sheaf.SetParent(_body, false);
-                _sheaf.gameObject.AddComponent<MeshFilter>().sharedMesh = _sheafMesh;
-                _sheaf.gameObject.AddComponent<MeshRenderer>().sharedMaterial = Mat;
-                _sheaf.gameObject.SetActive(false);
-                _plough = new GameObject("Plough").transform;
-                _plough.SetParent(transform, false);
-                _plough.gameObject.AddComponent<MeshFilter>().sharedMesh = _ploughMesh;
-                _plough.gameObject.AddComponent<MeshRenderer>().sharedMaterial = Mat;
-                _plough.gameObject.SetActive(false);
-            }
-            else { _sheaf = null; _plough = null; }
-            _renderers = GetComponentsInChildren<MeshRenderer>(true);
+            _tool = tool != null && !child ? People.Mesh(_who + tool) : null;
+            string load = c.occupation == Occupation.Merchant ? "pack" : c.occupation == Occupation.Woodcutter ? "logs"
+                : c.occupation == Occupation.Fisher ? "bucket" : f ? "basket" : c.id % 3 == 0 ? "basket" : "sack";
+            _load = child ? null : People.Mesh(_who + load); _loadInArms = load == "basket";
+            _sheaf = People.Mesh(_who + "sheaf"); _plough = People.Mesh(_who + "plough");
+            _lantern = child ? null : People.Mesh(_who + "lantern"); _bucket = People.Mesh(_who + "bucket");
+            _frog = People.Mesh(_who + "frog"); _sheet = People.Mesh(_who + "sheet");
+            _dyes = new Vector4(People.Pack(skin), People.Pack(hair), People.Pack(shirt), People.Pack(legs));
+            _accent = People.Pack(accent); _shoes = People.Pack(shoes);
+            _clip = _before = null; _mix = 0;
         }
 
-        public void SetVisible(bool v)
+        // ------------------------------------------------------------------ scenes
+
+        People.Clip Clip(string name) => People.Get(_rig, name);
+
+        void Add(string clip, float secs, float from = 0, float to = 1, float hop = 0)
         {
-            if (Visible == v) return;
-            Visible = v;
-            foreach (var r in _renderers) if (r) r.enabled = v;
+            var c = Clip(clip);
+            _beats.Add(new Beat { clip = c, secs = secs, from = from, to = to, loop = c.Loop, hop = hop });
+        }
+
+        void Begin(bool fate)
+        {
+            _beats.Clear(); _beatTime = 0; _fell = false;
+            _scenePos = transform.position;
+            if (fate) _flash = 1f;
+        }
+
+        /// <summary>Drop everything and do this for a while (a movement by name).</summary>
+        public void Act(string clip, float secs, bool fate = false, string then = null, float thenSecs = 0)
+        {
+            if (!Visible || (_fell && _beats.Count > 1)) return;   // nobody chats flat on their back
+            Begin(fate);
+            Add(clip, secs);
+            if (then != null) Add(then, thenSecs);
+        }
+
+        /// <summary>Over they go. Which way depends on the number; afterwards they pick themselves up, dazed or cross.</summary>
+        public void Fall(int way, bool fate, bool hurt = false)
+        {
+            if (!Visible) return;
+            Begin(fate); _fell = true;
+            switch (((way % 4) + 4) % 4)
+            {
+                case 0: Add("fall_front", 1.5f, 0.3f, 0.85f); Add("fall_front", 0.7f, 0.85f, 1f); Add("fall_front", 1.3f, 0.86f, 0.28f); break;
+                case 1: Add("fall_back", 1.5f, 0.04f, 1f); Add("get_up", 1.5f); break;
+                case 2: Add("fall_side", 1.4f, 0.2f, 1f); Add("get_up", 1.6f); break;
+                default: Add("roll", 1.5f); break;
+            }
+            Add(hurt ? "cry" : way % 3 == 0 ? "angry" : way % 3 == 1 ? "dizzy" : "confused", 1.3f);
+            Feel(Feeling.Dizzy, 3.2f);
+        }
+
+        /// <summary>Sent flying: a somersault through the air, a hard landing, a slow way back up.</summary>
+        public void Fly(float height, bool fate)
+        {
+            if (!Visible) return;
+            Begin(fate); _fell = true;
+            float air = Mathf.Clamp(0.55f + height * 0.16f, 0.7f, 1.5f);
+            _beats.Add(new Beat { clip = Clip("tumble"), secs = air, from = 0, to = Mathf.Max(1, Mathf.Round(air / 0.75f)), loop = false, hop = height });
+            Add("fall_back", 0.7f, 0.42f, 1f);
+            Add("get_up", 1.6f);
+            Add("dizzy", 1.5f);
+            Feel(Feeling.Dizzy, 4f);
+        }
+
+        /// <summary>Show a feeling over the head for a few seconds.</summary>
+        public void Feel(Feeling f, float secs) { _feeling = f; _feelTime = 0; _feelFor = secs; }
+        /// <summary>Nothing is floating over their head.</summary>
+        public bool Quiet => _feelTime >= _feelFor;
+
+        /// <summary>A frog on the head (it rained frogs), or a bedsheet over it (the washing line came down).</summary>
+        public void Wear(bool frog, float secs) { if (frog) _frogUntil = Time.time + secs; else _sheetUntil = Time.time + secs; }
+        /// <summary>Bees round the head.</summary>
+        public void Bees(float secs) => _beesUntil = Time.time + secs;
+        /// <summary>Their hat goes on ahead, just out of reach.</summary>
+        public void ChaseHat(float secs) => _hatUntil = Time.time + secs;
+        /// <summary>Turn towards something and keep looking at it.</summary>
+        public void LookAt(Vector3 at, float secs) { _face = at; _faceTimer = secs; }
+
+        // ------------------------------------------------------------------ every frame
+
+        public void SetVisible(bool v) => Visible = v;
+
+        static float Hash(int a, int b)
+        {
+            uint h = (uint)(a * 374761393 + b * 668265263); h = (h ^ (h >> 13)) * 1274126177u; h ^= h >> 16;
+            return (h & 0xFFFFFF) / (float)0x1000000;
+        }
+
+        string Pick(int slot, params string[] of) => of[Mathf.Min(of.Length - 1, (int)(Hash(citizenId * 7 + 3, slot) * of.Length))];
+
+        /// <summary>What this person's body is doing when they are not on the move.</summary>
+        string Doing(World w, Citizen c, double t, bool ploughing)
+        {
+            int slot = Mathf.FloorToInt(_clock / 4.6f);
+            int slow = Mathf.FloorToInt(_clock / 9f);
+            bool old = _age >= 60, child = _age < 14;
+            var a = c.activity;
+            switch (a.kind)
+            {
+                case ActivityKind.Sleep: return "sleep";
+                case ActivityKind.Recover: return "sit_ground";
+                case ActivityKind.Eat: return a.nodeId >= 0 && w.Nav.Node(a.nodeId).kind == NodeKind.Field ? "sit_ground" : "interact";
+                case ActivityKind.Pray: return "pray";
+                case ActivityKind.Distracted: return "wonder";
+                case ActivityKind.FightFire: return "bucket";
+                case ActivityKind.Flee: return "cower";
+                case ActivityKind.Study: return Pick(slot, "listen", "wonder", "listen", "interact");
+                case ActivityKind.Trade: return Pick(slot, "interact", "listen", "greet", "interact", "arms_folded");
+                case ActivityKind.Fetch: return Pick(slot, "pick_up", "confused", "pick_up");
+                case ActivityKind.Festival:
+                    return old ? Pick(slow, "clap", "dance_hip", "clap", "cheer_one") : Pick(slow, "dance_charleston", "dance_hip", "dance_pump", "clap", "dance_hip", "cheer", "dance_charleston");
+                case ActivityKind.Play:
+                    return Pick(slot, "cheer", "dance_pump", "cheer_one", "roll", "victory", "dance_charleston", "clap");
+                case ActivityKind.Socialize:
+                    return Pick(slot, "greet", "listen", "interact", "listen", "clap", "no", "arms_folded", "listen", "cheer_one");
+                case ActivityKind.Build:
+                    return Pick(slow, "hammer", "fix_low", "hammer", "dig");
+                case ActivityKind.Work:
+                    if (ploughing) return "plough";
+                    bool field = a.nodeId >= 0 && w.Nav.Node(a.nodeId).kind == NodeKind.Field;
+                    switch (c.occupation)
+                    {
+                        case Occupation.Farmer:
+                        case Occupation.Builder:
+                        case Occupation.Miller:
+                            if (!field) return Pick(slot, "pick_up", "interact", "pick_up");
+                            var season = SimTime.SeasonOf((long)t);
+                            return season == Season.Spring ? Pick(slow, "plant", "plant", "dig") : SimTime.IsHarvest((long)t) ? "harvest" : Pick(slow, "harvest", "dig", "harvest");
+                        case Occupation.Smith: return Pick(slow, "hammer", "hammer", "fix_low");
+                        case Occupation.Tinkerer: return Pick(slow, "fix_low", "hammer", "wonder");
+                        case Occupation.Woodcutter: return "chop";
+                        case Occupation.Fisher: return "fish";
+                        case Occupation.Shepherd: return Pick(slow, "idle", "arms_folded", "listen");
+                        case Occupation.Priest: return Pick(slow, "pray", "bow", "pray");
+                        case Occupation.Shopkeeper:
+                        case Occupation.Innkeeper: return Pick(slot, "interact", "greet", "arms_folded", "interact");
+                        default: return Pick(slot, "interact", "listen", "idle");
+                    }
+                default:
+                    if (c.mood < 0.25f) return Pick(slow, "cry", "arms_folded", "idle");
+                    return child ? Pick(slot, "idle", "cheer_one", "listen", "dance_pump") : Pick(slow, "idle", "arms_folded", "idle", "listen");
+            }
         }
 
         public void Tick(World w, Citizen c, double t, float dt, float simSpeed)
         {
-            if (c.occupation != _builtFor || AgeBucket(c.AgeYears((long)t)) != _builtAge) Rebuild(c, (long)t);
+            int age = c.AgeYears((long)t);
+            if (c.occupation != _builtFor || AgeBucket(age) != _builtAge) Rebuild(c, (long)t);
+            _age = age;
             bool show = c.IsActive && c.activity != null && !w.IsIndoors(c);
-            SetVisible(show);
+            if (show != Visible) { Visible = show; if (!show) _beats.Clear(); }
             if (!show) { _hasLast = false; return; }
 
-            var p2 = w.PositionAt(c, t);
-            var pos = TerrainBuilder.Ground(p2.x, p2.z);
-            var kind = c.activity.kind;
-            if (kind == ActivityKind.Sleep) pos.y -= 0.3f;
+            float pace = simSpeed <= 0 ? 0 : Mathf.Clamp(simSpeed / 120f, 1f, 2.2f);   // paused: everyone stops mid-step
+            float step = dt * pace;
+            _clock += step;
+            var act = c.activity;
+            var kind = act.kind;
 
-            // winter ploughing: walk the plough up and down a furrow either side of the work spot
+            // ---- where they are
+            var p2 = w.PositionAt(c, t);
+            var home = TerrainBuilder.Ground(p2.x, p2.z);
             bool farmer = c.occupation == Occupation.Farmer;
-            // the plough stays in hand for the short walks along a furrow, too
-            bool ploughing = farmer && (kind == ActivityKind.Work || (kind == ActivityKind.Travel && c.activity.pathLength < 8f))
-                && SimTime.IsPloughing((long)t) && c.activity.nodeId >= 0 && w.Nav.Node(c.activity.nodeId).kind == NodeKind.Field;
+            bool ploughing = farmer && (kind == ActivityKind.Work || (kind == ActivityKind.Travel && act.pathLength < 8f))
+                && SimTime.IsPloughing((long)t) && act.nodeId >= 0 && w.Nav.Node(act.nodeId).kind == NodeKind.Field;
             if (ploughing && kind == ActivityKind.Work)
             {
-                float u = (float)(t / 300.0) + c.id * 0.37f;
-                float run = Mathf.PingPong(u, 2f) - 1f;   // -1..1 along the furrow
-                pos = TerrainBuilder.Ground(p2.x + run * 3.5f, p2.z + (c.id % 3 - 1) * 0.6f);
+                // walk the plough up and down a furrow either side of the work spot
+                float run = Mathf.PingPong((float)(t / 300.0) + c.id * 0.37f, 2f) - 1f;
+                home = TerrainBuilder.Ground(p2.x + run * 3.5f, p2.z + (c.id % 3 - 1) * 0.6f);
             }
-
-            Vector3 vel = _hasLast && dt > 0 ? (pos - _lastPos) / dt : Vector3.zero;
-            _lastPos = pos; _hasLast = true;
-            float planar = new Vector2(vel.x, vel.z).magnitude;
-            bool moving = (kind == ActivityKind.Travel || ploughing) && planar > 0.02f;
-
-            // facing
-            float targetYaw = _yaw;
-            if (moving) targetYaw = Mathf.Atan2(vel.x, vel.z) * Mathf.Rad2Deg;
-            else if (kind == ActivityKind.Distracted || kind == ActivityKind.FightFire)
+            else if (kind == ActivityKind.Play && !Acting)
             {
-                var d = w.GetCitizen(c.id);
-                targetYaw = _yaw + Mathf.Sin((float)t * 0.01f) * 0.2f;
-            }
-            _yaw = Mathf.LerpAngle(_yaw, targetYaw, 1 - Mathf.Exp(-dt * 10));
-
-            float animRate = Mathf.Clamp(simSpeed / 120f, 0.6f, 4f);
-            _phase += dt * (moving ? (ploughing ? 5f : 9f) * animRate : 3f);
-            float s = Mathf.Sin(_phase);
-            float bob = 0;
-            float legA = 0, armL = 0, armR = 0, tilt = 0, armSideL = 0, armSideR = 0;
-            switch (kind)
-            {
-                case ActivityKind.Travel:
-                    if (ploughing) { legA = s * 20; armL = -58; armR = -58; tilt = 16; bob = Mathf.Abs(s) * 0.02f; break; }
-                    legA = s * 32; armL = -s * 26; armR = s * 26; bob = Mathf.Abs(s) * 0.05f; break;
-                case ActivityKind.Work:
-                case ActivityKind.Build:
-                    if (ploughing) { legA = s * 20; armL = -58; armR = -58; tilt = 16; bob = Mathf.Abs(s) * 0.02f; }
-                    else if (c.occupation == Occupation.Farmer || c.occupation == Occupation.Builder || c.occupation == Occupation.Woodcutter || c.occupation == Occupation.Smith)
-                    { float ws = Mathf.Sin(_phase * 1.6f); armR = -60 - ws * 50; armL = -40 - ws * 40; tilt = 12 + ws * 6; }
-                    else { armR = -20 + s * 10; tilt = 4; }
-                    break;
-                case ActivityKind.Play:
-                case ActivityKind.Festival:
-                    bob = Mathf.Abs(Mathf.Sin(_phase * 2.2f)) * 0.18f; armL = -120 + s * 40; armR = -120 - s * 40; armSideL = -15; armSideR = 15; break;
-                case ActivityKind.Distracted:
-                    tilt = -16; armL = -50 + s * 5; armR = -70 - s * 8; bob = Mathf.Sin(_phase * 0.5f) * 0.02f; break;
-                case ActivityKind.FightFire:
-                    { float f = Mathf.Sin(_phase * 3f); armL = -150 + f * 40; armR = -150 - f * 40; tilt = -6; legA = f * 10; }
-                    break;
-                case ActivityKind.Pray:
-                    armL = -55; armR = -55; armSideL = 18; armSideR = -18; tilt = 8; break;
-                case ActivityKind.Socialize:
-                case ActivityKind.Trade:
-                    armR = -30 - Mathf.Max(0, s) * 50; tilt = Mathf.Sin(_phase * 0.4f) * 3; break;
-                case ActivityKind.Fetch:
-                    armL = -10; armR = -10; armSideL = -10; armSideR = 10; break;
-                default:
-                    armL = s * 3; armR = -s * 3; bob = Mathf.Sin(_phase * 0.6f) * 0.01f; break;
-            }
-            if (c.AgeYears((long)t) > 64) tilt += 10;
-
-            if (_pack)
-            {
-                bool carrying = kind == ActivityKind.Travel && c.AgeYears((long)t) >= 14
-                    && (c.cargoItem != ItemType.None || c.occupation == Occupation.Woodcutter || (c.id + SimTime.DayIndex((long)t)) % 3 != 0);
-                if (_pack.gameObject.activeSelf != carrying) _pack.gameObject.SetActive(carrying);
-            }
-            if (farmer)
-            {
-                var act = c.activity;
-                bool harvest = SimTime.IsHarvest((long)t);
-                // home from the fields with a sheaf; at the barn it is carried in and set down
-                bool sheaf = harvest && ((kind == ActivityKind.Travel && act.path != null && act.path.Count > 0 && act.path[0].z < -40f)
-                    || (kind == ActivityKind.Work && act.nodeId == w.Nav["Barn"] && t - act.start < 0.45 * (act.end - act.start)));
-                if (_sheaf && _sheaf.gameObject.activeSelf != sheaf) _sheaf.gameObject.SetActive(sheaf);
-                if (sheaf && _pack && _pack.gameObject.activeSelf) _pack.gameObject.SetActive(false);
-                if (_plough && _plough.gameObject.activeSelf != ploughing) _plough.gameObject.SetActive(ploughing);
-                if (_carry && _carry.gameObject.activeSelf == ploughing) _carry.gameObject.SetActive(!ploughing);
-                if (sheaf && kind == ActivityKind.Travel) { armR = -150; armSideR = 10; }   // a hand up steadying the load
-            }
-            // a puff of dust at each footfall, only near the camera and at watchable speeds
-            if (kind == ActivityKind.Travel && StepDust && simSpeed <= 700 && Visible)
-            {
-                float sign = Mathf.Sign(s);
-                if (sign != _lastStepSign)
+                // children tear about in circles between games
+                int game = Mathf.FloorToInt(_clock / 7f);
+                if (Hash(c.id, game) < 0.6f)
                 {
-                    _lastStepSign = sign;
-                    if ((pos - CameraPos).sqrMagnitude < 55 * 55) { StepDust.transform.position = pos + Vector3.up * 0.05f; StepDust.Emit(1); }
+                    float r = 1.6f + Hash(c.id, 5) * 1.6f, ang = _clock * (c.id % 2 == 0 ? 1.5f : -1.4f) + c.id;
+                    home = TerrainBuilder.Ground(p2.x + Mathf.Cos(ang) * r, p2.z + Mathf.Sin(ang) * r);
                 }
             }
-            // grow with distance so a villager stays a readable shape from the god's-eye view
-            float camDist = Vector3.Distance(pos, CameraPos);
-            float target = BaseChunk * Mathf.Lerp(1f, 3.1f, Mathf.InverseLerp(25f, 220f, camDist));
-            _display = Mathf.Lerp(_display, target, 1 - Mathf.Exp(-dt * 6f));
-            transform.localScale = new Vector3(_display * 1.12f, _display, _display * 1.12f);
-            transform.position = pos + Vector3.up * bob * _scale * _display;
+
+            // ---- a scene holds them where it began; afterwards they hurry to where they should be by now
+            bool acting = Acting;
+            float hop = 0;
+            if (acting && simSpeed > 2000) { _beats.Clear(); acting = false; }   // no time for theatre at these speeds
+            if (acting) _offset = _scenePos - home;
+            else if (_offset.sqrMagnitude > 1e-4f)
+            {
+                float d = _offset.magnitude;
+                _offset = d > 30f || simSpeed > 2000 ? Vector3.zero : _offset * (Mathf.Max(0, d - dt * pace * Mathf.Max(3.2f, d * 0.9f)) / d);
+            }
+            var pos = home + _offset;
+            if (_offset.sqrMagnitude > 0.01f) pos.y = TerrainBuilder.Height(pos.x, pos.z);
+
+            var vel = _hasLast && dt > 1e-5f ? (pos - _lastPos) / dt : Vector3.zero;
+            _lastPos = pos; _hasLast = true;
+            float speed = new Vector2(vel.x, vel.z).magnitude;
+            if (speed > 160f) speed = 0;   // moved to another moment in time, not running
+            float size = _size * _display;
+            bool moving = !acting && speed > 0.12f && !ploughing && simSpeed > 0;
+
+            // ---- which movement, and how far through it
+            string wanted; float rate = 1f; People.Clip clip;
+            if (acting)
+            {
+                _beatTime += step;
+                while (_beats.Count > 0 && _beatTime >= _beats[0].secs) { _beatTime -= _beats[0].secs; _beats.RemoveAt(0); }
+            }
+            if (_beats.Count > 0)
+            {
+                var b = _beats[0];
+                float k = Mathf.Clamp01(_beatTime / b.secs);
+                float u = b.loop ? Mathf.Repeat(_beatTime / b.clip.Seconds, 1f) : Mathf.Repeat(Mathf.Lerp(b.from, b.to, k), 1.0001f);
+                if (b.hop > 0) hop = 4f * k * (1 - k) * b.hop;
+                Play(b.clip, u, b.hop > 0 || b.clip == _clip ? 0.06f : 0.16f, step);
+            }
+            else
+            {
+                bool carry = false;
+                if (moving)
+                {
+                    bool loaded = LoadFor(c, act, t, farmer) is Mesh m && m && (m == _sheaf || _loadInArms);
+                    float perSecond = speed / size;   // in the body's own metres
+                    if (perSecond < 2.7f)
+                    {
+                        carry = loaded;
+                        wanted = c.injuredUntilDay >= SimTime.DayIndex((long)t) ? "walk_hurt" : loaded ? "walk_carry" : age >= 66 ? "walk_old"
+                            : age < 14 || c.mood > 0.82f ? "walk_happy" : "walk";
+                    }
+                    else wanted = perSecond < 6f ? "jog" : "run";
+                    clip = Clip(wanted);
+                    rate = Mathf.Min(perSecond / clip.Speed, 1.9f);
+                }
+                else { wanted = Doing(w, c, t, ploughing); clip = Clip(wanted); if (ploughing) rate = 0.9f; }
+                float u;
+                if (clip != _clip) u = clip.Loop && !moving ? Hash(c.id, 11) : 0;
+                else { u = _u + (moving ? dt * (simSpeed > 0 ? 1 : 0) : step) * rate / clip.Seconds; u = clip.Loop ? Mathf.Repeat(u, 1f) : Mathf.Min(u, 1f); }
+                float was = _u;
+                Play(clip, u, moving ? 0.14f : 0.3f, step);
+                // a puff of dust at each footfall, near the camera and at watchable speeds
+                if (moving && StepDust && simSpeed <= 700 && (Mathf.Floor(was * 2) != Mathf.Floor(u * 2)) && (pos - CameraPos).sqrMagnitude < 55 * 55)
+                { StepDust.transform.position = pos + Vector3.up * 0.05f; StepDust.Emit(1); }
+                _lastStep = carry ? 1 : 0;
+            }
+
+            // ---- which way they face
+            float yaw = _yaw;
+            if (moving) yaw = Mathf.Atan2(vel.x, vel.z) * Mathf.Rad2Deg;
+            else if (ploughing && speed > 0.05f) yaw = Mathf.Atan2(vel.x, vel.z) * Mathf.Rad2Deg;
+            else
+            {
+                _faceTimer -= dt;
+                if (_faceTimer <= 0) { _faceTimer = 0.5f + Hash(c.id, 3) * 0.3f; _face = LookingAt(w, c, kind); }
+                if (_face.HasValue)
+                {
+                    var d = _face.Value - pos;
+                    if (d.x * d.x + d.z * d.z > 0.04f) yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
+                }
+            }
+            _yaw = Mathf.LerpAngle(_yaw, yaw, 1 - Mathf.Exp(-dt * (moving ? 10 : 6)));
+
+            // ---- size: a little larger than life, and larger still from high up
+            float cam = Vector3.Distance(pos, CameraPos);
+            _display = Mathf.Lerp(_display, Chunk(cam), 1 - Mathf.Exp(-dt * 6f));
+            size = _size * _display;
+            transform.localScale = Vector3.one * _display;
+            transform.position = pos + Vector3.up * hop;
             transform.rotation = Quaternion.Euler(0, _yaw, 0);
-            _body.localRotation = Quaternion.Euler(tilt, 0, 0);
-            _legL.localRotation = Quaternion.Euler(legA, 0, 0);
-            _legR.localRotation = Quaternion.Euler(-legA, 0, 0);
-            _armL.localRotation = Quaternion.Euler(armL, 0, armSideL);
-            _armR.localRotation = Quaternion.Euler(armR, 0, armSideR);
+
+            _flash = Mathf.Max(0, _flash - dt * 1.4f);
+            Draw(w, c, act, t, cam, size, farmer, ploughing, moving);
         }
 
-        static int AgeBucket(int age) => age < 5 ? 0 : age < 14 ? 1 : age < 60 ? 2 : 3;
+        /// <summary>Someone to talk to, a fire to fight, the anvil, the river.</summary>
+        Vector3? LookingAt(World w, Citizen c, ActivityKind kind)
+        {
+            var me = w.PositionNow(c);
+            switch (kind)
+            {
+                case ActivityKind.Socialize:
+                case ActivityKind.Trade:
+                case ActivityKind.Idle:
+                case ActivityKind.Distracted:
+                case ActivityKind.Festival:
+                {
+                    if (kind == ActivityKind.Distracted)
+                        foreach (var g in w.Glimmers) if (g.until > w.Time && Vec2.Distance(g.pos, me) < 14f && Vec2.Distance(g.pos, me) > 0.3f) return TerrainBuilder.Ground(g.pos);
+                    Citizen near = null; float best = kind == ActivityKind.Festival ? 9f : 4.5f;
+                    foreach (var o in w.Citizens)
+                    {
+                        if (o.id == c.id || o.activity == null || !o.IsActive || o.activity.kind == ActivityKind.Travel || o.activity.kind == ActivityKind.Sleep || w.IsIndoors(o)) continue;
+                        float d = Vec2.Distance(w.PositionNow(o), me);
+                        if (d < best && d > 0.15f) { best = d; near = o; }
+                    }
+                    return near != null ? TerrainBuilder.Ground(w.PositionNow(near)) : (Vector3?)null;
+                }
+                case ActivityKind.FightFire:
+                    foreach (var f in w.Fires) if (f.active && Vec2.Distance(f.pos, me) < 14f) return TerrainBuilder.Ground(f.pos);
+                    return null;
+                case ActivityKind.Build:
+                case ActivityKind.Work:
+                {
+                    if (c.occupation == Occupation.Fisher) return TerrainBuilder.Ground(VillageLayout.RiverX(me.z), me.z);
+                    Building at = null; float best = 11f;
+                    foreach (var b in w.Buildings)
+                    {
+                        if (b.destroyed && b.buildProgress <= 0) continue;
+                        float d = Vec2.Distance(b.pos, me);
+                        if (d < best) { best = d; at = b; }
+                    }
+                    return at != null ? TerrainBuilder.Ground(at.pos) : (Vector3?)null;
+                }
+            }
+            return null;
+        }
+
+        void Play(People.Clip clip, float u, float blend, float step)
+        {
+            if (clip != _clip)
+            {
+                if (_clip != null) { _before = _clip; _uBefore = _u; _mix = 1; _mixTime = Mathf.Max(0.02f, blend); }
+                _clip = clip;
+            }
+            _u = u;
+            if (_mix > 0) _mix = Mathf.Max(0, _mix - step / _mixTime);
+        }
+
+        /// <summary>What they have with them on the road.</summary>
+        Mesh LoadFor(Citizen c, Activity act, double t, bool farmer)
+        {
+            if (_age < 14 || act.kind != ActivityKind.Travel) return null;
+            // home from the fields with a sheaf in harvest time
+            if (farmer && SimTime.IsHarvest((long)t) && act.path != null && act.path.Count > 0 && act.path[0].z < -40f) return _sheaf;
+            bool loaded = c.cargoItem != ItemType.None || c.occupation == Occupation.Woodcutter || c.occupation == Occupation.Merchant || (c.id + SimTime.DayIndex((long)t)) % 3 != 0;
+            return loaded ? _load : null;
+        }
+
+        void Draw(World w, Citizen c, Activity act, double t, float cam, float size, bool farmer, bool ploughing, bool moving)
+        {
+            if (Crowd == null || _clip == null) return;
+            bool near = cam < DetailDistance;
+            var at = Matrix4x4.TRS(transform.position, transform.rotation, Vector3.one * size);
+            float mix = _before != null ? _mix * _mix * (3 - 2 * _mix) : 0;
+            var a = new Vector4(_clip.At(_u), _before != null ? _before.At(_uBefore) : 0, mix, People.Column(_rig));
+            var b = _dyes;
+            var k = new Vector4(_accent, _shoes, _head, _flash);
+            Crowd.Person();
+            Crowd.Add(near ? _body : _bodyFar, at, a, b, k, true);
+            bool detail = cam < DetailDistance * 3.2f, hatless = Time.time < _hatUntil;
+            for (int i = hatless && _hasHat ? 1 : 0; i < (detail ? _worn.Count : Mathf.Min(1, _worn.Count)); i++) Crowd.Add(_worn[i], at, a, b, k, detail && near);
+            if (hatless && Herd != null)
+            {
+                float hop = Mathf.Abs(Mathf.Sin(_clock * 4.6f));
+                var ahead = transform.position + transform.forward * (1.5f + 0.5f * Mathf.Sin(_clock * 2.3f)) * size + transform.right * Mathf.Sin(_clock * 3.1f) * 0.5f;
+                Herd.Thing(Beast.Hat, TerrainBuilder.Ground(ahead.x, ahead.z) + Vector3.up * (0.12f + hop * 0.75f), Quaternion.Euler(hop * 40f, _clock * 260f, 18f), 1.25f * size, Color.white);
+            }
+            if (Time.time < _beesUntil) Mayhem.Swarm(HeadPosition - Vector3.up * 0.15f, 5, 0.55f * size, 0.30f * size, 1f);
+            if (Time.time < _frogUntil) Crowd.Add(_frog, at, a, b, k, false);
+            if (Time.time < _sheetUntil) Crowd.Add(_sheet, at, a, b, k, true);
+
+            if (detail && !Acting)
+            {
+                double h = SimTime.HourOfDay(t);
+                var load = LoadFor(c, act, t, farmer);
+                if (ploughing) Crowd.Add(_plough, at, a, b, k, near);
+                else if (load) Crowd.Add(load, at, a, b, k, near);
+                else if (farmer && act.kind == ActivityKind.Work && SimTime.IsHarvest((long)t) && act.nodeId == w.Nav["Barn"] && t - act.start < 0.45 * (act.end - act.start)) Crowd.Add(_sheaf, at, a, b, k, near);
+                else if (_clip.Name == "bucket") Crowd.Add(_bucket, at, a, b, k, near);
+                else if (_tool && (_toolWalks || _toolClips.Contains(_clip.Name))) Crowd.Add(_tool, at, a, b, k, near);
+                else if (moving && _lantern && (h >= 19.5 || h < 5.5)) Crowd.Add(_lantern, at, a, b, k, false);
+            }
+
+            if (Sprites == null) return;
+            if (BlobShadows && cam < 170f) Sprites.Shadow(TerrainBuilder.Ground(transform.position.x, transform.position.z), 0.42f * size, 0.42f);
+            _feelTime += Time.unscaledDeltaTime;
+            if (_feelTime < _feelFor)
+            {
+                float u = _feelTime / _feelFor;
+                float pop = Mathf.Min(1, _feelTime * 6f); pop = pop < 1 ? pop * (2.4f - 1.4f * pop) : 1;
+                float fade = Mathf.Clamp01((1 - u) * 5f);
+                float s = (0.75f + 0.012f * cam) * pop;
+                bool spin = _feeling == Feeling.Dizzy;
+                float lift = _clip.Name.StartsWith("fall") || _clip.Name == "get_up" ? 0.75f : 1f;
+                Sprites.Picture(transform.position + Vector3.up * (Height * lift + 0.35f + s * 0.45f + Mathf.Sin(_feelTime * 3f) * 0.06f), s, _feeling, fade, CameraFacing, spin ? Mathf.Sin(_feelTime * 5f) * 14f : Mathf.Sin(_feelTime * 2.4f) * 6f);
+            }
+        }
     }
 }

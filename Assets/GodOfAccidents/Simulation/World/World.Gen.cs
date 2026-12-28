@@ -40,6 +40,7 @@ namespace GOA.Sim
             if (Scenario.lensFirstInNest) { nest.hoard.Remove(ItemType.Lens); nest.hoard.Insert(0, ItemType.Lens); }
 
             GeneratePeople(rng, initialHouses);
+            AddToys();
 
             Food = Population * 9f;
             Wood = 40f;
@@ -228,7 +229,7 @@ namespace GOA.Sim
             var dunstan = NewCitizen("Dunstan", "Brack", false, 45, Occupation.Smith, Trait.Brave | Trait.Diligent, houses[4].id, rng);
             var elsbeth = NewCitizen("Elsbeth", "Brack", true, 42, Occupation.Innkeeper, Trait.Charismatic | Trait.Kind, houses[4].id, rng);
             Marry(dunstan, elsbeth, -1);
-            var rafe = NewCitizen("Rafe", "Brack", false, 17, Occupation.Builder, Trait.Ambitious | Trait.Romantic, houses[4].id, rng);
+            var rafe = NewCitizen("Rafe", "Brack", false, Mischief ? 19 : 17, Occupation.Builder, Trait.Ambitious | Trait.Romantic, houses[4].id, rng);
             var orla = NewCitizen("Orla", "Brack", true, 12, Occupation.Child, Trait.Brave, houses[4].id, rng);
             Parent(rafe, elsbeth, dunstan); Parent(orla, elsbeth, dunstan);
             houses[4].name = "Brack House";

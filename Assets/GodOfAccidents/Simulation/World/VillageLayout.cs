@@ -50,6 +50,47 @@ namespace GOA.Sim
             new Vec2(84f, 4.6f), new Vec2(18f, -1.4f), new Vec2(-22f, 14.5f), new Vec2(6f, -20f),
         };
 
+        public struct ToyDef
+        {
+            public PropType type; public Vec2 pos; public string label;
+            public ToyDef(PropType t, float x, float z, string label) { type = t; pos = new Vec2(x, z); this.label = label; }
+        }
+
+        /// <summary>Things around the village that only need the smallest push (World.Pranks.cs). Beside the lanes, never on them.</summary>
+        public static readonly ToyDef[] Toys =
+        {
+            new ToyDef(PropType.Barrels, -5.2f, 11.0f, "Barrel stack"),
+            new ToyDef(PropType.ShopSign, 6.3f, -3.15f, "Loose shop sign"),
+            new ToyDef(PropType.Laundry, 4.2f, -9.2f, "Washing line"),
+            new ToyDef(PropType.MelonStall, 19.8f, -6.6f, "Melon stall"),
+            new ToyDef(PropType.ChapelBell, 8.6f, 17.6f, "Chapel bell"),
+            new ToyDef(PropType.Beehive, 31.6f, 7.4f, "Beehive"),
+            new ToyDef(PropType.GoatGate, 24.05f, -29.1f, "Goat gate"),
+        };
+
+        /// <summary>Where barrels roll: down to the well and the market, south past the well, and along the chapel front.</summary>
+        public static readonly Vec2[][] BarrelRuns =
+        {
+            new[] { new Vec2(-5.2f, 11.0f), new Vec2(-2.4f, 6.5f), new Vec2(2.9f, 1.6f), new Vec2(6.4f, -2.2f) },
+            new[] { new Vec2(-5.2f, 11.0f), new Vec2(-3.4f, 5f), new Vec2(-3.2f, -1.5f), new Vec2(-0.6f, -7.5f), new Vec2(0.2f, -11.5f) },
+            new[] { new Vec2(-5.2f, 11.0f), new Vec2(0.5f, 12.4f), new Vec2(7f, 13.6f), new Vec2(13.5f, 14f) },
+        };
+
+        public static readonly Vec2[] GoatRun =
+        {
+            new Vec2(29f, -32f), new Vec2(24.05f, -29.1f), new Vec2(20.5f, -25.5f), new Vec2(17.8f, -14f), new Vec2(18.2f, -2.6f), new Vec2(9f, 0.2f), new Vec2(3.2f, 1.8f), new Vec2(1.2f, 8f), new Vec2(5f, 13.2f), new Vec2(14f, 13.4f), new Vec2(23f, 9.5f),
+        };
+
+        public static readonly Vec2[][] StampedeRuns =
+        {
+            new[] { new Vec2(22f, -40f), new Vec2(19.5f, -25f), new Vec2(17.6f, -13f), new Vec2(17.4f, -2.4f), new Vec2(3f, 1.8f), new Vec2(0.8f, 12.6f), new Vec2(-9.5f, 15.6f) },
+            new[] { new Vec2(-46f, 7f), new Vec2(-27f, 5.6f), new Vec2(-19f, 1f), new Vec2(-3.2f, -2.2f), new Vec2(4f, -2f), new Vec2(17f, -2.8f), new Vec2(30f, 0.5f), new Vec2(41f, 0.3f) },
+            new[] { new Vec2(1f, 52f), new Vec2(0.2f, 34f), new Vec2(0.6f, 14f), new Vec2(2.6f, 3f), new Vec2(2f, -4f), new Vec2(0.2f, -12f), new Vec2(-10f, -20f), new Vec2(-20f, -30f) },
+        };
+
+        public static readonly Vec2 BellCrowd = new Vec2(3.6f, 14.2f);
+        public static readonly Vec2 MelonPatch = new Vec2(19.4f, -3.4f);
+
         public static readonly LotDef[] InitialLots =
         {
             new LotDef(-6, -8, "Well"), new LotDef(8, -14, "J_S"), new LotDef(-17, 17.5f, "Tavern"), new LotDef(-28, 13, "J_NW"),

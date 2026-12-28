@@ -140,7 +140,7 @@ namespace GOA.Sim
             s.Add("Grow the hamlet into a village", w.Era >= Era.Village,
                 "Reach 40 people or one invention. Speed time up with the fast-forward button.");
             s.Add("Kindle a romance", romance,
-                "Beckon two single grown-ups of about the same age together (tap a villager to see if they're single). Romantic ones fall fastest; if nothing sparks, beckon them together again or try another pair.");
+                "Beckon two single grown-ups of about the same age together (tap a villager to see if they're single). Romantic ones fall fastest. If nothing sparks, beckon the same two together again: it grows on them.");
             s.Add("Set a youngster on a new path (an apprenticeship)", apprentice,
                 "Beckon a Curious youngster (7-19) to the tinkerer or a scholar who is Kind, Curious or lonely.");
             s.Add("A chain reaction six links long", chain6,

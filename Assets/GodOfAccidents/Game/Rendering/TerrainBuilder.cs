@@ -159,7 +159,30 @@ namespace GOA.Game
             return false;
         }
 
-        /// <summary>Colour of the ground and how much of it is living grass (for season tint).</summary>
+        /// <summary>Metres between two rows of crops, and between the furrows they stand on (phones on low get every other row).</summary>
+        public static float RowGap => GameSettings.Quality == 0 ? 1.3f : 0.9f;
+
+        /// <summary>
+        /// Where a spot is in the nearest ploughed field, for the shader to draw furrows with: rows across, metres to the edge
+        /// (less than nothing outside) and how far across. The first is one whole number for each row of crops.
+        /// </summary>
+        static Vector3 InFurrows(float x, float z)
+        {
+            var at = new Vector3(0, -9, 0);
+            foreach (var f in VillageLayout.Fields)
+            {
+                float cs = Mathf.Cos(f.rotation), sn = Mathf.Sin(f.rotation), dx = x - f.center.x, dz = z - f.center.z;
+                float lx = dx * cs + dz * sn, lz = dz * cs - dx * sn;
+                float edge = Mathf.Min(f.size.x * 0.5f - Mathf.Abs(lx), f.size.z * 0.5f - Mathf.Abs(lz));
+                if (edge > at.y) at = new Vector3((lz + f.size.z * 0.5f - 1f) / RowGap, edge, lz / f.size.z + 0.5f);
+            }
+            return at;
+        }
+
+        /// <summary>
+        /// Colour of the ground and how much of it is living grass (for season tint). Lanes, paving and furrows are not in it
+        /// where the shader draws them itself (GoaGround, with the VillageMap): the corners of the mesh are too far apart.
+        /// </summary>
         public static Color SurfaceColor(in Paint paint, float x, float z, float h, Vector3 n, out float grass)
         {
             float slope = 1 - n.y;
@@ -178,58 +201,96 @@ namespace GOA.Game
             if (snow > 0) { c = Color.Lerp(c, Palette.Snow, snow); grass *= 1 - snow; }
 
             // river banks and lake shore
-            float dr = Mathf.Abs(x - VillageLayout.RiverX(z));
-            float shore = Mathf.Max(Smooth(VillageLayout.RiverHalfWidth + 4, VillageLayout.RiverHalfWidth, dr), Smooth(TerrainBuilder.WaterLevel + 0.9f, TerrainBuilder.WaterLevel + 0.1f, h));
+            float dr = Mathf.Abs(x - VillageLayout.RiverX(z)), hw = VillageLayout.RiverHalfWidth, lake = VillageLayout.LakeRadius;
+            float dl = Vec2.Distance(new Vec2(x, z), VillageLayout.LakeCenter);
+            // low ground is only wet where there is water nearby: most of the village lies hardly higher than the river
+            float wet = Mathf.Max(Smooth(hw + 14, hw + 5, dr), Smooth(lake + 14, lake + 5, dl));
+            float shore = Mathf.Max(Smooth(hw + 4, hw, dr), Smooth(WaterLevel + 0.9f, WaterLevel + 0.1f, h) * wet);
             if (shore > 0) { c = Color.Lerp(c, h < WaterLevel + 0.2f ? Palette.Sand : Palette.WetBank, shore * 0.85f); grass *= 1 - shore * 0.8f; }
             if (h < WaterLevel - 0.1f) { c = Color.Lerp(Palette.Sand, Palette.DirtDark, Mathf.Clamp01((WaterLevel - h) / 1.5f)); grass = 0; }
 
-            // fields: furrows
-            if (InField(paint, x, z, out var f, out float u, out float v))
+            // the goats' meadow is a little fresher
+            if (InField(paint, x, z, out var f, out _, out _))
             {
                 bool pasture = f.center.x == VillageLayout.Pasture.center.x && f.center.z == VillageLayout.Pasture.center.z;
-                if (!pasture)
-                {
-                    float rows = Mathf.Sin(v * f.size.z * 2.2f) * 0.5f + 0.5f;
-                    float edge = Mathf.Min(Mathf.Min(u, 1 - u), Mathf.Min(v, 1 - v)) * Mathf.Min(f.size.x, f.size.z);
-                    c = Color.Lerp(Palette.Soil, Palette.SoilLight, rows * 0.7f + nz * 0.2f);
-                    grass = 0.25f;
-                    if (edge < 0.8f) { c = Color.Lerp(c, Palette.GrassB, 0.5f); grass = 0.8f; }
-                }
-                else c = Color.Lerp(c, Palette.Meadow, 0.4f);
+                if (pasture) c = Color.Lerp(c, Palette.Meadow, 0.4f); else grass = 0.25f;
             }
 
-            // roads and the cobbled well square
+            // roads: in colour only where the village map no longer reaches
             float rd = RoadDistance(paint, x, z);
             float roadW = 0.85f + nz * 0.3f;
             float road = Smooth(roadW + 0.9f, roadW, rd);
             if (road > 0)
             {
-                c = Color.Lerp(c, Color.Lerp(Palette.Dirt, Palette.DirtDark, 0.25f + nz * 0.4f), road);
+                c = Color.Lerp(c, Color.Lerp(VillageMap.Earth, VillageMap.EarthDark, 0.35f + nz * 0.4f), road * (1 - VillageMap.Cover(x, z)));
                 grass *= 1 - road;
             }
-            float sq = Smooth(7.5f, 5.5f, Mathf.Sqrt(x * x + z * z));
-            if (sq > 0) { float cob = 0.94f + 0.06f * Mathf.Abs(Mathf.Sin(x * 2.1f) * Mathf.Sin(z * 2.1f)); c = Color.Lerp(c, Palette.Cobble * cob * 1.05f, sq); grass *= 1 - sq; }
+            grass *= 1 - Smooth(7.5f, 5.5f, Mathf.Sqrt(x * x + z * z));
             return c;
         }
 
         // ------------------------------------------------------------------ mesh
 
+        const float Half = 224f;              // the ground close by goes this far; aligned with the 32 m backdrop tiles
+        static int _n;                        // corners along one side of it
+        static Color32[] _tint;               // the colour of each, and how much of it is grass
+        static float[] _high;
+        static Texture2D _tintMap, _highMap;
+
+        /// <summary>The colour and the height of the ground for the graphics chip: the grass looks up there what it grows out of.</summary>
+        static void ShowGround()
+        {
+            if (_tintMap) Object.Destroy(_tintMap);
+            if (_highMap) Object.Destroy(_highMap);
+            _tintMap = new Texture2D(_n, _n, TextureFormat.RGBA32, false, true) { name = "GroundTint", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            _tintMap.SetPixelData(_tint, 0);
+            _tintMap.Apply(false, true);
+            var half = new ushort[_high.Length];
+            for (int i = 0; i < half.Length; i++) half[i] = Mathf.FloatToHalf(_high[i]);
+            _highMap = new Texture2D(_n, _n, TextureFormat.RHalf, false, true) { name = "GroundHeight", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            _highMap.SetPixelData(half, 0);
+            _highMap.Apply(false, true);
+            Shader.SetGlobalTexture("_GOA_GroundTint", _tintMap);
+            Shader.SetGlobalTexture("_GOA_GroundHigh", _highMap);
+            Shader.SetGlobalVector("_GOA_GroundArea", new Vector4(-Half, -Half, (_n - 1f) / _n / (Half * 2), 0.5f / _n));
+        }
+
+        /// <summary>Whether any grass grows in this square, and between which heights it lies.</summary>
+        public static bool Meadow(float x, float z, float reach, out float low, out float high)
+        {
+            low = float.MaxValue; high = float.MinValue;
+            float step = Half * 2 / (_n - 1);
+            int x0 = Mathf.Clamp(Mathf.FloorToInt((x - reach + Half) / step), 0, _n - 1), x1 = Mathf.Clamp(Mathf.CeilToInt((x + reach + Half) / step), 0, _n - 1);
+            int z0 = Mathf.Clamp(Mathf.FloorToInt((z - reach + Half) / step), 0, _n - 1), z1 = Mathf.Clamp(Mathf.CeilToInt((z + reach + Half) / step), 0, _n - 1);
+            bool any = false;
+            for (int j = z0; j <= z1; j++)
+                for (int i = x0; i <= x1; i++)
+                {
+                    int k = j * _n + i;
+                    low = Mathf.Min(low, _high[k]); high = Mathf.Max(high, _high[k]);
+                    any |= _tint[k].a > 110;
+                }
+            return any;
+        }
+
         public static List<GameObject> Build(World w, Transform parent, Material mat, float detail = 1f)
         {
             var paint = BuildPaint(w);
             var result = new List<GameObject>();
-            float half = 224f; // aligned with the 32 m backdrop tiles
+            const float half = Half;
             float step = 1.5f / detail;
             int chunks = 8;
             float chunkSize = half * 2 / chunks;
             int per = Mathf.CeilToInt(chunkSize / step);
+            _n = chunks * per + 1; _tint = new Color32[_n * _n]; _high = new float[_n * _n];
             for (int cz = 0; cz < chunks; cz++)
                 for (int cx = 0; cx < chunks; cx++)
                 {
                     float x0 = -half + cx * chunkSize, z0 = -half + cz * chunkSize;
-                    var go = BuildGrid(paint, x0, z0, chunkSize, per, mat, parent, $"Terrain_{cx}_{cz}");
+                    var go = BuildGrid(paint, x0, z0, chunkSize, per, mat, parent, $"Terrain_{cx}_{cz}", false, cx * per, cz * per);
                     result.Add(go);
                 }
+            ShowGround();
             // distant backdrop ring of mountains so the world never ends at a hard edge
             float outer = 640f;
             int ringRes = 40;
@@ -247,13 +308,13 @@ namespace GOA.Game
             return result;
         }
 
-        static GameObject BuildGrid(in Paint paint, float x0, float z0, float size, int per, Material mat, Transform parent, string name, bool far = false)
+        static GameObject BuildGrid(in Paint paint, float x0, float z0, float size, int per, Material mat, Transform parent, string name, bool far = false, int atX = 0, int atZ = 0)
         {
             int vn = per + 1;
             var verts = new Vector3[vn * vn];
             var norms = new Vector3[vn * vn];
             var cols = new Color[vn * vn];
-            var uvs = new Vector2[vn * vn];
+            var uvs = new Vector4[vn * vn];
             float step = size / per;
             for (int j = 0; j < vn; j++)
                 for (int i = 0; i < vn; i++)
@@ -266,7 +327,14 @@ namespace GOA.Game
                     norms[k] = nrm;
                     cols[k] = SurfaceColor(paint, x, z, h, nrm, out float grass);
                     cols[k].a = 0;
-                    uvs[k] = new Vector2(grass, 0);
+                    if (!far)
+                    {
+                        int g = (atZ + j) * _n + atX + i;
+                        _high[g] = h;
+                        _tint[g] = new Color(cols[k].r, cols[k].g, cols[k].b, grass);
+                    }
+                    var field = far ? new Vector3(0, -9, 0) : InFurrows(x, z);
+                    uvs[k] = new Vector4(grass, field.x, field.y, field.z);
                 }
             var tris = new int[per * per * 6];
             int t = 0;
@@ -280,7 +348,7 @@ namespace GOA.Game
                 }
             var mesh = new Mesh { name = name };
             if (verts.Length > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
-            mesh.vertices = verts; mesh.normals = norms; mesh.colors = cols; mesh.uv = uvs; mesh.triangles = tris;
+            mesh.vertices = verts; mesh.normals = norms; mesh.colors = cols; mesh.SetUVs(0, uvs); mesh.triangles = tris;
             mesh.RecalculateBounds();
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
@@ -291,6 +359,29 @@ namespace GOA.Game
             mr.receiveShadows = true;
             return go;
         }
+
+#if UNITY_EDITOR
+        /// <summary>Colours the ground that is already there again, to try out a palette while the game runs.</summary>
+        public static void Repaint(World w, Transform parent)
+        {
+            var paint = BuildPaint(w);
+            foreach (var mf in parent.GetComponentsInChildren<MeshFilter>())
+            {
+                if (!mf.name.StartsWith("Terrain_") && !mf.name.StartsWith("Backdrop_")) continue;
+                var m = mf.sharedMesh; var v = m.vertices; var n = m.normals; var c = new Color[v.Length];
+                bool near = mf.name.StartsWith("Terrain_");
+                float step = Half * 2 / (_n - 1);
+                for (int i = 0; i < v.Length; i++)
+                {
+                    c[i] = SurfaceColor(paint, v[i].x, v[i].z, v[i].y, n[i], out float grass);
+                    if (near) _tint[Mathf.RoundToInt((v[i].z + Half) / step) * _n + Mathf.RoundToInt((v[i].x + Half) / step)] = new Color(c[i].r, c[i].g, c[i].b, grass);
+                    c[i].a = 0;
+                }
+                m.colors = c;
+            }
+            ShowGround();
+        }
+#endif
 
         /// <summary>March a ray against the height field. Returns false if it never hits the ground.</summary>
         public static bool Raycast(Ray ray, out Vector3 hit, float maxDist = 1500)

@@ -88,17 +88,17 @@ namespace GOA.Sim
             return variants[k];
         }
 
-        SimEvent LifeRecord(SimEventType type, string title, string detail, int magnitude, int[] causes, int[] actors, Vec2? pos)
+        SimEvent LifeRecord(SimEventType type, string title, string detail, int magnitude, int[] causes, int[] actors, Vec2? pos, Look look = Look.None)
         {
             _lastLifeLine = title;
-            return Record(type, title, detail, magnitude, causes, actors, pos);
+            return Record(type, title, detail, magnitude, causes, actors, pos, false, look);
         }
 
         List<Citizen> Adults(bool outsideOnly)
         {
             var list = new List<Citizen>();
             foreach (var c in Citizens)
-                if (c.IsActive && !c.offMapResident && c.AgeYears(Time) >= 16 && (!outsideOnly || (IsAwakeOutside(c) && c.activity.kind != ActivityKind.FightFire))) list.Add(c);
+                if (c.IsActive && !c.offMapResident && IsGrownUp(c) && (!outsideOnly || (IsAwakeOutside(c) && c.activity.kind != ActivityKind.FightFire))) list.Add(c);
             return list;
         }
 
@@ -211,7 +211,7 @@ namespace GOA.Sim
             if (b == null) return false;
             string what = Words(slot, "a short-weighted sack of flour", "the last good cabbage", "a spot for a stall", "who owes whom for a goose");
             var e = LifeRecord(SimEventType.Brawl, Words(slot + 1, $"{a.Name} and {b.Name} come to blows at the market", $"A shoving match at the market: {a.Name} against {b.Name}", $"Fists fly between {a.Name} and {b.Name} by the stalls"),
-                $"It started over {what}. A crowd gathers to watch.", 2, null, C(a.id, b.id), market);
+                $"It started over {what}. A crowd gathers to watch.", 2, null, C(a.id, b.id), market, Look.Quarrel);
             AdjustAffinity(a, b, -40, e.id);
             Interrupt(a, ActivityKind.Idle, 20 * SimTime.Minute, e.id); Interrupt(b, ActivityKind.Idle, 20 * SimTime.Minute, e.id);
             var r = a.Rel(b.id);
@@ -496,8 +496,9 @@ namespace GOA.Sim
             var a = Pick(outside, day, slot, 34);
             if (a == null || SimTime.SeasonOf(Time) == Season.Winter) return false;
             var e = LifeRecord(SimEventType.Mishap, Words(slot, $"A swarm of bees chases {a.Name}", $"Bees! {a.Name} runs for the river", $"{a.Name} disturbs a wild hive"),
-                Words(slot + 1, "Arms flailing, hat lost, dignity gone.", "The swarm settles in the chapel eaves.", "Nobody stops laughing for an hour."), 2, null, C(a.id), PositionNow(a));
-            Interrupt(a, ActivityKind.Flee, 10 * SimTime.Minute, e.id);
+                Words(slot + 1, "Arms flailing, hat lost, dignity gone.", "The swarm settles in the chapel eaves.", "Nobody stops laughing for an hour."), 2, null, C(a.id), PositionNow(a), Look.Bees);
+            if (Mischief) { RunFrom(a, PositionNow(a), e.id, 12, "Well"); Schedule(Time + 40, TaskKind.Collide, a.id, e.id, 0); }
+            else Interrupt(a, ActivityKind.Flee, 10 * SimTime.Minute, e.id);
             var helper = Nearest(a, outside, 25f);
             if (helper != null) Meet(helper, a, e.id, "helps pick the stings out of", false);
             return true;

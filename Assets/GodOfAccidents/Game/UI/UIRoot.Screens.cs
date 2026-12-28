@@ -15,21 +15,91 @@ namespace GOA.Game
         void BuildMenu()
         {
             var screen = new VisualElement(); screen.AddToClassList("screen"); screen.AddToClassList("vignette");
-            screen.Add(L("GOD OF ACCIDENTS", "title-xl"));
-            screen.Add(L("THE SMALLEST ACCIDENT CAN CHANGE THE FATE OF A CIVILISATION", "title-sub"));
+            screen.Add(BuildTitle());
+            screen.Add(L("One little push. A whole village in trouble.", "title-sub"));
+            _menuRank = L("", "menu-rank");
+            screen.Add(_menuRank);
             var col = new VisualElement(); col.AddToClassList("menu-col");
             var cont = Btn("CONTINUE", () => { Audio?.Ui("begin"); Veil("Remembering your world", S.LoadSteps()); }, "btn-menu", "btn-primary");
             cont.name = "continue";
             col.Add(cont);
+            // somebody's first game is one tap away: no seeds, no settings
+            var play = Btn("PLAY", () =>
+            {
+                Audio?.Ui("begin");
+                ulong any = (ulong)UnityEngine.Random.Range(1000, 99999);
+                BeginWorld(Profile.Data.guided ? any : Opening.PickSeed(any));   // the very first prank is one of the best there are
+            }, "btn-menu", "btn-primary");
+            play.name = "play";
+            col.Add(play);
             col.Add(Btn("NEW WORLD", ShowNewWorld, "btn-menu"));
             col.Add(Btn("CHALLENGES", ShowChallenges, "btn-menu"));
             col.Add(Btn("CODEX", ShowCodex, "btn-menu"));
             col.Add(Btn("SETTINGS", ShowSettings, "btn-menu"));
             screen.Add(col);
-            var foot = L($"v{Application.version} · Thistlewick Vale · ads: {Svc.Ads.ProviderName}", "footer");
-            screen.Add(foot);
+            screen.Add(L($"v{Application.version} · Thistlewick Vale", "footer"));
             _menu.Add(screen);
-            _menu.RegisterCallback<GeometryChangedEvent>(_ => Show(cont, S.HasSave));
+            _menu.RegisterCallback<GeometryChangedEvent>(_ => RefreshMenu());
+        }
+
+        readonly List<Label> _letters = new List<Label>();
+        int _loose = 4;
+        float _looseAt = -100;
+
+        /// <summary>The name of the game, letter by letter, so that one of them can always be in trouble.</summary>
+        VisualElement BuildTitle()
+        {
+            var title = Div("title");
+            foreach (var line in new[] { "GOD OF", "ACCIDENTS" })
+            {
+                bool big = line == "ACCIDENTS";
+                var row = Div("title-row"); if (!big) row.AddToClassList("title-small");
+                foreach (char c in line)
+                {
+                    if (c == ' ') { row.Add(Div("title-gap")); continue; }
+                    var l = L(c.ToString(), "title-l");
+                    l.pickingMode = PickingMode.Ignore;
+                    row.Add(l);
+                    if (!big) continue;
+                    l.usageHints = UsageHints.DynamicTransform;
+                    l.style.transformOrigin = new TransformOrigin(Length.Percent(18), Length.Percent(20));   // they hang by a corner
+                    _letters.Add(l);
+                }
+                title.Add(row);
+            }
+            return title;
+        }
+
+        /// <summary>One letter after another loses its footing, swings by a corner for a while, and is put back.</summary>
+        void TickTitle()
+        {
+            if (S.Mode != SessionMode.Menu || _letters.Count == 0) return;
+            float now = Time.unscaledTime, t = now - _looseAt;
+            if (GameSettings.ReduceMotion) { _letters[4].style.rotate = new Rotate(new Angle(16, AngleUnit.Degree)); return; }
+            if (t > 4.6f)
+            {
+                _letters[_loose].style.rotate = StyleKeyword.Null; _letters[_loose].style.translate = StyleKeyword.Null;
+                _loose = (_loose + UnityEngine.Random.Range(1, _letters.Count)) % _letters.Count;
+                _looseAt = now; t = 0;
+            }
+            float angle = 0, up = 0;
+            if (t < 3.1f) angle = 27f * (1 - Mathf.Exp(-t * 1.5f) * Mathf.Cos(t * 7.5f));
+            else if (t < 3.7f) { float u = (t - 3.1f) / 0.6f; angle = 27f * (1 - Mathf.SmoothStep(0, 1, Mathf.Min(1, u * 1.6f))); up = Mathf.Sin(u * Mathf.PI) * 16f; }
+            _letters[_loose].style.rotate = new Rotate(new Angle(angle, AngleUnit.Degree));
+            _letters[_loose].style.translate = new Translate(0, -up);
+        }
+
+        void RefreshMenu()
+        {
+            Show(_menu.Q("continue"), S.HasSave);
+            Show(_menu.Q("play"), !S.HasSave);
+            _menuRank.text = Profile.Data.points > 0 ? $"{Profile.Title(Profile.Rank)}  ·  {N(Profile.Data.points)} mischief" : "";
+        }
+
+        void BeginWorld(ulong seed)
+        {
+            CloseAllModals();
+            S.NewGame(ScenarioDef.Sandbox, seed, guided: !Profile.Data.guided);
         }
 
         VisualElement Modal(string title, out VisualElement body, Action onClose = null, float width = 620)
@@ -44,7 +114,7 @@ namespace GOA.Game
             var head = Row(L(title, "h1"), Spacer(), IconBtn("close", () => { CloseModal(dim); onClose?.Invoke(); }, "Close", 14, "btn-ghost"));
             head.AddToClassList("modal-head");
             m.Add(head);
-            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            var scroll = Scroll();
             body = new VisualElement();
             scroll.Add(body);
             scroll.AddToClassList("modal-scroll");
@@ -79,8 +149,7 @@ namespace GOA.Game
             {
                 ulong.TryParse(seed.value, out ulong s);
                 if (s == 0) s = (ulong)Mathf.Abs(seed.value.GetHashCode()) + 1;
-                CloseAllModals();
-                S.NewGame(ScenarioDef.Sandbox, s);
+                BeginWorld(s);
                 Audio?.Ui("begin");
             }, "btn-primary"));
             if (S.BonusUnlocked) // unlocked for this session only, by design
@@ -105,10 +174,6 @@ namespace GOA.Game
                 card.Add(Btn("Begin", () => { CloseAllModals(); S.NewGame(s2, 0); Audio?.Ui("begin"); ShowBriefing(s2); }, "btn-primary"));
                 b.Add(card);
             }
-            var soon = new VisualElement(); soon.AddToClassList("card");
-            soon.Add(L("Coming in later ages", "h2"));
-            soon.Add(L("The Unlikely Hero · The Impossible Peace · The Accidental Empire · The Perfect Disaster · The Thousand-Year Challenge · daily seeded challenges", "tiny"));
-            b.Add(soon);
         }
 
         void ShowBriefing(ScenarioDef sc)
@@ -146,9 +211,9 @@ namespace GOA.Game
                 q.Add(btn);
             }
             b.Add(q);
-            b.Add(L("Low disables grass and some effects for older phones. Vegetation density applies on the next world load.", "tiny"));
+            b.Add(L("Low turns off the grass and some effects, for older phones.", "tiny"));
             b.Add(L("ACCESSIBILITY", "h2"));
-            b.Add(ToggleRow("Cinematic camera on turning points", GameSettings.Cinematics, v => GameSettings.Cinematics = v));
+            b.Add(ToggleRow("Camera follows the action", GameSettings.Cinematics, v => GameSettings.Cinematics = v));
             b.Add(ToggleRow("Reduce motion", GameSettings.ReduceMotion, v => GameSettings.ReduceMotion = v));
             b.Add(ToggleRow("News pop-ups (things you did not cause)", GameSettings.NewsPopups, v => GameSettings.NewsPopups = v));
             b.Add(ToggleRow("Larger text", GameSettings.LargeText, v => { GameSettings.LargeText = v; _root.EnableInClassList("large-text", v); }));
@@ -162,6 +227,9 @@ namespace GOA.Game
             if (!adFree) b.Add(Btn($"Remove Ads - {Svc.Store.PriceLabel(Products.RemoveAds)}", () => Svc.BuyRemoveAds(r => { Toast(r == PurchaseResult.Success ? "Thank you! Interstitial ads are now off." : "Purchase: " + r); ShowSettingsRefresh(); }), "btn-primary"));
             b.Add(Btn("Restore purchases", () => { Svc.RestoreEntitlements(); Toast("Purchases restored."); ShowSettingsRefresh(); }, "btn-ghost"));
             b.Add(L($"Store: {Svc.Store.Name}. Ads: {Svc.Ads.ProviderName}. No real money or real ads are used in this build.", "tiny"));
+            b.Add(L("ABOUT", "h2"));
+            b.Add(L($"God of Accidents {Application.version}. Villagers from MakeHuman (MPFB2) with movements from Mesh2Motion, smoke by Kenney, ground detail from Poly Haven (all CC0). Lettering: Fredoka, Copyright 2016 The Fredoka Project Authors; the Gazette's name is drawn from Lobster Two, Copyright 2011 Pablo Impallari; both SIL Open Font License 1.1 (scripts.sil.org/OFL).", "tiny"));
+            if (!DevTools.On) return;
             b.Add(L("DEVELOPER", "h2"));
             b.Add(Btn("Analytics dashboard", ShowAnalytics, "btn-ghost"));
         }
@@ -178,13 +246,20 @@ namespace GOA.Game
             return r;
         }
 
+        /// <summary>A line with a switch at its end; the whole line can be tapped.</summary>
         VisualElement ToggleRow(string label, bool value, Action<bool> set)
         {
-            var t = new Toggle(label) { value = value };
-            t.RegisterValueChangedCallback(e => set(e.newValue));
-            t.style.marginTop = 2; t.style.marginBottom = 2;
-            t.Q<Label>()?.AddToClassList("small");
-            return t;
+            var row = Div("switch-row");
+            var words = L(label, "small", "switch-text");
+            var track = Div("switch"); track.Add(Div("switch-knob"));
+            row.Add(words); row.Add(track);
+            row.Query<VisualElement>().ForEach(v => { if (v != row) v.pickingMode = PickingMode.Ignore; });
+            row.EnableInClassList("switch-on", value);
+            void Turn() { value = !value; row.EnableInClassList("switch-on", value); Audio?.Ui("click"); set(value); }
+            row.RegisterCallback<ClickEvent>(_ => Turn());
+            row.focusable = true;
+            row.RegisterCallback<NavigationSubmitEvent>(e => { Turn(); e.StopPropagation(); });
+            return row;
         }
 
         void ShowConsent()
@@ -219,21 +294,61 @@ namespace GOA.Game
             b.Add(Btn("Codex", () => { CloseModal(dim); ShowCodex(); }, "btn-ghost"));
             b.Add(Btn("Settings", () => { CloseModal(dim); ShowSettings(); }, "btn-ghost"));
             b.Add(Btn("Main menu", () => { CloseAllModals(); S.ReturnToMenu(); }, "btn-ghost"));
-            b.Add(L("Controls: drag to pan · right-drag to orbit · wheel to zoom · 1-5 powers · Space pause · F1-F6 speed · T timeline", "tiny"));
+            b.Add(L(_fingers ? "Drag to look around · pinch to zoom · turn with two fingers · tap a gold number to push it · tap somebody to meet them"
+                : "Drag to look around · right-drag to turn · wheel to zoom · 1-5 powers · 6 miracle · Space pause · F1-F6 speed · T history", "tiny"));
         }
 
         void ShowCodex()
         {
-            Modal("Codex of Accidents", out var b);
-            b.Add(L($"{Codex.FoundCount} of {Codex.All.Length} kinds of consequence discovered. Entries unlock only when a chain truly traces back to you.", "small"));
-            foreach (var e in Codex.All)
+            var dim = Modal("Codex of Accidents", out var b);
+            var about = Div("codex-about");
+            dim.Q(className: "modal").Insert(1, about);     // stays in view while the medals scroll
+            VisualElement chosen = null;
+            void Tell(Codex.Entry e, VisualElement medal)
             {
+                chosen?.RemoveFromClassList("medal-on"); chosen = medal; medal.AddToClassList("medal-on");
                 bool found = Codex.IsFound(e.id);
-                var card = new VisualElement(); card.AddToClassList("card");
-                card.Add(L(found ? e.title : "Undiscovered", found ? "h2" : "codex-locked"));
-                card.Add(L(found ? e.blurb : "Hint: " + e.hint, found ? "tiny" : "codex-hint"));
-                b.Add(card);
+                about.Clear();
+                about.Add(Medal(e, 62));
+                var words = Div("codex-words"); about.Add(words);
+                words.Add(L(found ? e.title : "Not found yet", "codex-name"));
+                words.Add(L(found ? e.blurb : "Hint: " + e.hint, "small"));
             }
+            b.Add(L($"{Codex.FoundCount} of {Codex.All.Length} found. They only count when you started it.", "small"));
+            var track = Div("codex-track"); var fill = Div("codex-fill"); track.Add(fill); b.Add(track);
+            fill.style.width = new Length(100f * Codex.FoundCount / Codex.All.Length, LengthUnit.Percent);
+            Action first = null, last = null;
+            foreach (bool prank in new[] { true, false })
+            {
+                int have = Codex.All.Count(e => e.prank == prank && Codex.IsFound(e.id)), of = Codex.All.Count(e => e.prank == prank);
+                b.Add(L($"{(prank ? "MISCHIEF" : "CONSEQUENCES")}  ·  {have}/{of}", "h2"));
+                var sheet = Div("codex-sheet"); b.Add(sheet);
+                foreach (var e in Codex.All)
+                {
+                    if (e.prank != prank) continue;
+                    var entry = e;
+                    bool found = Codex.IsFound(e.id);
+                    var cell = Div("codex-cell"); sheet.Add(cell);
+                    var medal = Medal(e, 62); cell.Add(medal);
+                    cell.Add(L(found ? e.title : "?", "codex-label"));
+                    if (Codex.IsNew(e.id)) cell.Add(L("NEW", "codex-new"));
+                    cell.RegisterCallback<ClickEvent>(_ => { Audio?.Ui("select"); Tell(entry, medal); });
+                    if (!found) first ??= () => Tell(entry, medal); else last = () => Tell(entry, medal);
+                }
+            }
+            (first ?? last)?.Invoke();      // something to look for next
+            Codex.Seen();
+        }
+
+        /// <summary>A round medal with the picture of a codex entry; only its outline while it has not been found.</summary>
+        static VisualElement Medal(Codex.Entry e, float size)
+        {
+            bool found = Codex.IsFound(e.id);
+            var m = Div("medal", found ? e.prank ? "medal-prank" : "medal-deed" : "medal-none");
+            m.style.width = size; m.style.height = size;
+            m.style.borderTopLeftRadius = m.style.borderTopRightRadius = m.style.borderBottomLeftRadius = m.style.borderBottomRightRadius = size / 2;
+            m.Add(new UIIcon(Codex.Icon(e.id), size * 0.58f) { Silhouette = !found, Tint = found ? new Color(1f, 0.88f, 0.60f) : new Color(0.30f, 0.255f, 0.35f) });
+            return m;
         }
 
         void ShowAnalytics()
@@ -305,6 +420,8 @@ namespace GOA.Game
 
         // ------------------------------------------------------------------ timeline screen
 
+        VisualElement _timelineScreen;
+
         void OpenTimeline()
         {
             if (S.World == null || S.Mode == SessionMode.Menu) return;
@@ -329,9 +446,14 @@ namespace GOA.Game
             _graph.style.position = Position.Absolute;
             _graph.SetWorld(S.World);
             scr.Add(_graph);
-            _timelineSide = Panel("timeline-side");
-            _timelineSide.style.position = Position.Absolute;
-            scr.Add(_timelineSide);
+            var side = Panel("timeline-side");
+            side.style.position = Position.Absolute;
+            var pages = Scroll(); pages.AddToClassList("modal-scroll");
+            side.Add(pages);
+            _timelineSide = new VisualElement();        // what is in the panel can be longer than the panel
+            pages.Add(_timelineSide);
+            scr.Add(side);
+            _timelineScreen = scr;
             _overlay.Add(scr);
             _graph.OnSelect += TimelineSelect;
             var close = IconBtn("close", CloseTimeline, "Close  (T)", 16, "timeline-close");
@@ -351,29 +473,54 @@ namespace GOA.Game
         {
             Audio?.Ui("select");
             _timelineSide.Clear();
+            _timelineScreen?.RemoveFromClassList("timeline-idle");
             var w = S.World;
             _timelineSide.Add(L(e.title, "h1"));
             _timelineSide.Add(L(Fmt(e.time), "gold"));
             _timelineSide.Add(L(e.detail, "small"));
-            _timelineSide.Add(L("CAUSES", "h2"));
-            foreach (var c in w.Ledger.PrimaryChain(e.id).Take(12))
+            var acts = Row(
+                Btn("Show me", () => { CloseTimeline(); ShowEvent(e); if (e.hasPos) Rig.FocusOn(TerrainBuilder.Ground(e.pos), 30, 1.4f); }, "btn-primary"),
+                Btn("Replay", () => { CloseTimeline(); Veil("Rewinding time", S.ReplaySteps(e)); }, "btn-ghost"),
+                Btn("What if...", () => { CloseTimeline(); Veil("Splitting the timeline", S.BranchSteps(Math.Max(World.StartTime, e.time - SimTime.Hour))); }, S.CanBranch ? "btn-ghost" : "btn-disabled"));
+            acts.AddToClassList("timeline-acts");
+            _timelineSide.Add(acts);
+            var before = w.Ledger.PrimaryChain(e.id).Where(c => c.id != e.id).ToList();
+            if (before.Count > 0) _timelineSide.Add(L("HOW IT CAME TO PASS", "h2"));
+            else if (!e.IsIntervention) _timelineSide.Add(L("Nobody's doing. Some things simply happen.", "tiny"));
+            foreach (var c in before.Skip(before.Count - 8)) Line(c);
+            var after = CameOf(w, e, 6, out int all);
+            if (after.Count > 0) _timelineSide.Add(L("WHAT CAME OF IT", "h2"));
+            foreach (var d in after) Line(d);
+            if (all > after.Count) _timelineSide.Add(L(all - after.Count == 1 ? "and one thing more" : "and " + N(all - after.Count) + " things more", "tiny"));
+
+            void Line(SimEvent x)
             {
-                var cc = c;
-                var row = Row(L(c.title, c.id == e.id ? "gold" : "small"));
+                var row = Row(L(x.title, x.IsIntervention ? "gold" : "small"), Spacer(), L(When(x.time, e.time), "tiny"));
                 row.AddToClassList("chron-row");
-                row.RegisterCallback<ClickEvent>(_ => { _graph.Select(cc.id); TimelineSelect(cc); });
+                row.RegisterCallback<ClickEvent>(_ => { _graph.Select(x.id); TimelineSelect(x); });
                 _timelineSide.Add(row);
             }
-            _timelineSide.Add(Btn("Replay this moment", () => { CloseTimeline(); Veil("Rewinding time", S.ReplaySteps(e)); }, "btn-primary"));
-            _timelineSide.Add(Btn("Branch: what if...", () => { CloseTimeline(); Veil("Splitting the timeline", S.BranchSteps(Math.Max(World.StartTime, e.time - SimTime.Hour))); }, S.CanBranch ? "btn-ghost" : "btn-disabled"));
-            _timelineSide.Add(Btn("Show in the world", () => { CloseTimeline(); ShowEvent(e); if (e.hasPos) Rig.FocusOn(TerrainBuilder.Ground(e.pos), 30, 1.4f); }, "btn-ghost"));
+        }
+
+        /// <summary>The hour for what happened on the same day, the date for the rest.</summary>
+        static string When(long t, long near) =>
+            SimTime.DayIndex(t) != SimTime.DayIndex(near) ? SimTime.FormatShort(t) : $"{t % SimTime.Day / SimTime.Hour:00}:{t % SimTime.Hour / SimTime.Minute:00}";
+
+        /// <summary>The biggest things that came of this, in the order in which they happened, and how many there were in all.</summary>
+        static List<SimEvent> CameOf(World w, SimEvent e, int most, out int all)
+        {
+            var d = w.Ledger.Descendants(e.id);
+            all = d.Count;
+            return d.OrderByDescending(x => x.magnitude).ThenBy(x => x.time).Take(most).OrderBy(x => x.time).ToList();
         }
 
         void TimelineCompare()
         {
             _timelineSide.Clear();
             _timelineSide.Add(L("COMPARE HISTORIES", "h1"));
-            _timelineSide.Add(L("Select any glowing node to see what caused it and what it caused. Threads take the colour of the intervention they descend from.", "small"));
+            _timelineScreen?.EnableInClassList("timeline-idle", S.Timelines.Count < 2);    // little to say: the web itself gets the room
+            _timelineSide.Add(L("Tap a dot to see what caused it and what came of it. The gold band is your doing, the blue one everybody else's. " +
+                (_fingers ? "Pinch to zoom in, and more dots appear." : "Zoom in with the wheel, and more dots appear."), "small"));
             if (S.Timelines.Count > 1)
             {
                 var other = S.Timelines[S.ActiveIndex == 0 ? 1 : 0];
@@ -392,6 +539,7 @@ namespace GOA.Game
         void CompareBlock(World a, World bw, string an, string bn)
         {
             var cmp = Counterfactual.Compare(a, bw, 3);
+            _timelineScreen?.RemoveFromClassList("timeline-idle");
             var box = new VisualElement(); box.AddToClassList("card");
             box.Add(Row(L("", "tiny"), Spacer(), L(an, "gold"), L("   vs   ", "tiny"), L(bn, "small")));
             box.Add(Row(L("Souls", "small"), Spacer(), L($"{cmp.popA}   ·   {cmp.popB}", "small")));
@@ -425,7 +573,7 @@ namespace GOA.Game
                 if (finished) return;
                 finished = true;
                 scr.RemoveFromHierarchy();
-                S.SetModal(false);
+                S.SetModal(_modal.childCount > 0 || _timelineOpen); // whatever was open before the ad still is
                 done(r, earned);
             }
             var claim = Btn("Claim reward", () => Finish(AdResult.Completed, true), "btn-primary");
@@ -458,11 +606,9 @@ namespace GOA.Game
             if (GameSettings.TutorialDone || S.Mode != SessionMode.Playing) return;
             string[] steps =
             {
-                "You are an invisible god. You cannot command anyone - but you can arrange tiny accidents.",
-                "Watch for flashing rings: they mark a moment where a tiny push would cause something juicy. Gold means Nudge, violet means Distract.",
-                "Choose a power at the bottom (or press 1-4), then tap a glowing target. Nudge rolls a pebble into someone's path; Gust bends the wind; Distract stops a villager with a glimmer; Drop sends the crow.",
-                "Tap any villager to see their life, traits and memories. Tap the travelling merchant to see what he carries.",
-                "Speed time up with the controls at the top right. The goals on the left are optional - every consequence is recorded, and T opens the web of history.",
+                "You are an invisible god. You cannot command anyone, but you can arrange tiny accidents.",
+                "Choose a power at the bottom, then tap a glowing target. Nudge rolls a pebble into someone's path, Gust bends the wind, Distract stops a villager with a glimmer, Beckon calls one person to another, and Drop sends the crow.",
+                "Tap any villager to see their life, traits and memories. Everything you cause is remembered in the Web of History.",
             };
             if (_tutorialStep >= steps.Length) { GameSettings.TutorialDone = true; return; }
             var p = Panel();

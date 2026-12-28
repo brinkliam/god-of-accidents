@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 
 namespace GOA.Game
 {
-    /// <summary>GPU-instanced vegetation and scatter: forests, meadow grass, wildflowers, reeds, rocks and crops.</summary>
+    /// <summary>GPU-instanced vegetation and scatter: forests, wildflowers, reeds, rocks and crops, and the meadow (see Grass).</summary>
     public sealed class Foliage
     {
         sealed class Set
@@ -29,6 +29,7 @@ namespace GOA.Game
         const float CellSize = 48f;
         readonly Plane[] _planes = new Plane[6];
         public int DrawnInstances { get; private set; }
+        Grass _grass;
         readonly List<(Vector3 pos, float h)> _treeSpots = new List<(Vector3, float)>();
         public IReadOnlyList<(Vector3 pos, float h)> TreeSpots => _treeSpots;
 
@@ -75,36 +76,21 @@ namespace GOA.Game
             var k = new MeshKit();
             var rng = new System.Random(seed);
             k.Cylinder(Vector3.zero, 0.32f * scale, 3.2f * scale, 6, bark, null, 0.22f * scale);
-            int blobs = 3 + rng.Next(3);
-            for (int i = 0; i < blobs; i++)
+            // a crown is a heap of rounded clumps: big ones round the middle, a small light one on top
+            int blobs = 5 + rng.Next(2);
+            float spin = (float)rng.NextDouble() * Mathf.PI * 2;
+            for (int i = 0; i <= blobs; i++)
             {
-                float a = (float)rng.NextDouble() * Mathf.PI * 2;
-                float r = i == 0 ? 0 : 1.2f * scale;
-                var c = new Vector3(Mathf.Cos(a) * r, (3.6f + (float)rng.NextDouble() * 1.4f) * scale, Mathf.Sin(a) * r);
-                float s = (i == 0 ? 2.3f : 1.6f + (float)rng.NextDouble() * 0.6f) * scale;
-                var col = Color.Lerp(leaf, Palette.LeafLight, (float)rng.NextDouble() * 0.5f);
-                k.Blob(c, new Vector3(s, s * 0.85f, s), col, seed * 7 + i, 0.22f, 1, 0.35f, 1f);
+                bool top = i == blobs;
+                float a = spin + i * Mathf.PI * 2 / Mathf.Max(1, blobs - 1) + (float)rng.NextDouble() * 0.5f;
+                float r = i == 0 ? 0 : top ? 0.35f * scale : (1.25f + (float)rng.NextDouble() * 0.35f) * scale;
+                float y = i == 0 ? 3.9f : top ? 5.6f : 3.5f + (float)rng.NextDouble() * 1.1f;
+                var c = new Vector3(Mathf.Cos(a) * r, y * scale, Mathf.Sin(a) * r);
+                float s = (i == 0 ? 2.15f : top ? 1.25f : 1.25f + (float)rng.NextDouble() * 0.45f) * scale;
+                var col = Color.Lerp(leaf, Palette.LeafLight, Mathf.InverseLerp(3.2f, 5.8f, y) * 0.7f + (float)rng.NextDouble() * 0.2f);
+                k.Blob(c, new Vector3(s, s * 0.82f, s), col, seed * 7 + i, 0.2f, 1, 0.35f, 1f, 0.7f, 0.3f);
             }
             return k.ToMesh("Broadleaf");
-        }
-
-        static Mesh GrassMesh(int seed)
-        {
-            var k = new MeshKit();
-            var rng = new System.Random(seed);
-            for (int i = 0; i < 6; i++)
-            {
-                float a = (float)rng.NextDouble() * Mathf.PI * 2;
-                float r = (float)rng.NextDouble() * 0.35f;
-                var b = new Vector3(Mathf.Cos(a) * r, 0, Mathf.Sin(a) * r);
-                float h = 0.35f + (float)rng.NextDouble() * 0.35f;
-                var lean = new Vector3(Mathf.Cos(a + 1) * 0.12f, 0, Mathf.Sin(a + 1) * 0.12f);
-                var side = new Vector3(Mathf.Cos(a + 1.57f), 0, Mathf.Sin(a + 1.57f)) * 0.06f;
-                var col = Color.Lerp(Palette.GrassB, Palette.Meadow, (float)rng.NextDouble());
-                k.Tri(b - side, b + Vector3.up * h + lean, b + side, col, 0, 1, 0);
-                k.Tri(b + side, b + Vector3.up * h + lean, b - side, col * 0.9f, 0, 1, 0);
-            }
-            return k.ToMesh("Grass");
         }
 
         static Mesh FlowerMesh(int seed)
@@ -120,7 +106,7 @@ namespace GOA.Game
                 float h = 0.3f + (float)rng.NextDouble() * 0.25f;
                 k.Tri(b + new Vector3(-0.02f, 0, 0), b + Vector3.up * h, b + new Vector3(0.02f, 0, 0), Palette.GrassB, 0, 1, 0);
                 k.sway = 1;
-                k.Blob(b + Vector3.up * h, new Vector3(0.09f, 0.05f, 0.09f), pc, seed + i, 0.1f, 0, 1, 1);
+                k.Blob(b + Vector3.up * h, new Vector3(0.11f, 0.06f, 0.11f), pc, seed + i, 0.1f, 0, 1, 1);
                 k.sway = 0;
             }
             return k.ToMesh("Flower");
@@ -136,8 +122,9 @@ namespace GOA.Game
         static Mesh BushMesh(int seed)
         {
             var k = new MeshKit();
-            k.Blob(new Vector3(0, 0.55f, 0), new Vector3(1.1f, 0.75f, 1.0f), Palette.Bush, seed, 0.25f, 1, 0.1f, 0.6f);
-            k.Blob(new Vector3(0.6f, 0.4f, 0.3f), new Vector3(0.6f, 0.5f, 0.6f), Palette.Leaf, seed + 3, 0.25f, 1, 0.1f, 0.6f);
+            k.Blob(new Vector3(0, 0.55f, 0), new Vector3(1.1f, 0.75f, 1.0f), Palette.Bush, seed, 0.22f, 1, 0.1f, 0.6f, 0.65f, 0.28f);
+            k.Blob(new Vector3(0.6f, 0.4f, 0.3f), new Vector3(0.65f, 0.55f, 0.65f), Palette.Leaf, seed + 3, 0.22f, 1, 0.1f, 0.6f, 0.65f, 0.28f);
+            k.Blob(new Vector3(-0.5f, 0.45f, -0.35f), new Vector3(0.6f, 0.5f, 0.6f), Color.Lerp(Palette.Bush, Palette.LeafLight, 0.35f), seed + 5, 0.22f, 1, 0.1f, 0.6f, 0.65f, 0.28f);
             return k.ToMesh("Bush");
         }
 
@@ -330,6 +317,8 @@ namespace GOA.Game
                 if (Vec2.Distance(b.pos, p) < Mathf.Max(b.size.x, b.size.z) * 0.6f + clearance) return true;
             foreach (var lot in w.FreeLots)
                 if (Vec2.Distance(lot.pos, p) < 5 + clearance) return true;
+            foreach (var toy in VillageLayout.Toys)
+                if (Vec2.Distance(toy.pos, p) < 1.8f + clearance) return true;
             if (Vec2.Distance(p, VillageLayout.LakeCenter) < VillageLayout.LakeRadius + 3) return true;
             return false;
         }
@@ -340,7 +329,7 @@ namespace GOA.Game
             var paint = TerrainBuilder.BuildPaint(w);
             var foliageMat = Mats.Stylized("foliage", wind: 1f, foliage: 1f, rim: 0.35f, wrap: 0.6f, detail: 2);
             var trunkyMat = Mats.Stylized("foliage_pine", wind: 0.6f, foliage: 0.6f, rim: 0.3f, wrap: 0.55f, detail: 2);
-            var grassMat = Mats.Stylized("grass", wind: 1.6f, foliage: 1f, rim: 0.2f, wrap: 0.8f, snow: 0.6f, detail: 2);
+            var flowerMat = Mats.Stylized("flowers", wind: 1.6f, foliage: 0.35f, rim: 0.1f, wrap: 0.8f, snow: 0.6f, frost: 0.85f);
             var rockMat = Mats.Stylized("rock", rim: 0.15f, wrap: 0.35f, detail: 4);
 
             var pines = new[] { NewSet(PineMesh(1, 1f), trunkyMat, true, 900), NewSet(PineMesh(2, 1.25f), trunkyMat, true, 900), NewSet(PineMesh(3, 0.8f), trunkyMat, true, 900) };
@@ -348,9 +337,9 @@ namespace GOA.Game
                                 NewSet(BroadleafMesh(6, 0.9f, Palette.Birch, Palette.BarkLight), foliageMat, true, 900) };
             var bushes = new[] { NewSet(BushMesh(7), foliageMat, true, 260), NewSet(BushMesh(8), foliageMat, true, 260) };
             var rocks = new[] { NewSet(RockMesh(9), rockMat, true, 500), NewSet(RockMesh(10), rockMat, true, 500), NewSet(RockMesh(11), rockMat, true, 500) };
-            var grass = new[] { NewSet(GrassMesh(12), grassMat, false, 130), NewSet(GrassMesh(13), grassMat, false, 130) };
-            var flowers = new[] { NewSet(FlowerMesh(14), grassMat, false, 110), NewSet(FlowerMesh(15), grassMat, false, 110), NewSet(FlowerMesh(16), grassMat, false, 110), NewSet(FlowerMesh(17), grassMat, false, 110) };
-            var reeds = NewSet(ReedMesh(18), grassMat, false, 160);
+            var flowers = new[] { NewSet(FlowerMesh(14), flowerMat, false, 110), NewSet(FlowerMesh(15), flowerMat, false, 110), NewSet(FlowerMesh(16), flowerMat, false, 110), NewSet(FlowerMesh(17), flowerMat, false, 110) };
+            var reeds = NewSet(ReedMesh(18), flowerMat, false, 160);
+            _grass = new Grass();
 
             // the old oak - the crow's home
             var oak = NewSet(BroadleafMesh(99, 1.9f, Palette.Leaf * 0.9f, Palette.Bark), foliageMat, true, 1200);
@@ -423,7 +412,7 @@ namespace GOA.Game
                 Add(rocks[i % 3], Matrix4x4.TRS(new Vector3(x, h - 0.15f, z), Quaternion.Euler(H01(i, 8, 23) * 20, H01(i, 9, 23) * 360, 0), new Vector3(s, s * (0.6f + H01(i, 10, 23) * 0.6f), s)));
             }
 
-            // meadow grass and wildflowers near the village
+            // wildflowers near the village, in drifts of one or two kinds, and reeds along the water
             float gstep = 1.45f / Mathf.Sqrt(Mathf.Max(0.25f, quality));
             int gext = Mathf.CeilToInt(130 / gstep);
             for (int gz = -gext; gz <= gext; gz++)
@@ -441,6 +430,7 @@ namespace GOA.Game
                     var p = new Vec2(x, z);
                     bool nearBuilding = false;
                     foreach (var b in w.Buildings) if (Vec2.Distance(b.pos, p) < Mathf.Max(b.size.x, b.size.z) * 0.6f + 0.6f) { nearBuilding = true; break; }
+                    foreach (var toy in VillageLayout.Toys) if (Vec2.Distance(toy.pos, p) < 1.7f) { nearBuilding = true; break; }
                     if (nearBuilding || (x * x + z * z) < 60) continue;
                     var rot = Quaternion.Euler(0, H01(gx, gz, 33) * 360, 0);
                     float s = 0.8f + H01(gx, gz, 34) * 0.7f;
@@ -450,8 +440,10 @@ namespace GOA.Game
                         if (H01(gx, gz, 35) < 0.55f) Add(reeds, Matrix4x4.TRS(new Vector3(x, h - 0.1f, z), rot, Vector3.one * s));
                         continue;
                     }
-                    if (H01(gx, gz, 36) < 0.07f) Add(flowers[(int)(H01(gx, gz, 37) * 4) % 4], Matrix4x4.TRS(new Vector3(x, h, z), rot, Vector3.one * s));
-                    else if (H01(gx, gz, 38) < 0.8f) Add(grass[(gx ^ gz) & 1], Matrix4x4.TRS(new Vector3(x, h - 0.03f, z), rot, Vector3.one * s));
+                    float drift = TerrainBuilder.Fbm(x * 0.055f + 200, z * 0.055f, 2);
+                    if (H01(gx, gz, 36) > (drift > 0.12f ? 0.34f : 0.025f)) continue;
+                    float kind = Mathf.Repeat(TerrainBuilder.Fbm(x * 0.013f + 70, z * 0.013f, 2) * 4 + 4 + H01(gx, gz, 37) * 0.9f, 4);
+                    Add(flowers[(int)kind % 4], Matrix4x4.TRS(new Vector3(x, h, z), rot, Vector3.one * s));
                 }
 
             foreach (var s in _sets)
@@ -490,6 +482,7 @@ namespace GOA.Game
                 }
             }
             DrawnInstances = drawn;
+            if (DrawGrass) _grass?.Draw(cam, _planes, Density >= 0.9f ? 1f : 0.6f);
         }
     }
 }

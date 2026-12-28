@@ -14,7 +14,10 @@ namespace GOA.Game
     {
         readonly Dictionary<string, AudioClip> _clips = new Dictionary<string, AudioClip>();
         AudioSource _wind, _river, _rain, _fire, _crickets, _ui;
-        AudioSource _musicA, _musicB;
+        AudioSource _musicA, _musicB, _jig;
+        readonly AudioSource[] _ticks = new AudioSource[3];
+        readonly Dictionary<string, float> _lastAt = new Dictionary<string, float>();
+        int _tick;
         readonly List<AudioSource> _pool = new List<AudioSource>();
         int _poolIdx;
         AudioClip[] _music = new AudioClip[4];
@@ -31,7 +34,9 @@ namespace GOA.Game
             _wind = Src("Wind", true, 0); _river = Src("River", true, 0); _rain = Src("Rain", true, 0);
             _fire = Src("Fire", true, 0); _crickets = Src("Crickets", true, 0);
             _musicA = Src("MusicA", true, 0); _musicB = Src("MusicB", true, 0);
-            for (int i = 0; i < 8; i++) { var s = Src("Sfx" + i, false, 1); s.minDistance = 12; s.maxDistance = 260; s.rolloffMode = AudioRolloffMode.Linear; _pool.Add(s); }
+            _jig = Src("Jig", true, 0);
+            for (int i = 0; i < _ticks.Length; i++) { _ticks[i] = Src("Tick" + i, false, 0); _ticks[i].volume = 1; }
+            for (int i = 0; i < 10; i++) { var s = Src("Sfx" + i, false, 1); s.minDistance = 12; s.maxDistance = 260; s.rolloffMode = AudioRolloffMode.Linear; _pool.Add(s); }
             StartCoroutine(Generate());
         }
 
@@ -57,6 +62,22 @@ namespace GOA.Game
             _clips["nudge"] = Synth.Tok(); _clips["gust"] = Synth.Whoosh(); _clips["distract"] = Synth.Sparkle(); _clips["drop"] = Synth.Caw();
             _clips["thunder"] = Synth.Thunder(); _clips["crash"] = Synth.Crash();
             yield return null;
+            // slapstick, a few clips a frame so the first seconds stay smooth
+            _clips["bonk"] = Synth.Bonk(); _clips["thud"] = Synth.Thud(); _clips["whee"] = Synth.Whee(); _clips["slip"] = Synth.Slip();
+            yield return null;
+            _clips["splat"] = Synth.Splat(); _clips["boing"] = Synth.Boing(); _clips["barrels"] = Synth.Barrels(); _clips["mallet"] = Synth.Mallet();
+            yield return null;
+            _clips["laugh0"] = Synth.Laugh(0); _clips["laugh1"] = Synth.Laugh(1); _clips["baa"] = Synth.Baa(); _clips["oink"] = Synth.Oink();
+            yield return null;
+            _clips["grumble"] = Synth.Grumble(); _clips["ghost"] = Synth.Ghost(); _clips["buzz"] = Synth.Buzz(); _clips["ribbit0"] = Synth.Ribbit(0); _clips["ribbit1"] = Synth.Ribbit(1);
+            yield return null;
+            _clips["coins"] = Synth.Coins(); _clips["rumble"] = Synth.Rumble(); _clips["falling"] = Synth.Falling(); _clips["boom"] = Synth.Boom(); _clips["hail"] = Synth.Hail();
+            yield return null;
+            _clips["pop"] = Synth.Pop(); _clips["tada"] = Synth.Tada(); _clips["paper"] = Synth.Paper(); _clips["flutter"] = Synth.Flutter();
+            _clips["charged"] = Synth.Arpeggio("charged", new[] { 659.25f, 987.77f, 1318.51f }, 0.07f, 0.7f, 0.4f);
+            _clips["rank"] = Synth.Arpeggio("rank", new[] { 392f, 523.25f, 659.25f, 783.99f, 1046.5f, 1318.51f }, 0.1f, 1.5f, 0.5f);
+            _jig.clip = Synth.Jig();
+            yield return null;
             Loop(_wind, Synth.Wind()); yield return null;
             Loop(_river, Synth.River()); yield return null;
             Loop(_rain, Synth.Rain()); yield return null;
@@ -70,6 +91,23 @@ namespace GOA.Game
 
         static void Loop(AudioSource s, AudioClip c) { s.clip = c; s.Play(); }
 
+#if UNITY_EDITOR
+        /// <summary>Every sound by the numbers: length, peak, loudness, and anything that would click, clip or be silent.</summary>
+        public string Report()
+        {
+            var sb = new System.Text.StringBuilder($"{_clips.Count} sounds, ready {_ready}\n");
+            foreach (var kv in _clips)
+            {
+                var c = kv.Value; var d = new float[c.samples * c.channels]; c.GetData(d, 0);
+                float peak = 0, sum = 0; int bad = 0;
+                foreach (float x in d) { if (float.IsNaN(x) || float.IsInfinity(x)) { bad++; continue; } peak = Mathf.Max(peak, Mathf.Abs(x)); sum += x * x; }
+                float rms = Mathf.Sqrt(sum / d.Length), ends = Mathf.Max(Mathf.Abs(d[0]), Mathf.Abs(d[d.Length - 1]));
+                sb.Append($"  {kv.Key,-10} {c.length:0.00} s  peak {peak:0.00}  loudness {rms:0.000}  ends {ends:0.000}{(bad > 0 ? "  BAD NUMBERS " + bad : "")}{(peak < 0.05f ? "  SILENT" : "")}{(peak > 0.99f ? "  CLIPS" : "")}\n");
+            }
+            return sb.ToString();
+        }
+#endif
+
         public void ApplyVolumes() { }
 
         float Sfx => GameSettings.SfxVolume;
@@ -82,7 +120,12 @@ namespace GOA.Game
 
         public void Power(PowerType p)
         {
-            string n = p switch { PowerType.Nudge => "nudge", PowerType.Gust => "gust", PowerType.Distract => "distract", _ => "drop" };
+            string n = p switch
+            {
+                PowerType.Nudge => "nudge", PowerType.Gust => "gust", PowerType.Distract => "distract", PowerType.Beckon => "hail",
+                PowerType.FrogRain => "falling", PowerType.CoinShower => "coins", PowerType.Tremor => "rumble", PowerType.DanceFever => "distract",
+                PowerType.ShootingStar => "falling", PowerType.Stampede => "rumble", _ => "drop",
+            };
             if (_clips.TryGetValue(n, out var c)) _ui.PlayOneShot(c, Sfx);
         }
 
@@ -92,19 +135,72 @@ namespace GOA.Game
             _moodHold = 0;
         }
 
-        public void At(string name, Vector3 pos, float vol = 1)
+        /// <summary>One wooden note a mishap, higher and higher as the run goes on.</summary>
+        public void Combo(int n)
+        {
+            if (!_clips.TryGetValue("mallet", out var c)) return;
+            int step = Mathf.Min(n - 1, 14);
+            var s = _ticks[_tick++ % _ticks.Length];
+            s.pitch = Mathf.Pow(2, (Scale[step % 5] + 12 * (step / 5)) / 12f);
+            s.PlayOneShot(c, Sfx * 0.6f);
+        }
+
+        static readonly int[] Scale = { 0, 2, 4, 7, 9 };
+
+        public void At(string name, Vector3 pos, float vol = 1, float wobble = 0)
         {
             if (!_clips.TryGetValue(name, out var c)) return;
+            // ten people falling at once are one big thud, not ten times the same one
+            if (_lastAt.TryGetValue(name, out float last) && Time.unscaledTime - last < 0.07f) return;
+            _lastAt[name] = Time.unscaledTime;
             var s = _pool[_poolIdx++ % _pool.Count];
             s.transform.position = pos;
+            s.pitch = 1 + Random.Range(-wobble, wobble);
             s.PlayOneShot(c, vol * Sfx);
+        }
+
+        /// <summary>What went off, when only its place is known.</summary>
+        PropType ToyAt(Vec2 at)
+        {
+            foreach (var p in Session.World.Props) if (World.IsToy(p.type) && Vec2.Distance(p.pos, at) < 0.6f) return p.type;
+            return PropType.Pebble;
         }
 
         public void SimEvent(SimEvent e, Vector3? pos)
         {
             if (!_ready || !pos.HasValue) return;
+            const float W = 0.07f;
             switch (e.type)
             {
+                case SimEventType.Tumble:
+                    switch (e.look)
+                    {
+                        case Look.Fly: At("whee", pos.Value, 0.8f, W); break;
+                        case Look.Bonk: At("bonk", pos.Value, 1, W); break;
+                        case Look.Butt: At("baa", pos.Value, 0.9f, W); At("bonk", pos.Value, 0.6f, W); break;
+                        case Look.Slip: At("slip", pos.Value, 0.9f, W); break;
+                        default: At("thud", pos.Value, 0.9f, W); break;
+                    }
+                    break;
+                case SimEventType.Laughter: At("laugh" + (e.id & 1), pos.Value, 0.9f, W); break;
+                case SimEventType.Quarrel:
+                case SimEventType.Brawl: At("grumble", pos.Value, 0.9f, W); break;
+                case SimEventType.Panic: At(e.look == Look.Bees ? "buzz" : e.look == Look.Sheet ? "ghost" : "hail", pos.Value, 0.7f, W); break;
+                case SimEventType.Startled: if (e.look == Look.Frog) { At("splat", pos.Value, 0.7f, W); At("ribbit" + (e.id & 1), pos.Value, 0.9f, W); } break;
+                case SimEventType.Strike: Ui("tada"); break;
+                case SimEventType.Prank:
+                    switch (ToyAt(e.pos))
+                    {
+                        case PropType.Barrels: case PropType.MelonStall: At("barrels", pos.Value); break;
+                        case PropType.GoatGate: At("baa", pos.Value, 1, W); break;
+                        case PropType.ChapelBell: At("bell", pos.Value); break;
+                        case PropType.Beehive: At("buzz", pos.Value); break;
+                        case PropType.Laundry: At("gust", pos.Value); break;
+                        case PropType.ShopSign: At(e.magnitude > 1 ? "boing" : "crash", pos.Value, 0.7f); break;
+                        default: At("boing", pos.Value, 0.8f, W); break;
+                    }
+                    break;
+                case SimEventType.Miracle: if (e.look == Look.Wonder) At("boom", pos.Value); break;
                 case SimEventType.LightningStrike: At("thunder", pos.Value, 1); break;
                 case SimEventType.WellBroken:
                 case SimEventType.BuildingDestroyed:
@@ -149,6 +245,14 @@ namespace GOA.Game
                 }
             }
 
+            // dance fever has its own band, and everything else keeps quiet for it
+            bool jig = false;
+            if (Session.SpeedIndex == 1 || Session.SpeedIndex == 2)
+                foreach (var h in w.Happenings) if (h.kind == HappeningKind.Dance && h.start <= Session.DisplayTime && h.until > Session.DisplayTime) jig = true;
+            if (jig && !_jig.isPlaying) _jig.Play();
+            Fade(_jig, jig ? 0.6f * Sfx : 0, dt * 3);
+            if (!jig && _jig.isPlaying && _jig.volume <= 0.001f) _jig.Stop();
+
             // adaptive music
             int mood = 0;
             if (night > 0.6f) mood = 1;
@@ -161,7 +265,7 @@ namespace GOA.Game
                 var swap = _musicA; _musicA = _musicB; _musicB = swap;
                 _musicA.clip = _music[mood]; _musicA.Play();
             }
-            Fade(_musicA, 0.5f * GameSettings.MusicVolume, dt * 0.25f);
+            Fade(_musicA, jig ? 0 : 0.5f * GameSettings.MusicVolume, jig ? dt * 2 : dt * 0.25f);
             Fade(_musicB, 0, dt * 0.25f);
             if (_musicB.volume <= 0.001f && _musicB.isPlaying) _musicB.Stop();
         }

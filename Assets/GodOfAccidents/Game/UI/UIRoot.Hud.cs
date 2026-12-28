@@ -16,6 +16,14 @@ namespace GOA.Game
         };
 
 
+        /// <summary>An entry there is no room for is left out, rather than cut in half.</summary>
+        void FitChronicle()
+        {
+            float room = _chronicle.contentRect.yMax - _chronicleList.layout.y + 1;
+            if (float.IsNaN(room) || room <= 1) return;
+            foreach (var row in _chronicleList.Children()) row.style.visibility = row.layout.yMax <= room ? Visibility.Visible : Visibility.Hidden;
+        }
+
         void BuildHud()
         {
             // ---------- top bar
@@ -30,7 +38,8 @@ namespace GOA.Game
             chips.Add(Chip(out _weather));
             chips.Add(Chip(out _pop));
             chips.Add(Chip(out _food));
-            chips.Add(Chip(out _prosperity));
+            var wealth = Chip(out _prosperity); wealth.AddToClassList("chip-wealth");
+            chips.Add(wealth);
             top.Add(chips);
 
             var right = new VisualElement(); right.AddToClassList("timebar");
@@ -78,6 +87,7 @@ namespace GOA.Game
             // ---------- objective
             var leftCol = new VisualElement { pickingMode = PickingMode.Ignore };
             leftCol.AddToClassList("leftcol");
+            leftCol.Add(BuildTicket());
             leftCol.Add(BuildDrawerTabs());
             _hud.Add(leftCol);
             _objective = Panel("objective");
@@ -98,25 +108,17 @@ namespace GOA.Game
             // ---------- power bar
             var bar = new VisualElement(); bar.AddToClassList("powerbar"); bar.pickingMode = PickingMode.Ignore;
             var energy = Panel("energy");
-            var er = Row(new UIIcon("energy", 16), L("Divine energy", "small", "energy-title"));
-            energy.Add(er);
+            energy.Add(new UIIcon("energy", 16));
             var track = new VisualElement(); track.AddToClassList("energy-track");
             _energyFill = new VisualElement(); _energyFill.AddToClassList("energy-fill");
             track.Add(_energyFill);
             energy.Add(track);
-            _energyText = L("", "tiny");
+            _energyText = L("", "energy-text");
             energy.Add(_energyText);
-            _energyAdBtn = Btn("+3 energy  (watch ad)", () =>
-            {
-                var ww = S.World;
-                if (ww != null && ww.Energy >= ww.Scenario.maxEnergy - 0.05f) { Toast("Your divine energy is already full."); return; }
-                Rewarded(Placements.ExtraEnergy, () => S.GrantEnergy(3));
-            }, "btn-ad");
-            _energyAdBtn.style.fontSize = 12; _energyAdBtn.style.marginTop = 6;
+            energy.tooltip = "Divine energy. Every act costs one or two, and it comes back by itself.";
+            _energyAdBtn = Btn("+3 (ad)", AdEnergy, "btn-ad", "energy-more"); // offered only when it would really help
+            _energyAdBtn.tooltip = "+3 energy for watching an ad";
             energy.Add(_energyAdBtn);
-            _glimpseBtn = Btn("Glimpse the future  (ad)", () => Rewarded(Placements.GlimpseOfFuture, () => { S.GlimpseArmed = true; Toast("Your next intervention will be foreseen before it happens."); }), "btn-ad");
-            _glimpseBtn.style.fontSize = 12;
-            energy.Add(_glimpseBtn);
             bar.Add(energy);
 
             foreach (var (p, icon, name) in PowerDefs)
@@ -141,17 +143,22 @@ namespace GOA.Game
             _chronicle.Add(L("CHRONICLE", "h2"));
             _chronicleList = new VisualElement();
             _chronicle.Add(_chronicleList);
+            _chronicle.RegisterCallback<GeometryChangedEvent>(_ => FitChronicle());
+            _chronicleList.RegisterCallback<GeometryChangedEvent>(_ => FitChronicle());
             var chronPane = new VisualElement { pickingMode = PickingMode.Ignore }; chronPane.AddToClassList("pane-chron");
             chronPane.Add(_chronicle);
             leftCol.Add(chronPane);
 
             // ---------- inspector
             _inspector = Panel("inspector");
-            var head = Row(Spacer(), IconBtn("close", CloseInspector, "Close", 14, "btn-ghost"));
+            _inspectorTitle = L("", "h1");
+            var head = Row(_inspectorTitle, Spacer(), IconBtn("close", CloseInspector, "Close", 14, "btn-ghost"));
+            head.AddToClassList("modal-head");
             _inspector.Add(head);
-            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            var scroll = Scroll();
             _inspectorBody = new VisualElement();
             scroll.Add(_inspectorBody);
+            scroll.AddToClassList("modal-scroll");
             _inspector.Add(scroll);
             Show(_inspector, false);
             _hud.Add(_inspector);
@@ -189,7 +196,7 @@ namespace GOA.Game
             long t = (long)S.DisplayTime;
             _era.text = World.EraName(w.Era).ToUpperInvariant();
             int hr = (int)SimTime.HourOfDay(t), mn = (int)((t % SimTime.Hour) / SimTime.Minute);
-            bool portrait = _root.ClassListContains("portrait"), compactUi = _root.ClassListContains("compact");
+            bool portrait = _root.ClassListContains("portrait");
             _clock.text = portrait
                 ? $"Y{SimTime.Year1(t)} · {SimTime.SeasonOf(t).ToString().Substring(0, 3)} {SimTime.DayOfSeason(t)} · {hr:00}:{mn:00}"
                 : $"Year {SimTime.Year1(t)} · {SimTime.SeasonOf(t)} {SimTime.DayOfSeason(t)} · {hr:00}:{mn:00}";
@@ -212,12 +219,10 @@ namespace GOA.Game
             RefreshPowers();
             float max = w.Scenario.maxEnergy;
             _energyFill.style.width = new Length(Mathf.Clamp01(w.Energy / Mathf.Max(1, max)) * 100, LengthUnit.Percent);
-            string cap = w.Scenario.maxInterventions > 0 ? $" · interventions {w.InterventionCount}/{w.Scenario.maxInterventions}" : "";
-            _energyText.text = compactUi ? $"{w.Energy:0}/{max:0}" : $"{w.Energy:0.0} / {max:0}{cap}";
-            bool full = w.Energy >= max - 0.05f;
-            _energyAdBtn.EnableInClassList("btn-disabled", full || !Svc.Ads.CanShow(Placements.ExtraEnergy, out _));
-            _energyAdBtn.text = full ? "Energy full" : "+3 energy  (watch ad)";
-            _glimpseBtn.text = S.GlimpseArmed ? "Glimpse ready - act to foresee" : "Glimpse the future  (ad)";
+            int acts = w.Scenario.maxInterventions - w.InterventionCount;
+            string cap = w.Scenario.maxInterventions > 0 ? $"  ·  {acts} act{(acts == 1 ? "" : "s")} left" : "";
+            _energyText.text = $"{Mathf.FloorToInt(w.Energy + 0.001f)}/{max:0}{cap}"; // rounded down: 1.6 cannot pay for a 2
+            Show(_energyAdBtn, w.Energy < 2f && S.Mode == SessionMode.Playing && Svc.Ads.CanShow(Placements.ExtraEnergy, out _));
             foreach (var kv in _powerButtons)
                 kv.Value.EnableInClassList("btn-disabled", w.Energy + 1e-3f < World.CostOf(kv.Key) || (w.Scenario.maxInterventions > 0 && w.InterventionCount >= w.Scenario.maxInterventions));
 
@@ -225,16 +230,17 @@ namespace GOA.Game
             {
                 var c = S.Challenge;
                 bool challenge = S.Timeline.Scenario.isChallenge;
-                _objHead.text = c.headline;
-                int doneCount = 0;
-                foreach (var st in c.steps) if (st.done) doneCount++;
+                int doneCount = 0, sig = c.headline == null ? 17 : c.headline.GetHashCode();
+                foreach (var st in c.steps) { if (st.done) doneCount++; sig = sig * 31 + st.text.GetHashCode() * 2 + (st.done ? 1 : 0); }
+                sig = sig * 31 + (int)c.state;
+                if (sig == _goalSig) return;
+                _goalSig = sig;
+                bool allDone = !challenge && doneCount == c.steps.Count;
+                _objHead.text = allDone ? "Everything on the list is done. There are new tasks under Today every day, and every new world is different." : c.headline;
                 _objective.Q<Label>("objTitle").text = challenge ? S.Timeline.Scenario.title.ToUpperInvariant()
-                    : $"{(doneCount < 6 ? "FIRST STEPS" : "BIGGER DREAMS")}  ·  {doneCount}/{c.steps.Count}";
-                // a small celebration when an optional goal is reached
+                    : $"{(allDone ? "ALL GOALS" : doneCount < 6 ? "FIRST STEPS" : "BIGGER DREAMS")}  ·  {doneCount}/{c.steps.Count}";
                 if (!challenge && _goalsDone >= 0 && doneCount > _goalsDone)
-                {
-                    foreach (var st in c.steps) if (st.done && !_goalsSeen.Contains(st.text)) { Toast("Goal reached: " + st.text); Audio?.Ui("codex"); }
-                }
+                    foreach (var st in c.steps) if (st.done && !_goalsSeen.Contains(st.text)) GoalDone(st.text);
                 _goalsDone = doneCount;
                 foreach (var st in c.steps) if (st.done) _goalsSeen.Add(st.text);
                 _objSteps.Clear();
@@ -277,6 +283,7 @@ namespace GOA.Game
 
         void Inspect(PickResult pick)
         {
+            if (_lesson == Lesson.Barrels || _lesson == Lesson.Watching) return; // one thing at a time
             if (pick.kind == PickKind.None || pick.kind == PickKind.Ground) { CloseInspector(); return; }
             _inspecting = pick;
             _inspectEvent = null;
@@ -286,12 +293,45 @@ namespace GOA.Game
             ClearTrail();
             if (pick.kind == PickKind.Citizen)
             {
-                int id = pick.id;
-                Rig.Follow = () => S.View.PositionOf(PickKind.Citizen, id, S.DisplayTime);
+                KeepInView(pick.id);
                 if (Rig.Distance > 60) Rig.Distance = 40;
             }
             RefreshInspector();
         }
+
+        Label _inspectorTitle;
+
+        /// <summary>The name of the page belongs beside the button that closes it.</summary>
+        void LiftTitle()
+        {
+            var l = _inspectorBody.childCount > 0 ? _inspectorBody[0] as Label : null;
+            if (l == null || !l.ClassListContains("h1")) { _inspectorTitle.text = ""; return; }
+            _inspectorTitle.text = l.text;
+            l.RemoveFromHierarchy();
+        }
+
+        /// <summary>The camera goes where they go; on a phone it keeps them above the page that tells about them.</summary>
+        void KeepInView(int id) =>
+            Rig.Follow = () => Rig.Above(S.View.PositionOf(PickKind.Citizen, id, S.DisplayTime), Rig.Distance, Rig.Yaw, Rig.Pitch, _root.ClassListContains("portrait") ? 0.2f : 0);
+
+        World _tallyWorld;
+        int _tallyOf = -1, _tallyAt, _tallyFalls, _tallyLaughs;
+
+        /// <summary>How often somebody has been knocked over, and laughed at.</summary>
+        void Tally(World w, int id)
+        {
+            var all = w.Ledger.Events;
+            if (_tallyWorld != w || _tallyOf != id || _tallyAt > all.Count) { _tallyWorld = w; _tallyOf = id; _tallyAt = _tallyFalls = _tallyLaughs = 0; }
+            for (; _tallyAt < all.Count; _tallyAt++)
+            {
+                var e = all[_tallyAt];
+                if (e.actors.Length == 0) continue;
+                if (ScoreKeeper.IsFall(e) && e.actors[0] == id) _tallyFalls++;
+                else if (e.type == SimEventType.Laughter && e.actors[e.actors.Length - 1] == id) _tallyLaughs++;
+            }
+        }
+
+        static string Times(int n) => n == 1 ? "once" : n == 2 ? "twice" : n + " times";
 
         void RefreshInspector()
         {
@@ -304,6 +344,7 @@ namespace GOA.Game
                 case PickKind.Building: BuildingPage(w, w.GetBuilding(_inspecting.id)); break;
                 case PickKind.Prop: PropPage(w, w.GetProp(_inspecting.id)); break;
             }
+            LiftTitle();
         }
 
         static string TraitList(Trait t)
@@ -317,30 +358,41 @@ namespace GOA.Game
         {
             var a = c.activity;
             if (a == null) return "-";
-            string place = a.nodeId >= 0 ? w.Nav.Node(a.nodeId).name : "";
-            if (place.StartsWith("Door_")) place = "home";
-            if (place.StartsWith("J_")) place = "the lanes";
+            if (w.IsDown(c)) return "Flat on the ground";
+            string node = a.nodeId >= 0 ? w.Nav.Node(a.nodeId).name : "", place = PlaceName(node);
+            string at = (place == "the lanes" || place == "the pasture" || place == "the orchard" || place.EndsWith("field") ? "in " : "at ") + place;
             return a.kind switch
             {
-                ActivityKind.Travel => "Walking to " + place,
+                ActivityKind.Travel => place == "home" ? "Walking home" : "Walking to " + place,
                 ActivityKind.Sleep => "Asleep",
-                ActivityKind.Work => "Working at " + place,
+                ActivityKind.Work => "Working " + at,
                 ActivityKind.Play => "Playing on the green",
                 ActivityKind.Distracted => "Lost in wonder at a glimmer",
                 ActivityKind.FightFire => "Fighting a fire!",
+                ActivityKind.Flee => "Running away!",
                 ActivityKind.OffMap => "Away beyond the pass",
                 ActivityKind.Trade => "Trading at the market",
-                ActivityKind.Socialize => "Chatting at " + place,
-                ActivityKind.Study => "Learning at " + place,
+                ActivityKind.Socialize => "Chatting " + at,
+                ActivityKind.Study => "Learning " + at,
                 ActivityKind.Build => "Building",
                 ActivityKind.Pray => "Praying at the chapel",
                 ActivityKind.Recover => "Recovering at home",
                 ActivityKind.Fetch => "Carrying water from the river",
                 ActivityKind.Festival => "At the festival",
-                ActivityKind.Eat => "Eating" + (place == "Tavern" ? " at the tavern" : ""),
-                _ => "Idling at " + place
+                ActivityKind.Eat => "Eating" + (node == "Tavern" ? " at the tavern" : ""),
+                _ => "Standing about " + at
             };
         }
+
+        /// <summary>What people call it: the names in the layout are for the code.</summary>
+        static string PlaceName(string node) => node.StartsWith("Door_") ? "home" : node.StartsWith("J_") ? "the lanes" : node switch
+        {
+            "Well" => "the well", "Market" => "the market", "Green" => "the green", "Tavern" => "the tavern", "Chapel" => "the chapel", "Forge" => "the forge", "Granary" => "the granary",
+            "Barn" => "the barn", "Workshop" => "the workshop", "ElderHall" => "the Moot Hall", "FieldW" => "the west field", "FieldE" => "the east field", "FieldS" => "the south field",
+            "Pasture" => "the pasture", "Riverbank" => "the river", "ForestCamp" => "the forest camp", "MillSite" => "the water mill", "Orchard" => "the orchard",
+            "BridgeW" => "the bridge", "BridgeE" => "the bridge", "EastGate" => "the east road", "Hill" => "the hill", "ClockSite" => "the clock tower", "Library" => "the library",
+            _ => "the village",
+        };
 
         void Bar(VisualElement parent, string label, float v, Color c)
         {
@@ -358,15 +410,16 @@ namespace GOA.Game
             b.Add(L(c.Name, "h1"));
             int age = c.AgeYears(w.Time);
             b.Add(L($"{World.OccupationName(c.occupation)} · {age} years{(c.alive ? "" : " · died")}{(c.id == w.ElderId ? " · ELDER" : "")}", "gold"));
-            b.Add(L(Doing(w, c), "small"));
             // who they love: what Beckon needs for a romance
             var spouse = c.spouseId >= 0 ? w.GetCitizen(c.spouseId) : null;
             Citizen sweetheart = null;
             foreach (var r in c.relations.Values) if (r.kind == RelationKind.Courting) { sweetheart = w.GetCitizen(r.otherId); break; }
-            string heart = spouse != null ? $"Married to {spouse.Name}" : sweetheart != null ? $"Courting {sweetheart.Name}" : age >= 16 ? "Single" : "";
-            if (heart != "") b.Add(L(heart, "small"));
+            string heart = spouse != null ? $"Married to {spouse.Name}" : sweetheart != null ? $"Courting {sweetheart.Name}" : age >= World.GrownUp ? "Single" : "";
+            b.Add(L(Doing(w, c) + (heart != "" ? "  ·  " + heart : ""), "small"));
+            Tally(w, c.id);
+            b.Add(L(_tallyFalls == 0 ? "Has never been knocked over. So far." : "Knocked over " + Times(_tallyFalls) + (_tallyLaughs > 0 ? ", laughed at " + Times(_tallyLaughs) + "." : "."), "small"));
             if (c.offMapResident && c.cargo != "") b.Add(L($"Carrying today: {c.cargo}", "small"));
-            if (!string.IsNullOrEmpty(c.goal)) b.Add(L("Dreams of: " + c.goal, "small"));
+            if (!string.IsNullOrEmpty(c.goal)) b.Add(L($"Dreams of: {char.ToLowerInvariant(c.goal[0])}{c.goal.Substring(1)}", "small"));
             var tags = new VisualElement(); tags.AddToClassList("row"); tags.AddToClassList("wrap");
             foreach (var part in TraitList(c.traits).Split(',')) tags.Add(L(part.Trim(), "tag"));
             foreach (var m in c.marks.Keys) if (m.StartsWith("spark:")) tags.Add(L("Spark: " + m.Substring(6), "tag"));
@@ -397,7 +450,7 @@ namespace GOA.Game
                 b.Add(row);
             }
             if (c.memories.Count == 0) b.Add(L("Nothing remarkable has happened to them. Yet.", "tiny"));
-            b.Add(Btn("Follow with the camera", () => { int id = c.id; Rig.Follow = () => S.View.PositionOf(PickKind.Citizen, id, S.DisplayTime); Rig.Distance = 22; }, "btn-ghost"));
+            b.Add(Btn("Follow with the camera", () => { KeepInView(c.id); Rig.Distance = 22; }, "btn-ghost"));
         }
 
         void BuildingPage(World w, Building bl)
@@ -405,13 +458,31 @@ namespace GOA.Game
             if (bl == null) return;
             var b = _inspectorBody;
             b.Add(L(bl.name, "h1"));
-            string state = bl.destroyed ? "Ruined" : bl.buildProgress < 1 ? $"Under construction · {(int)(bl.buildProgress * 100)}%" : "Standing";
-            b.Add(L($"{bl.type} · {state}", "gold"));
-            string[] tiers = { "Thatch and wattle", "Timber frame", "Dressed stone", "Brick", "Industrial brick" };
-            if (bl.type == BuildingType.House) b.Add(L("Architecture: " + tiers[Mathf.Clamp(bl.tier, 0, 4)], "small"));
+            string[] tiers = { "Thatch, wattle and good intentions.", "Timber frame. It creaks at night.", "Dressed stone. Somebody is doing well.", "Brick, and very proud of it.", "Brick, soot and a slate roof." };
+            string state = bl.destroyed ? "In ruins. People still walk round it." : bl.buildProgress < 1 ? $"Being built: {(int)(bl.buildProgress * 100)}% done." : bl.type switch
+            {
+                BuildingType.House => tiers[Mathf.Clamp(bl.tier, 0, 4)],
+                BuildingType.Well => "Everybody comes past here at least once a day.",
+                BuildingType.Market => "Full before noon. A good place for accidents.",
+                BuildingType.Tavern => "Warm and loud after dark. The barrels are kept outside.",
+                BuildingType.Chapel => "Weddings, funerals, and a bell that carries to the last field.",
+                BuildingType.Forge => "Hot iron and loose sparks. A gust here can travel.",
+                BuildingType.Granary => "Everything there is to eat until the next harvest.",
+                BuildingType.Barn => "Hay, animals, and a door that never quite shuts.",
+                BuildingType.Workshop => "Where the tinkerer keeps the half-finished ideas.",
+                BuildingType.ElderHall => "Where the Elder listens and everybody else argues.",
+                BuildingType.Haystack => "Soft to land on. Burns very well.",
+                BuildingType.Mill => "Turns grain into flour, and flour into clouds.",
+                BuildingType.Windmill => "Grinds the grain whenever the wind agrees.",
+                BuildingType.ClockTower => "Now everybody knows exactly how late they are.",
+                BuildingType.Library => "Books, and people who say hush.",
+                BuildingType.Wall => "Built after the last thing that went wrong.",
+                _ => "",
+            };
+            if (state != "") b.Add(L(state, "small"));
             var fire = w.FireAt(bl.id);
             if (fire != null) b.Add(L($"ON FIRE · intensity {(int)(fire.intensity * 100)}% · {fire.firefighters} with buckets", "gold"));
-            if (bl.flammable && !(bl.type == BuildingType.House && bl.tier >= 2)) b.Add(L("Flammable - embers on the wind could catch here.", "tiny"));
+            if (bl.flammable && !(bl.type == BuildingType.House && bl.tier >= 2)) b.Add(L("Catches fire easily.", "tiny"));
             if (bl.type == BuildingType.House)
             {
                 b.Add(L("RESIDENTS", "h2"));
@@ -442,6 +513,13 @@ namespace GOA.Game
                 PropType.Pebble => "A small stone by the road. Nudge it into someone's path and see who stumbles.",
                 PropType.Lantern => p.state == 0 ? "Lit from dusk until after midnight. A nudge would bring it down - burning, if it's lit." : "It has fallen.",
                 PropType.Cart => p.state == 0 ? "Parked on the slope above the chapel lane, held by one wooden chock." : "It has already rolled.",
+                PropType.Beehive => "Very full, and very cross. A push sends the bees after whoever is near.",
+                PropType.Barrels => "Stacked by an optimist. A push sends them rolling down the lane.",
+                PropType.GoatGate => "The only thing between four goats and the village. They go after people.",
+                PropType.ChapelBell => "One pull on the rope and everybody comes to see what is wrong.",
+                PropType.Laundry => "Clean sheets, loosely pegged. In a breeze they look a lot like ghosts.",
+                PropType.MelonStall => "Round things on a slope. What could happen?",
+                PropType.ShopSign => p.state == 1 ? "One nail left. It is waiting for somebody to walk underneath." : p.state == 2 ? "Down at last." : "Two nails, right at head height. Push one out, and the next to walk underneath will know about it.",
                 PropType.GroundItem => "Dropped and waiting to be found. Who finds it - and what they are like - decides what happens next.",
                 _ => ""
             };
@@ -451,7 +529,9 @@ namespace GOA.Game
                 var ev = w.Ledger.Get(p.causeEventId);
                 if (ev != null) { b.Add(L("HOW IT GOT HERE", "h2")); b.Add(Btn(ev.title, () => ShowEvent(ev), "btn-ghost")); }
             }
-            if (p.nudgeable) b.Add(Btn("Nudge it", () => { PC.Select(PowerType.Nudge); RefreshPowers(); }, "btn-primary"));
+            if (World.IsToy(p.type) && p.state != 0) b.Add(L("It has just gone off. Somebody will put it right soon.", "small"));
+            else if (World.IsToy(p.type)) b.Add(Btn("Push it", () => PC.Push(p), "btn-primary"));
+            else if (p.nudgeable) b.Add(Btn("Nudge it", () => { PC.Select(PowerType.Nudge); RefreshPowers(); }, "btn-primary"));
         }
 
         /// <summary>The causal chain of an event, as an inspector page plus a glowing trail in the world.</summary>
@@ -472,38 +552,40 @@ namespace GOA.Game
             else if (!e.IsIntervention) b.Add(L("This happened without your touch.", "tiny"));
 
             var chain = w.Ledger.PrimaryChain(e.id);
-            b.Add(L("HOW IT CAME TO PASS", "h2"));
-            foreach (var c in chain)
+            if (chain.Count > 1) b.Add(L("HOW IT CAME TO PASS", "h2"));
+            if (chain.Count > 1) foreach (var c in chain)
             {
                 var node = new VisualElement(); node.AddToClassList("chain-node");
                 if (c.IsIntervention) node.AddToClassList("chain-root");
                 node.Add(L(c.title, c.id == e.id ? "gold" : "small"));
-                node.Add(L(SimTime.FormatShort(c.time), "tiny"));
+                node.Add(L(When(c.time, e.time), "tiny"));
                 var cc = c;
                 node.RegisterCallback<ClickEvent>(_ => { if (cc.id != e.id) ShowEvent(cc); });
                 b.Add(node);
             }
-            var desc = w.Ledger.Descendants(e.id).Where(d => d.magnitude >= 2).Take(6).ToList();
+            var desc = CameOf(w, e, 6, out int all);
             if (desc.Count > 0)
             {
-                b.Add(L("WHAT IT LED TO", "h2"));
+                b.Add(L("WHAT CAME OF IT", "h2"));
                 foreach (var d in desc)
                 {
                     var dd = d;
-                    var row = Row(L(d.title, "small"), Spacer(), L(SimTime.FormatShort(d.time), "tiny"));
+                    var row = Row(L(d.title, "small"), Spacer(), L(When(d.time, e.time), "tiny"));
                     row.AddToClassList("chron-row");
                     row.RegisterCallback<ClickEvent>(_ => ShowEvent(dd));
                     b.Add(row);
                 }
+                if (all > desc.Count) b.Add(L(all - desc.Count == 1 ? "and one thing more" : "and " + N(all - desc.Count) + " things more", "tiny"));
             }
             int fullAncestry = w.Ledger.Ancestry(e.id).Count;
             var actions = new VisualElement(); actions.AddToClassList("row"); actions.AddToClassList("wrap");
             if (e.hasPos) actions.Add(Btn("Show me", () => Rig.FocusOn(TerrainBuilder.Ground(e.pos), 28, 1.4f), "btn-ghost"));
             if (S.Mode == SessionMode.Playing) actions.Add(Btn("Replay", () => Veil("Rewinding time", S.ReplaySteps(e)), "btn-ghost"));
-            if (S.Mode == SessionMode.Playing) actions.Add(Btn("Branch from before", () => Veil("Splitting the timeline", S.BranchSteps(Math.Max(World.StartTime, e.time - SimTime.Hour))), "btn-ghost"));
+            if (S.Mode == SessionMode.Playing) actions.Add(Btn("What if...", () => Veil("Splitting the timeline", S.BranchSteps(Math.Max(World.StartTime, e.time - SimTime.Hour))), "btn-ghost"));
             if (fullAncestry > chain.Count - 1 || e.roots.Length > 0)
                 actions.Add(Btn("Historical Insight (ad)", () => Rewarded(Placements.HistoricalInsight, () => Insight(e)), "btn-ad"));
             b.Add(actions);
+            LiftTitle();
             ShowTrail(chain);
             S.Timeline?.AddBookmark(e);
         }

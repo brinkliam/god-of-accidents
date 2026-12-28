@@ -1,0 +1,1020 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using GOA.Services;
+using GOA.Sim;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace GOA.Game
+{
+    /// <summary>A ring that fills up.</summary>
+    public sealed class Gauge : VisualElement
+    {
+        float _value = -1;
+        public Color Full = new Color(0.98f, 0.77f, 0.36f), Empty = new Color(1, 1, 1, 0.14f);
+
+        public float Value
+        {
+            set
+            {
+                value = Mathf.Clamp01(value);
+                if (Mathf.Abs(value - _value) < 0.004f) return;
+                _value = value;
+                MarkDirtyRepaint();
+            }
+        }
+
+        public Gauge()
+        {
+            pickingMode = PickingMode.Ignore;
+            style.position = Position.Absolute;
+            style.left = 0; style.top = 0; style.right = 0; style.bottom = 0;
+            generateVisualContent += Draw;
+        }
+
+        void Draw(MeshGenerationContext ctx)
+        {
+            var p = ctx.painter2D;
+            var c = contentRect.center;
+            float r = Mathf.Min(contentRect.width, contentRect.height) * 0.5f - 4f;
+            if (r < 4) return;
+            p.lineWidth = 5; p.lineCap = LineCap.Round;
+            p.strokeColor = Empty;
+            p.BeginPath(); p.Arc(c, r, 0, 360); p.Stroke();
+            if (_value < 0.01f) return;
+            p.strokeColor = Full;
+            p.BeginPath(); p.Arc(c, r, -90, -90 + 359.9f * _value); p.Stroke();
+        }
+    }
+
+    /// <summary>
+    /// The playful half of the interface: points and runs, comic words, gold numbers over the toys, the miracle bar,
+    /// wishes, today's tasks and gift, ranks, and the guided first prank.
+    /// </summary>
+    public sealed partial class UIRoot
+    {
+        VisualElement _rank, _rankFill, _rankDot, _run, _runLeft, _miracle, _wish, _pick, _todayPane, _todayRows, _wishCard;
+        Label _rankTitle, _rankPoints, _runTimes, _runCount, _runTotal, _miracleName, _wishName, _todayHead, _menuRank;
+        Gauge _miracleGauge;
+        UIIcon _miracleIcon;
+        Button _todayBtn;
+        readonly List<Button> _night = new List<Button>();
+        VisualElement[] _hudBlocks;
+        PowerType _favourite = PowerType.FrogRain;
+        float _runOverUntil, _runBump = 9, _shownPoints = -1;
+        int _shownCombo;
+        string _todaySig = "";
+
+        static string N(long n) => n.ToString("N0", CultureInfo.InvariantCulture);
+
+        static VisualElement Div(params string[] classes)
+        {
+            var v = new VisualElement();
+            foreach (var c in classes) v.AddToClassList(c);
+            return v;
+        }
+
+        // ------------------------------------------------------------------ building it
+
+        void BuildPlay()
+        {
+            // the player's standing, top right: tap it for ranks, records, tasks and the gift
+            _rank = Div("rank");
+            _rankTitle = L("", "rank-title"); _rankPoints = L("", "rank-points");
+            _rank.Add(Row(_rankTitle, Spacer(), _rankPoints));
+            var track = Div("rank-track"); _rankFill = Div("rank-fill"); track.Add(_rankFill);
+            _rank.Add(track);
+            _rankDot = Div("rank-dot"); _rankDot.pickingMode = PickingMode.Ignore;
+            _rank.Add(_rankDot);
+            _rank.RegisterCallback<ClickEvent>(_ => { Audio?.Ui("select"); ShowMischief(); });
+            _hud.Add(_rank);
+
+            // the run of mishaps
+            _run = Div("run"); _run.pickingMode = PickingMode.Ignore;
+            _runTimes = L("", "run-times"); _runCount = L("", "run-count"); _runTotal = L("", "run-total");
+            var words = Div("run-words"); words.Add(_runCount); words.Add(_runTotal);
+            _run.Add(RowOf("run-row", _runTimes, words));
+            var left = Div("run-track"); _runLeft = Div("run-left"); left.Add(_runLeft);
+            _run.Add(left);
+            _run.Query<VisualElement>().ForEach(v => v.pickingMode = PickingMode.Ignore);
+            _hud.Add(_run);
+            Show(_run, false);
+
+            // miracles and wishes are two more orbs: at the ends of the power bar, or above it on a phone held upright
+            var bar = _hud.Q(className: "powerbar");
+            _miracle = Div("power", "orb-miracle");
+            _miracleGauge = new Gauge(); _miracle.Add(_miracleGauge);
+            _miracleIcon = new UIIcon("frog", 34); _miracle.Add(_miracleIcon);
+            _miracleName = L("Miracle", "power-name"); _miracle.Add(_miracleName);
+            _miracle.RegisterCallback<ClickEvent>(_ => { Audio?.Ui("select"); TapMiracle(); });
+            bar.Add(_miracle);
+            _wish = Div("power", "orb-wish");
+            _wish.Add(new UIIcon("wish", 32));
+            _wishName = L("", "power-name"); _wish.Add(_wishName);
+            _wish.RegisterCallback<ClickEvent>(_ =>
+            {
+                Audio?.Ui("select");
+                if (_wishCard?.parent != null) _wishCard.RemoveFromHierarchy();
+                else if (S.Wishes.Current != null) { ClosePick(); ClearCards(); ShowWishCard(S.Wishes.Current, 20f); }
+            });
+            bar.Insert(0, _wish);
+            Show(_wish, false);
+
+            // hurry through the night
+            foreach (var home in new[] { _hud.Q(className: "pbar-row"), _hud.Q(className: "timebar") })
+            {
+                var b = IconBtn("moon", () => { S.SkipNight(); }, "Skip to the morning", 18, home.ClassListContains("pbar-row") ? "pbtn" : "timebtn", "btn-night");
+                home.Insert(home.ClassListContains("pbar-row") ? home.childCount : 0, b);
+                _night.Add(b);
+                Show(b, false);
+            }
+
+            // today's tasks share the side column with the goals and the chronicle
+            _todayPane = Div("pane-today"); _todayPane.pickingMode = PickingMode.Ignore;
+            var today = Panel("objective");
+            _todayHead = L("", "h2"); today.Add(_todayHead);
+            _todayRows = new VisualElement(); today.Add(_todayRows);
+            _todayBtn = Btn("", () => { if (!Profile.Data.giftTaken) ShowGift(); else OpenChest(); }, "btn-primary", "btn-wrap");
+            today.Add(_todayBtn);
+            _todayPane.Add(today);
+            _hudBlocks = new[] { _hud.Q(className: "leftcol"), _hud.Q(className: "powerbar"), _hud.Q(className: "topbar"), _hud.Q(className: "pbar"), _stack };
+            var column = _hud.Q(className: "leftcol");
+            column.Insert(column.IndexOf(_hud.Q(className: "pane-chron")), _todayPane);
+
+            _arrow = new UIIcon("arrow", 64) { Tint = new Color(1f, 0.82f, 0.4f) };
+            _arrow.style.position = Position.Absolute; _arrow.style.left = 0; _arrow.style.top = 0;
+            _arrow.usageHints = UsageHints.DynamicTransform;
+            _bannerLayer.Add(_arrow);
+            Show(_arrow, false);
+
+            // a press anywhere else puts the list of miracles away
+            _root.RegisterCallback<PointerDownEvent>(e =>
+            {
+                if (_pick == null || !(e.target is VisualElement v) || _pick.Contains(v) || _miracle.Contains(v) || v == _pick || v == _miracle) return;
+                ClosePick();
+            }, TrickleDown.TrickleDown);
+
+            S.Score.OnPoints += Scored;
+            S.Score.OnRun += RunOver;
+            _rankShown = Profile.Rank;
+            S.Score.OnRank += r => { if (_rankShown >= r) _rankShown = r - 1; Soon("rank", Weight.Rank, 3.6f, 600f, RankCard); };
+            S.Score.OnCharged += () => { if (S.Mode == SessionMode.Playing && S.World.Mischief && _lesson == Lesson.None) { Audio?.Ui("charged"); if (_rankShown >= Profile.Rank) Toast("A miracle is ready."); } };
+            S.Wishes.OnWish += w => Soon("wish", Weight.Wish, 9f, 20f, () => { if (S.Wishes.Current != w) return null; Audio?.Ui("pop"); return ShowWishCard(w, 9f); });
+            S.Wishes.OnGranted += WishGranted;
+            S.OnWelcomeBack += WelcomeBack;
+            S.OnActed += LessonActed;
+            S.OnPaper += MorningPaper;
+            Today.OnTaskDone += TaskDone;
+            Today.OnAllDone += AllTasksDone;
+            Today.Roll();
+        }
+
+        void OnDestroy()
+        {
+            Today.OnTaskDone -= TaskDone;
+            Today.OnAllDone -= AllTasksDone;
+            Profile.Save();
+        }
+
+        void TaskDone(Today.Task t) { Audio?.Ui("codex"); Toast("Task done: " + t.text); }
+        void AllTasksDone() => Toast("All three tasks done. Today's chest is yours to open.");
+
+        // ------------------------------------------------------------------ every frame
+
+        /// <summary>Where a point in the world is on a layer of the interface; null when it is behind the camera.</summary>
+        Vector2? OnLayer(VisualElement layer, Vector3 world)
+        {
+            if (Rig == null || Rig.Cam == null || _root.panel == null) return null;
+            var sp = Rig.Cam.WorldToScreenPoint(world);
+            if (sp.z < 0.1f) return null;
+            var p = RuntimePanelUtils.ScreenToPanel(_root.panel, new Vector2(sp.x, Frame.Height - sp.y));
+            var at = layer.layout.position;
+            return float.IsNaN(at.x) ? p : p - at;
+        }
+
+        bool Playing => S.Mode == SessionMode.Playing && S.World != null;
+
+        void TickPlay()
+        {
+            float now = Time.unscaledTime;
+            bool playing = Playing, mischief = playing && S.World.Mischief;
+            TickWords();
+            TickBadges(mischief && _modal.childCount == 0 && !_timelineOpen && !S.Busy && (!PC.Active.HasValue || PC.Active == PowerType.Nudge));
+            TickLesson();
+            TickPaper();
+
+            Show(_rank, playing);
+            Show(_miracle, mischief);
+            var wish = mischief && _lesson == Lesson.None ? S.Wishes.Current : null;
+            Show(_wish, wish != null);
+            S.View.Wisher = wish?.wisher ?? -1;
+            if (wish == null && _wishCard != null) { _wishCard.RemoveFromHierarchy(); _wishCard = null; }
+            if (!playing) { Show(_run, false); if (_pick != null) ClosePick(); return; }
+
+            RefreshTicketSoon();
+
+            // points roll up to their new value
+            long points = Profile.Data.points;
+            if (_shownPoints < 0 || _shownPoints > points) _shownPoints = points;
+            _shownPoints = Mathf.MoveTowards(_shownPoints, points, Mathf.Max(60f, (points - _shownPoints) * 3f) * Time.unscaledDeltaTime);
+            _rankPoints.text = N((long)Mathf.Round(_shownPoints));
+            _rankTitle.text = Profile.Title(Profile.Rank);
+            _rankFill.style.width = new Length(Profile.RankProgress * 100, LengthUnit.Percent);
+            Show(_rankDot, Profile.Data.guided && (!Profile.Data.giftTaken || Today.ChestReady));
+
+            // the run: live while it lasts, then what it came to
+            int combo = S.Score.Combo;
+            bool over = combo < 2 && now < _runOverUntil;
+            Show(_run, combo >= 2 || over);
+            if (combo >= 2)
+            {
+                _run.RemoveFromClassList("run-over");
+                _runTimes.text = "x" + S.Score.Multiplier;
+                _runCount.text = combo + " in a row";
+                _runTotal.text = "+" + N(S.Score.RunPoints);
+                _runLeft.style.width = new Length(S.Score.Left * 100, LengthUnit.Percent);
+                for (int i = 1; i <= 4; i++) _run.EnableInClassList("run-" + i, Mathf.Min(4, S.Score.Multiplier) == i);
+            }
+            _runBump += Time.unscaledDeltaTime;
+            float s = GameSettings.ReduceMotion ? 1 : 1 + 0.22f * Mathf.Exp(-_runBump * 9f) * Mathf.Cos(_runBump * 22f);
+            _run.style.scale = new Scale(new Vector3(s, s, 1));
+
+            if (mischief)
+            {
+                bool ready = S.Score.Charged, armed = PC.Active.HasValue && World.IsMiracle(PC.Active.Value);
+                _miracleGauge.Value = Profile.Data.charge;
+                _miracle.EnableInClassList("orb-ready", ready);
+                _miracle.EnableInClassList("power-on", armed);
+                _miracleName.text = armed ? "Aim" : ready ? "Ready!" : "Miracle";
+                string icon = Miracles.Of(armed ? PC.Active.Value : _favourite).icon;
+                if (_miracleIcon.Kind != icon) _miracleIcon.Set(icon);
+                float beat = ready && !armed && !GameSettings.ReduceMotion ? 1 + Mathf.Sin(now * 5f) * 0.05f : 1;
+                if (!armed) _miracle.style.scale = new Scale(new Vector3(beat, beat, 1)); else _miracle.style.scale = StyleKeyword.Null;
+            }
+            if (wish != null)
+            {
+                _wishName.text = S.World.GetCitizen(wish.wisher)?.firstName ?? "Wish";
+                _wish.EnableInClassList("power-on", _wishCard?.parent != null);
+            }
+            double hour = SimTime.HourOfDay((long)S.DisplayTime);
+            bool night = (hour >= 21.5 || hour < 5.5) && _lesson == Lesson.None;
+            foreach (var b in _night) { Show(b, night || S.SkippingNight); b.EnableInClassList("btn-on", S.SkippingNight); }
+            TickBedtime(night && mischief);
+
+            // pop-ups at the bottom are one column that never overlaps itself; short messages go on top of it
+            if (_root.ClassListContains("portrait"))
+            {
+                float h = Reading ? _inspector.layout.height + 14 : _stack.layout.height;   // an open card hides the pop-ups
+                _toasts.style.bottom = _safeBottom + 176 + (float.IsNaN(h) ? 0 : h);
+            }
+        }
+
+        float _ticketTick;
+        void RefreshTicketSoon()
+        {
+            if (Time.unscaledTime < _ticketTick || !_root.ClassListContains("compact") || S.Challenge == null || S.World == null) return;
+            _ticketTick = Time.unscaledTime + 0.25f;
+            RefreshTicket();
+        }
+
+        /// <summary>The parts that need no more than a few looks a second.</summary>
+        void RefreshPlay()
+        {
+            if (!Playing) return;
+            // on a phone held sideways the page about someone needs the place of the rank
+            _root.EnableInClassList("inspecting", _inspector.style.display == DisplayStyle.Flex);
+            var d = Profile.Data;
+            string sig = $"{d.day}|{d.progress[0]}|{d.progress[1]}|{d.progress[2]}|{d.giftTaken}|{d.chestTaken}|{d.guided}";
+            if (sig == _todaySig) return;
+            _todaySig = sig;
+            var tasks = Today.Tasks;
+            int done = 0;
+            _todayRows.Clear();
+            for (int i = 0; i < 3; i++) { if (d.progress[i] >= tasks[i].need) done++; _todayRows.Add(TaskRow(tasks[i], d.progress[i])); }
+            _todayHead.text = $"TODAY  ·  {done}/3";
+            Show(_todayBtn, d.guided && (!d.giftTaken || Today.ChestReady));
+            _todayBtn.text = !d.giftTaken ? "Today's gift" : "Open the chest";
+        }
+
+        static VisualElement TaskRow(Today.Task t, int have)
+        {
+            bool done = have >= t.need;
+            var ic = new UIIcon(done ? "check" : "dotEmpty", 14) { Tint = done ? new Color(0.6f, 0.95f, 0.55f) : new Color(1, 1, 1, 0.5f) };
+            var text = L(" " + t.text, done ? "small" : "tiny"); text.style.flexShrink = 1;
+            var row = Row(ic, text, Spacer(), L(done ? "" : N(have) + "/" + N(t.need), "tiny", "gold"));
+            row.style.flexShrink = 0;
+            return row;
+        }
+
+        // ------------------------------------------------------------------ comic words
+
+        sealed class Word { public Label e; public Vector3 at; public float born, life, lift; public Rect place; }
+        readonly List<Word> _words = new List<Word>();
+        readonly Stack<Label> _spareWords = new Stack<Label>();
+        float _wordNext;
+
+        static string One(int id, params string[] of) => of[Mathf.Abs(id) % of.Length];
+
+        /// <summary>What it sounded like, in the letters of a comic strip.</summary>
+        static string Sounds(SimEvent e)
+        {
+            switch (e.look)
+            {
+                case Look.Fly: return One(e.id, "WHEEE!", "YAHOO!", "UP WE GO!");
+                case Look.Bonk: return One(e.id, "BONK!", "TOK!", "DONK!");
+                case Look.Butt: return One(e.id, "BAAAM!", "BUTTED!");
+                case Look.Slip: return One(e.id, "WHOOPS!", "SLIIIP!");
+                case Look.Fall: return One(e.id, "OOF!", "THUMP!", "SPLAT!", "OUCH!");
+                case Look.Sheet: return "BOO!";
+                case Look.Bees: return "BZZZ!";
+                case Look.Frog: return "RIBBIT!";
+                case Look.Bell: return "DONG!";
+                case Look.Dance: return "DANCE!";
+                case Look.Wonder: return "OOOH!";
+                case Look.Laugh: return "HA HA!";
+            }
+            switch (e.type)
+            {
+                case SimEventType.Strike: return e.title.Contains("sweep") ? "CLEAN SWEEP!" : "STRIKE!";
+                case SimEventType.Trip: return One(e.id, "OOPS!", "OOF!");
+                case SimEventType.Laughter: return "HA HA!";
+                case SimEventType.Quarrel: case SimEventType.Brawl: return "HEY!";
+                case SimEventType.Panic: return "EEEK!";
+                case SimEventType.FireStarted: return "FIRE!";
+                case SimEventType.CartRoll: return "LOOK OUT!";
+                case SimEventType.Meeting: case SimEventType.Friendship: return "HELLO!";
+                case SimEventType.Courtship: case SimEventType.Marriage: return "AWWW!";
+                case SimEventType.Spark: return "AHA!";
+                case SimEventType.WellBroken: case SimEventType.BuildingDestroyed: return "CRASH!";
+                default: return "";
+            }
+        }
+
+        void Say(Vector3 at, string word, string under, string look, float life)
+        {
+            if (_words.Count >= 7) { Retire(_words[0]); _words.RemoveAt(0); }
+            var l = _spareWords.Count > 0 ? _spareWords.Pop() : new Label { pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicTransform };
+            l.ClearClassList();
+            l.AddToClassList("word"); l.AddToClassList(look);
+            l.text = word.Length > 0 && under.Length > 0 ? word + "\n<size=68%>" + under + "</size>" : word + under;
+            l.style.opacity = 0;
+            if (l.parent == null) _floating.Add(l);
+            _words.Add(new Word { e = l, at = at, born = Time.unscaledTime, life = life });
+        }
+
+        void Retire(Word w) { w.e.RemoveFromHierarchy(); _spareWords.Push(w.e); }
+
+        void TickWords()
+        {
+            float now = Time.unscaledTime;
+            bool hide = _modal.childCount > 0 || _timelineOpen || S.Mode == SessionMode.Menu;
+            var area = _floating.layout;
+            bool upright = _root.ClassListContains("portrait");
+            float top = upright ? 118 : 104, bottom = area.height - (upright ? 176 : 112);
+            for (int i = _words.Count - 1; i >= 0; i--)   // the newest has its place first
+            {
+                var w = _words[i];
+                float t = now - w.born, u = t / w.life;
+                if (u >= 1 || S.Mode == SessionMode.Menu) { Retire(w); _words.RemoveAt(i); continue; }
+                var p = hide ? null : OnLayer(_floating, w.at);
+                var size = w.e.layout.size;
+                w.place = default;
+                // far outside the picture there is nothing to put a word to
+                if (!p.HasValue || float.IsNaN(size.x) || size.x < 1 || p.Value.x < -70 || p.Value.x > area.width + 70 || p.Value.y < -40 || p.Value.y > area.height + 90) { w.e.style.opacity = 0; continue; }
+                float rise = GameSettings.ReduceMotion ? 0 : 46f * (1 - Mathf.Pow(1 - u, 2.2f));
+                float pop = GameSettings.ReduceMotion ? 1 : t < 0.11f ? Mathf.Lerp(0.35f, 1.24f, t / 0.11f) : 1 + 0.24f * Mathf.Exp(-(t - 0.11f) * 14f);
+                // whole words only, between the bars at the top and the bottom
+                var at = new Rect(Mathf.Clamp(p.Value.x - size.x * 0.5f, 6, Mathf.Max(6, area.width - size.x - 6)), Mathf.Clamp(p.Value.y - size.y - rise, top, Mathf.Max(top, bottom - size.y)), size.x, size.y);
+                // and one above the other, never through each other
+                float lift = 0;
+                for (int k = i + 1; k < _words.Count; k++)
+                {
+                    var o = _words[k].place;
+                    var mine = new Rect(at.x, at.y - lift, at.width, at.height);
+                    if (o.width > 0 && mine.Overlaps(o)) lift += mine.yMax - o.yMin - size.y * 0.18f;
+                }
+                w.lift = t < 0.02f ? lift : Mathf.Lerp(w.lift, lift, 1 - Mathf.Exp(-Time.unscaledDeltaTime * 16f));
+                at.y -= w.lift;
+                w.place = at;
+                w.e.style.opacity = at.y < top - 30 ? 0 : Mathf.Clamp01((1 - u) * 3.2f);
+                w.e.style.translate = new Translate(at.x, at.y);
+                w.e.style.scale = new Scale(new Vector3(pop, pop, 1));
+            }
+        }
+
+        void Scored(SimEvent e, int points)
+        {
+            if (!Playing) return;
+            int n = S.Score.Combo;
+            if (n > _shownCombo) { Audio?.Combo(n); _runBump = 0; }
+            _shownCombo = n;
+            if (!e.hasPos || S.SpeedIndex > 2 || Rig.Distance > 170) return;
+            var at = TerrainBuilder.Ground(e.pos) + Vector3.up * 2.7f;
+            bool strike = e.type == SimEventType.Strike;
+            // when it rains accidents, a word for one in three says it better than a word for each
+            if (!strike && Time.unscaledTime < _wordNext) return;
+            _wordNext = Time.unscaledTime + (S.Score.Combo > 8 ? 0.34f : 0.16f);
+            Say(strike ? at + Vector3.up * 1.6f : at, Sounds(e), "+" + N(points), strike ? "word-strike" : "word-" + Mathf.Min(4, S.Score.Multiplier), strike ? 2.2f : 1.5f);
+        }
+
+        static string Praise(int n) => n >= 25 ? "CATASTROPHE!" : n >= 16 ? "MAGNIFICENT!" : n >= 10 ? "WICKED!" : n >= 6 ? "NAUGHTY!" : "NICE ONE!";
+
+        void RunOver(int n, int points)
+        {
+            _shownCombo = 0;
+            if (n < 3 || !Playing) { _runOverUntil = 0; return; }
+            _runOverUntil = Time.unscaledTime + 2.6f;
+            _runBump = 0;
+            _run.AddToClassList("run-over");
+            _runTimes.text = Praise(n);
+            _runCount.text = n + " in a row";
+            _runTotal.text = "+" + N(points);
+            if (n >= 6) Audio?.Ui("tada");
+        }
+
+        // ------------------------------------------------------------------ gold numbers over the toys
+
+        sealed class Badge { public VisualElement e; public Label n; public UIIcon tip; public Prop prop; public bool away; public int reach; }
+        readonly Dictionary<int, Badge> _badges = new Dictionary<int, Badge>();
+
+        Badge NewBadge(Prop p)
+        {
+            var b = new Badge { e = Div("badge"), n = L("", "badge-n"), tip = new UIIcon("play1", 13) { Tint = new Color(1f, 0.85f, 0.45f) }, prop = p };
+            b.e.usageHints = UsageHints.DynamicTransform;
+            b.n.pickingMode = PickingMode.Ignore;
+            b.tip.style.position = Position.Absolute;
+            b.e.Add(b.n); b.e.Add(b.tip);
+            b.e.RegisterCallback<ClickEvent>(_ =>
+            {
+                if (b.away) { Audio?.Ui("select"); Rig.Follow = null; Rig.FocusOn(TerrainBuilder.Ground(b.prop.pos), 42, GameSettings.ReduceMotion ? 0.01f : 0.9f); }
+                else if (S.AcceptsInput) PC.Push(b.prop);
+            });
+            _floating.Add(b.e);
+            return b;
+        }
+
+        /// <summary>
+        /// Over every toy, how many people it would catch if it went off now. The best ones that are out of view wait at
+        /// the edge of the screen: a tap takes the camera there.
+        /// </summary>
+        void TickBadges(bool on)
+        {
+            if (S.World == null) return;
+            foreach (var b in _badges.Values) if (!on || b.prop == null || !S.World.Props.Contains(b.prop)) Show(b.e, false);
+            if (!on) return;
+            var area = _floating.layout;
+            if (float.IsNaN(area.width) || area.width < 50) return;
+            bool upright = _root.ClassListContains("portrait"), compact = _root.ClassListContains("compact");
+            var inner = upright ? Rect.MinMaxRect(30, 184, area.width - 30, area.height - 214) : Rect.MinMaxRect(compact ? 36 : 372, compact ? 150 : 140, area.width - 36, area.height - 150);
+            FindCovers();
+            // on a phone held upright, cards and pages come up from the bottom: the numbers at the edge stay above them
+            if (upright) foreach (var cover in _covers) if (cover.width > area.width * 0.7f && cover.yMin > area.height * 0.35f) inner.yMax = Mathf.Min(inner.yMax, cover.yMin - 14);
+            // the two best ones that are out of view
+            int first = -1, second = -1, firstN = 2, secondN = 2;
+            foreach (var p in S.World.Props)
+            {
+                if (_lesson != Lesson.None || !World.IsToy(p.type) || World.Gathers(p.type)) continue;
+                int n = S.View.Reach(p);
+                if (n <= secondN) continue;
+                var at = OnLayer(_floating, TerrainBuilder.Ground(p.pos) + Vector3.up * (ToyView.Lift(p.type) + 1.5f));
+                if (Inside(at, area)) continue;
+                if (n > firstN) { second = first; secondN = firstN; first = p.id; firstN = n; } else { second = p.id; secondN = n; }
+            }
+            Vector2? taken = null;
+            foreach (var p in S.World.Props)
+            {
+                if (!World.IsToy(p.type)) continue;
+                if (!_badges.TryGetValue(p.id, out var b) || b.prop != p) { if (b != null) b.e.RemoveFromHierarchy(); _badges[p.id] = b = NewBadge(p); }
+                int n = S.View.Reach(p);
+                if (_lesson != Lesson.None && _lesson != Lesson.Numbers && (_lesson != Lesson.Barrels || p.id != S.FirstPrank)) n = 0;
+                b.reach = n;
+                bool crowd = World.Gathers(p.type);   // not people who go down, but people who come running
+                if (n <= (crowd ? 3 : 0)) { Show(b.e, false); continue; }
+                var top = TerrainBuilder.Ground(p.pos) + Vector3.up * (ToyView.Lift(p.type) + 1.5f);
+                var at = OnLayer(_floating, top);
+                bool inside = Inside(at, area);
+                if (!inside)
+                {
+                    if (p.id != first && p.id != second) { Show(b.e, false); continue; }
+                    var local = Rig.Cam.transform.InverseTransformPoint(top);
+                    var dir = new Vector2(local.x, -local.y);
+                    if (local.z < 0) dir = new Vector2(local.x, Mathf.Abs(local.y) + 1);   // behind the camera is towards the bottom of the picture
+                    dir.Normalize();
+                    var c = inner.center;
+                    float k = Mathf.Min(dir.x == 0 ? 9999 : inner.width * 0.5f / Mathf.Abs(dir.x), dir.y == 0 ? 9999 : inner.height * 0.5f / Mathf.Abs(dir.y));
+                    var spot = c + dir * k;
+                    if (taken.HasValue && Vector2.Distance(spot, taken.Value) < 56)
+                    {
+                        // both would sit in the same place: the second one moves along the edge
+                        if (Mathf.Abs(spot.x - inner.xMin) < 2 || Mathf.Abs(spot.x - inner.xMax) < 2) { float to = taken.Value.y + (spot.y >= taken.Value.y ? 56 : -56); spot.y = to < inner.yMin || to > inner.yMax ? 2 * taken.Value.y - to : to; }
+                        else { float to = taken.Value.x + (spot.x >= taken.Value.x ? 56 : -56); spot.x = to < inner.xMin || to > inner.xMax ? 2 * taken.Value.x - to : to; }
+                    }
+                    taken = spot;
+                    at = spot;
+                    b.tip.style.rotate = new Rotate(Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg);
+                    b.tip.style.left = 16 + dir.x * 26; b.tip.style.top = 16 + dir.y * 26;
+                }
+                b.away = !inside;
+                Show(b.tip, b.away);
+                Show(b.e, true);
+                b.n.text = n.ToString();
+                b.e.EnableInClassList("badge-hot", n >= 3 && !crowd);
+                b.e.EnableInClassList("badge-crowd", crowd);
+                b.e.EnableInClassList("badge-away", b.away);
+                float beat = n >= 3 && !crowd && !GameSettings.ReduceMotion ? 1.08f + Mathf.Abs(Mathf.Sin(Time.unscaledTime * 4.5f)) * 0.16f : 1;
+                b.e.style.translate = new Translate(at.Value.x - 23, at.Value.y - 23);
+                b.e.style.scale = new Scale(new Vector3(beat, beat, 1));
+            }
+        }
+
+        bool Inside(Vector2? at, Rect area) =>
+            at.HasValue && at.Value.x > 22 && at.Value.x < area.width - 22 && at.Value.y > 22 && at.Value.y < area.height - 30 && !Covered(at.Value);
+
+        readonly List<Rect> _covers = new List<Rect>();
+
+        /// <summary>Where the interface is right now, on the layer of the gold numbers.</summary>
+        void FindCovers()
+        {
+            _covers.Clear();
+            void Cover(VisualElement v)
+            {
+                if (v == null || v.panel == null || v.resolvedStyle.display == DisplayStyle.None) return;
+                var r = v.worldBound;
+                if (r.width < 2 || r.height < 2 || float.IsNaN(r.width)) return;
+                r.position -= _floating.worldBound.position;
+                _covers.Add(new Rect(r.x - 14, r.y - 14, r.width + 28, r.height + 28));
+            }
+            Cover(_rank); if (_run.resolvedStyle.display != DisplayStyle.None) Cover(_run);
+            Cover(_pick); Cover(_inspector);
+            foreach (var v in _hudBlocks) foreach (var ch in v.Children()) Cover(ch);
+        }
+
+        bool Covered(Vector2 p)
+        {
+            foreach (var r in _covers) if (r.Contains(p)) return true;
+            return false;
+        }
+
+        // ------------------------------------------------------------------ miracles
+
+        void TapMiracle()
+        {
+            if (_lesson == Lesson.Miracle) { if (PC.Active != PowerType.FrogRain) Arm(PowerType.FrogRain); return; }   // no list to choose from yet
+            if (PC.Active.HasValue && World.IsMiracle(PC.Active.Value)) { PC.Select(null); RefreshPowers(); return; }
+            if (_pick != null) { ClosePick(); return; }
+            int open = 0;
+            foreach (var m in Miracles.All) if (Miracles.Unlocked(m.power)) open++;
+            if (S.Score.Charged && open == 1) { Arm(Miracles.All[0].power); return; }
+            OpenPick();
+        }
+
+        void Arm(PowerType p) { _favourite = p; ClosePick(); if (PC.Active != p) PC.Select(p); RefreshPowers(); }
+
+        void OpenPick()
+        {
+            bool ready = S.Score.Charged;
+            _pick = Panel("pick");
+            _pick.Add(L(ready ? "CHOOSE A MIRACLE" : $"MIRACLE BAR  ·  {Mathf.FloorToInt(Profile.Data.charge * 100)}%", "h2"));
+            if (!ready)
+            {
+                _pick.Add(L("Every mishap you cause fills it a little.", "tiny"));
+                if (Svc.Ads.CanShow(Placements.FillMiracle, out _)) _pick.Add(Btn("Fill it now  (watch ad)", () => { ClosePick(); Rewarded(Placements.FillMiracle, () => S.Score.Charge(1)); }, "btn-ad"));
+            }
+            foreach (var m in Miracles.All)
+            {
+                bool open = Miracles.Unlocked(m.power);
+                var row = Div("pick-row");
+                row.Add(new UIIcon(open ? m.icon : "lock", 26));
+                var text = new VisualElement(); text.style.marginLeft = 10; text.style.flexShrink = 1;
+                text.Add(L(m.name, "small"));
+                if (!open) text.Add(L("Rank: " + Profile.Title(m.rank), "tiny"));
+                row.Add(text);
+                row.EnableInClassList("btn-disabled", !open || !ready);
+                var power = m.power;
+                if (open && ready) row.RegisterCallback<ClickEvent>(_ => { Audio?.Ui("select"); Arm(power); });
+                _pick.Add(row);
+            }
+            _hud.Add(_pick);
+            PopIn(_pick, 0.25f);
+        }
+
+        void ClosePick() { _pick?.RemoveFromHierarchy(); _pick = null; }
+
+        // ------------------------------------------------------------------ wishes
+
+        VisualElement ShowWishCard(Wish w, float seconds)
+        {
+            _wishCard?.RemoveFromHierarchy();
+            var c = S.World?.GetCitizen(w.wisher);
+            if (c == null || _lesson != Lesson.None) return null;
+            var card = Div("news", "news-wish");
+            card.Add(L($"{c.firstName.ToUpperInvariant()} WISHES", "news-kicker"));
+            card.Add(L("\u201C" + w.text + "\u201D", "news-title"));
+            card.Add(L(w.how, "wish-how"));
+            var row = Div("popup-actions");
+            row.Add(Btn("Show me", () => { card.RemoveFromHierarchy(); ShowMe(w); }, "btn-primary"));
+            row.Add(Btn("Another", () => { card.RemoveFromHierarchy(); S.Wishes.Dismiss(); }, "btn-ghost"));
+            row.Add(Spacer());
+            row.Add(L("+" + w.points, "wish-points"));
+            row.Add(CloseX(card));
+            card.Add(row);
+            _stack.Add(card);
+            _wishCard = card;
+            PopIn(card, 0.35f);
+            FadeOutAndRemove(card, (long)(seconds * 1000), 400);
+            return card;
+        }
+
+        /// <summary>Take the camera to what a wish is about, and hand over the right power for it.</summary>
+        void ShowMe(Wish w)
+        {
+            var world = S.World;
+            float secs = GameSettings.ReduceMotion ? 0.01f : 1.1f;
+            var toy = w.toyId >= 0 ? world.GetProp(w.toyId) : null;
+            if (toy != null) { Rig.Follow = null; Rig.FocusOn(TerrainBuilder.Ground(toy.pos), 36, secs); return; }
+            int who = w.other >= 0 ? w.other : w.wisher;
+            var c = world.GetCitizen(who);
+            if (c == null) return;
+            Rig.FocusOn(S.View.PositionOf(PickKind.Citizen, who, S.DisplayTime), 34, secs);
+            S.View.Selected = new PickResult { kind = PickKind.Citizen, id = who };
+            if (w.power.HasValue && World.IsMiracle(w.power.Value)) { if (S.Score.Charged && Miracles.Unlocked(w.power.Value)) Arm(w.power.Value); }
+            else if (w.power.HasValue && PC.Active != w.power) { PC.Select(w.power); RefreshPowers(); }
+        }
+
+        void WishGranted(Wish w)
+        {
+            _wishCard?.RemoveFromHierarchy(); _wishCard = null;
+            var c = S.World?.GetCitizen(w.wisher);
+            Audio?.Ui("charged");
+            if (c == null) return;
+            var at = S.View.PositionOf(PickKind.Citizen, c.id, S.DisplayTime);
+            Say(at + Vector3.up * 2.8f, "THANK YOU!", "+" + w.points, "word-wish", 2.4f);
+            Soon("granted", Weight.Granted, 3f, 15f, () => SlimCard("WISH GRANTED", $"{c.firstName} got what they wished for.", "+" + N(w.points), "news-granted", 3f));
+        }
+
+        // ------------------------------------------------------------------ ranks, records, tasks and gifts
+
+        int _rankShown;   // the last rank there has been a card for
+
+        /// <summary>However many ranks a good run was worth, there is one card: the title reached and every miracle on the way.</summary>
+        VisualElement RankCard()
+        {
+            int rank = Profile.Rank, from = _rankShown;
+            if (rank <= from) return null;
+            _rankShown = rank;
+            _bannerLayer.Q(className: "codex-reveal")?.RemoveFromHierarchy();
+            var wrap = Div("codex-reveal"); wrap.pickingMode = PickingMode.Ignore;
+            var card = Div("codex-card", "rank-card");
+            card.Add(L("YOU ARE NOW", "codex-kicker"));
+            card.Add(L(Profile.Title(rank), "codex-title", "rank-new"));
+            for (int r = from + 1; r <= rank; r++)
+            {
+                var m = Miracles.At(r);
+                if (!m.HasValue) continue;
+                var row = Row(new UIIcon(m.Value.icon, 38), L("  New miracle: " + m.Value.name, "news-title"));
+                row.style.marginTop = 8;
+                card.Add(row);
+                _favourite = m.Value.power;
+            }
+            card.Add(L(S.World != null && S.World.Mischief ? "Your energy is full again, and a miracle is ready." : "Your name is whispered a little louder.", "codex-blurb"));
+            _shimmer = Div("codex-shimmer"); card.Add(_shimmer);
+            card.Query<VisualElement>().ForEach(v => { if (v != card) v.pickingMode = PickingMode.Ignore; });
+            card.RegisterCallback<ClickEvent>(_ => wrap.RemoveFromHierarchy());
+            wrap.Add(card);
+            _bannerLayer.Add(wrap);
+            PopIn(card, 0.6f);
+            _shimmerStart = Time.unscaledTime + 0.35f;
+            S.View?.Celebrate(Rig.Target);
+            Audio?.Ui("rank");
+            FadeOutAndRemove(wrap, 3600, 500);
+            return wrap;
+        }
+
+        /// <summary>Everything about the player in one place: standing, tasks, gift, records and the ladder.</summary>
+        void ShowMischief()
+        {
+            if (_lesson != Lesson.None) return;
+            var dim = Modal("Your mischief", out var b, null, 520);
+            var d = Profile.Data;
+            int rank = Profile.Rank;
+            b.Add(L(Profile.Title(rank), "rank-big"));
+            var track = Div("rank-track", "rank-track-big"); var fill = Div("rank-fill"); fill.style.width = new Length(Profile.RankProgress * 100, LengthUnit.Percent); track.Add(fill);
+            b.Add(track);
+            b.Add(L($"{N(d.points)} mischief  ·  {N(Profile.PointsFor(rank + 1) - d.points)} to {Profile.Title(rank + 1)}", "small"));
+            var next = Miracles.Next;
+            if (next.HasValue) b.Add(Row(new UIIcon(next.Value.icon, 24), L($"  Next miracle: {next.Value.name}, as {Profile.Title(next.Value.rank)}", "small")));
+
+            b.Add(L("TODAY", "h2"));
+            var tasks = Today.Tasks;
+            for (int i = 0; i < 3; i++) b.Add(TaskRow(tasks[i], d.progress[i]));
+            if (Today.ChestReady) b.Add(Btn("Open the chest", () => { CloseModal(dim); OpenChest(); }, "btn-primary"));
+            else b.Add(L(d.chestTaken ? "Today's chest is open. New tasks tomorrow." : $"Do all three for a chest: +{N(Today.ChestPoints)} mischief, full energy and a miracle.", "tiny"));
+            if (!d.giftTaken) b.Add(Btn("Today's gift", () => { CloseModal(dim); ShowGift(); }, "btn-primary"));
+
+            b.Add(L("RECORDS", "h2"));
+            void Line(string what, long n) => b.Add(Row(L(what, "small"), Spacer(), L(n > 0 ? N(n) : "-", "small", "gold")));
+            Line("Best day", d.bestDay); Line("Longest run", d.bestCombo); Line("Best run", d.bestRun); Line("Villagers toppled", d.toppled); Line("Strikes", d.strikes);
+            Line("Laughs", d.laughs); Line("Wishes granted", d.wishes); Line("Miracles worked", d.miracles);
+
+            if (_paper != null && !_paper.Quiet) b.Add(Btn("Read the last paper", () => { CloseModal(dim); ShowPaper(_paper, true); }, "btn-ghost"));
+
+            b.Add(L("RANKS", "h2"));
+            for (int r = 0; r <= Mathf.Max(Profile.Ranks - 1, rank + 1); r++)
+            {
+                if (r >= Profile.Ranks && r < rank) continue;   // above the last title only the latest and the next
+                bool have = r <= rank;
+                // what lies ahead stays a surprise, except for the next step and the last
+                string name = have || r == rank + 1 || r == Profile.Ranks - 1 ? Profile.Title(r) : "?";
+                var m = Miracles.At(r);
+                var row = Row(new UIIcon(have ? "check" : "dotEmpty", 14) { Tint = have ? new Color(0.6f, 0.95f, 0.55f) : new Color(1, 1, 1, 0.4f) }, L("  " + name, have ? "small" : "tiny"), Spacer());
+                if (m.HasValue) row.Add(new UIIcon(have || r == rank + 1 ? m.Value.icon : "lock", 18));
+                row.Add(L("  " + N(Profile.PointsFor(r)), "tiny"));
+                b.Add(row);
+            }
+        }
+
+        void ShowGift()
+        {
+            if (Profile.Data.giftTaken) return;
+            var dim = Modal("Today's gift", out var b, null, 460);
+            int day = Today.GiftDay;
+            var row = Div("gift-row");
+            for (int i = 1; i <= 7; i++)
+            {
+                var pip = Div("gift-day");
+                pip.EnableInClassList("gift-past", i < day); pip.EnableInClassList("gift-now", i == day); pip.EnableInClassList("gift-big", i == 7);
+                pip.Add(L("Day " + i, "tiny"));
+                pip.Add(i < day ? new UIIcon("check", 18) { Tint = new Color(0.6f, 0.95f, 0.55f) } : new UIIcon("gift", i == 7 ? 28 : i == day ? 25 : 19) { Tint = i == 7 ? new Color(1f, 0.78f, 0.25f) : i == day ? Color.white : new Color(1, 1, 1, 0.7f) });
+                pip.Add(L("+" + N(Today.GiftOf(i)), "gift-n"));
+                row.Add(pip);
+            }
+            b.Add(row);
+            b.Add(L($"+{N(Today.GiftPoints)} mischief, full energy and a miracle to spend.", "small"));
+            b.Add(Btn("Take it", () => { CloseModal(dim); TakeGift(1); }, "btn-primary"));
+            if (Svc.Ads.CanShow(Placements.DoubleGift, out _))
+                b.Add(Btn("Double the mischief  (watch ad)", () => Rewarded(Placements.DoubleGift, () => { CloseModal(dim); TakeGift(2); }), "btn-ad"));
+            b.Add(L("There is one every day. Miss a day and it simply waits for you.", "tiny"));
+        }
+
+        void TakeGift(int times)
+        {
+            var d = Profile.Data;
+            if (d.giftTaken) return;
+            d.giftTaken = true;
+            Profile.Touch();
+            Treat("TODAY'S GIFT", Today.GiftPoints * times);
+        }
+
+        void OpenChest()
+        {
+            if (!Today.ChestReady) return;
+            Profile.Data.chestTaken = true;
+            Profile.Touch();
+            Treat("TODAY'S CHEST", Today.ChestPoints);
+        }
+
+        void Treat(string what, int points)
+        {
+            S.Score.Give(points);
+            S.Score.Charge(1);
+            if (S.World != null && !S.Timeline.Scenario.isChallenge) S.GrantEnergy(S.World.Scenario.maxEnergy, quiet: true);     // the card about the new rank says so
+            Profile.Save();
+            Audio?.Ui("coins");
+            Soon("treat", Weight.Treat, 2.6f, 20f, () => { SmallBanner(what, $"+{N(points)} mischief", "Full energy, and a miracle is ready."); S.View?.Celebrate(Rig.Target); return _bannerEl; });
+        }
+
+        /// <summary>One of the village's goals is done.</summary>
+        void GoalDone(string text)
+        {
+            int points = Profile.Prize(200);
+            S.Score.Give(points);
+            Audio?.Ui("codex");
+            Soon("goal " + text, Weight.Goal, 2.8f, 60f, () => SlimCard("GOAL REACHED", text, "+" + N(points), "news-goal", 2.8f));
+        }
+
+        // ------------------------------------------------------------------ coming back
+
+        void WelcomeBack(double hoursAway)
+        {
+            Today.Roll();
+            var d = Profile.Data;
+            if (!d.guided)
+            {
+                // somebody who knows the village from before there was anything to push
+                d.guided = true;
+                Profile.Touch();
+                GameSettings.TutorialDone = true;
+                Modal("New in Thistlewick", out var b, () => { if (!Profile.Data.giftTaken) ShowGift(); }, 480);
+                void Item(string icon, string title, string text)
+                {
+                    var words = new VisualElement(); words.style.flexShrink = 1; words.style.marginLeft = 12;
+                    words.Add(L(title, "news-title")); words.Add(L(text, "small"));
+                    var row = Row(new UIIcon(icon, 38), words); row.style.marginTop = 8; row.style.flexShrink = 0;
+                    b.Add(row);
+                }
+                Item("nudge", "Things to push", "Barrels, bees, goats, the bell, the washing line... Just tap them.");
+                Item("star", "Gold numbers", "How many people a prank would catch right now. Wait for a high one.");
+                Item("frog", "Miracles", "Trouble fills the bar on the right. Then make it rain frogs.");
+                Item("wish", "Wishes, ranks and a daily gift", "Villagers ask for things. Mischief makes you famous.");
+                var go = Btn("Let's go", () => { CloseAllModals(); if (!Profile.Data.giftTaken) ShowGift(); }, "btn-primary");
+                go.style.marginTop = 12;
+                b.Add(go);
+                return;
+            }
+            if (!d.giftTaken) ShowGift();
+        }
+
+        // ------------------------------------------------------------------ the first prank
+
+        enum Lesson { None, Barrels, Watching, Numbers, Trying, Miracle, MiracleWatching, Last }
+        Lesson _lesson;
+        float _lessonAt;
+        VisualElement _lessonCard;
+        Label _lessonText;
+        UIIcon _arrow;
+        bool _lessonRunSeen;
+
+        /// <summary>
+        /// Somebody's first game starts with their first prank: the village stands still at a moment when pushing the
+        /// barrels is sure to go well, and there is nothing else on the screen to tap.
+        /// </summary>
+        void LessonFor()
+        {
+            EndLesson();
+            if (S.Mode != SessionMode.Playing) return;
+            if (S.FirstPrank >= 0 && !Profile.Data.guided) StartLesson(Lesson.Barrels);
+        }
+
+        void StartLesson(Lesson l)
+        {
+            _lesson = l;
+            _lessonAt = Time.unscaledTime;
+            _lessonRunSeen = false;
+            _lessonCard?.RemoveFromHierarchy(); _lessonCard = null; _lessonText = null;
+            ClosePick();
+            _hud.EnableInClassList("lesson", l == Lesson.Barrels || l == Lesson.Watching || l == Lesson.Numbers || l == Lesson.Trying);
+            switch (l)
+            {
+                case Lesson.Barrels:
+                {
+                    var p = S.World.GetProp(S.FirstPrank);
+                    int n = S.World.InReach(p);
+                    // the barrels, the well they will roll to, and a house or two behind: the first picture anybody sees of the village
+                    var at = TerrainBuilder.Ground(p.pos) + new Vector3(1.2f, 0, -3.5f);
+                    var (yaw, pitch) = Rig.Clearest(at, 43, 180, 43);
+                    Rig.FocusOn(Rig.Above(at, 43, yaw, pitch, 0.08f), 43, 0.01f, yaw, pitch);
+                    Card("You are the god of accidents.", $"{(n == 1 ? "Somebody is" : n + " people are")} about to walk past those barrels. Give them a tap.", null, 40);
+                    break;
+                }
+                case Lesson.Numbers:
+                {
+                    // here they are: look at the best of them while reading about it
+                    var toy = BestToy();
+                    if (toy != null) LookAt(TerrainBuilder.Ground(toy.pos), 32, 1.3f, 0.12f);
+                    Card("That was you.", "Nobody will ever know. A gold number says how many people a prank would catch right now. Wait for a high one, then tap it.", "Next", 40, () => StartLesson(Lesson.Miracle));
+                    break;
+                }
+                case Lesson.Miracle:
+                {
+                    S.Score.Charge(1);
+                    S.SetSpeed(0);                     // nobody has to hurry, and the crowd doesn't wander off behind a roof
+                    _favourite = PowerType.FrogRain;   // whatever a good first prank may have opened already
+                    LookAt(CrowdPlace(), 40, 1.3f, 0);
+                    Rig.Follow = CrowdPlace;           // people walk on while somebody is reading
+                    Card("Trouble makes miracles.", "Every mishap fills the bar. This one is on the house: tap the frog.", null, -1);
+                    break;
+                }
+                case Lesson.Last:
+                    LookHome(1.6f);
+                    Card("You have a gift for this.", "People will ask you for things. Goals and tasks are at the top left. And there is a present for you every day.", "Play", 214, FinishLesson);
+                    break;
+            }
+        }
+
+        /// <summary>The toy that would catch the most people right now (a bell only calls them).</summary>
+        Prop BestToy()
+        {
+            Prop best = null; int most = 0;
+            foreach (var p in S.World.Props)
+            {
+                if (!World.IsToy(p.type) || World.Gathers(p.type) || p.state != 0) continue;
+                int n = S.World.InReach(p);
+                if (n > most) { most = n; best = p; }
+            }
+            return best;
+        }
+
+        Vector3 _crowdAt;
+        float _crowdNext;
+
+        /// <summary>Where most people are together right now.</summary>
+        Vector3 CrowdPlace()
+        {
+            if (Time.unscaledTime < _crowdNext) return _crowdAt;
+            _crowdNext = Time.unscaledTime + 1.2f;
+            var w = S.World;
+            var all = new List<Vec2>();
+            foreach (var c in w.Citizens) if (c.IsActive && w.IsAwakeOutside(c)) all.Add(w.PositionAt(c, S.DisplayTime));
+            float best = 0; var old = _crowdAt;
+            foreach (var a in all)
+            {
+                float n = 0, x = 0, z = 0;
+                foreach (var b in all) if (Vec2.Distance(a, b) < 9f) { n++; x += b.x; z += b.z; }
+                var mid = TerrainBuilder.Ground(new Vec2(x / n, z / n));
+                if ((mid - old).sqrMagnitude < 150f) n += 1.5f;   // no hopping about between two that are as good
+                if (n > best) { best = n; _crowdAt = mid; }
+            }
+            return _crowdAt;
+        }
+
+        /// <summary>The camera goes there from a side on which no house is in the way. <paramref name="up"/>: see CameraRig.Above.</summary>
+        void LookAt(Vector3 at, float distance, float seconds, float up)
+        {
+            var (yaw, pitch) = Rig.Clearest(at, distance, Rig.Yaw, 42);
+            Rig.FocusOn(Rig.Above(at, distance, yaw, pitch, up), distance, GameSettings.ReduceMotion ? 0.01f : seconds, yaw, pitch);
+        }
+
+        /// <summary>The square with its well, where every day begins.</summary>
+        void LookHome(float seconds)
+        {
+            Rig.Follow = null;
+            LookAt(TerrainBuilder.Ground(new Vec2(-0.5f, 2.5f)), _root.ClassListContains("portrait") ? 54 : 46, seconds, 0);
+        }
+
+        /// <param name="bottom">How far up from the bottom; less than nothing: at the top, because what is needed next is at the bottom.</param>
+        void Card(string title, string text, string button, float bottom, Action then = null)
+        {
+            var c = Panel("lesson-card");
+            bool upright = _root.ClassListContains("portrait");
+            if (bottom < 0) c.style.top = upright ? 122 : 78; else c.style.bottom = upright ? bottom : Mathf.Min(bottom, 118);
+            c.Add(L(title, "h1"));
+            _lessonText = L(text, "lesson-text");
+            c.Add(_lessonText);
+            var row = Row(Btn("Skip", () => { Profile.Data.guided = true; Profile.Touch(); GameSettings.TutorialDone = true; EndLesson(); if (S.SpeedIndex == 0) S.SetSpeed(1); }, "btn-ghost"), Spacer());
+            if (button != null) row.Add(Btn(button, then, "btn-primary"));
+            c.Add(row);
+            _bannerLayer.Add(c);
+            _arrow.BringToFront();
+            _lessonCard = c;
+            PopIn(c, 0.4f);
+        }
+
+        void FinishLesson()
+        {
+            Profile.Data.guided = true;
+            Profile.Touch(); Profile.Save();
+            GameSettings.TutorialDone = true;
+            EndLesson();
+            if (!Profile.Data.giftTaken) ShowGift();
+        }
+
+        void EndLesson()
+        {
+            _lesson = Lesson.None;
+            _lessonCard?.RemoveFromHierarchy(); _lessonCard = null; _lessonText = null;
+            _hud.RemoveFromClassList("lesson");
+            Show(_arrow, false);
+        }
+
+        void LessonActed(PowerResult r, PlayerInput i)
+        {
+            if (!r.ok || _lesson == Lesson.None) return;
+            if (_lesson == Lesson.Barrels) { StartLesson(Lesson.Watching); S.SetSpeed(1); }
+            else if (_lesson == Lesson.Numbers) StartLesson(Lesson.Trying);   // even better than reading about it
+            else if (_lesson == Lesson.Miracle && World.IsMiracle(i.power)) { StartLesson(Lesson.MiracleWatching); S.SetSpeed(1); }
+        }
+
+        void TickLesson()
+        {
+            if (_lesson == Lesson.None) return;
+            if (!Playing || _modal.childCount > 0 || _timelineOpen) { Show(_arrow, false); if (_lessonCard != null) Show(_lessonCard, false); if (!Playing) EndLesson(); return; }
+            if (_lessonCard != null) Show(_lessonCard, true);
+            float t = Time.unscaledTime - _lessonAt;
+            if (_lesson == Lesson.Watching || _lesson == Lesson.Trying || _lesson == Lesson.MiracleWatching)
+            {
+                if (S.Score.Combo > 0) _lessonRunSeen = true;
+                bool settled = _lessonRunSeen && S.Score.Combo == 0;
+                if ((settled && t > 5f) || t > 18f) StartLesson(_lesson == Lesson.Watching ? Lesson.Numbers : _lesson == Lesson.Trying ? Lesson.Miracle : Lesson.Last);
+            }
+            // the bouncing arrow
+            Vector2? tip = null;
+            if (_lesson == Lesson.Barrels) { var p = S.World.GetProp(S.FirstPrank); if (p != null) tip = OnLayer(_bannerLayer, TerrainBuilder.Ground(p.pos) + Vector3.up * (ToyView.Lift(p.type) + 2.6f)); }
+            else if (_lesson == Lesson.Numbers)
+            {
+                Badge top = null;
+                foreach (var b in _badges.Values) if (b.e.style.display == DisplayStyle.Flex && !b.away && (top == null || b.reach > top.reach)) top = b;
+                if (top != null) tip = OnLayer(_bannerLayer, TerrainBuilder.Ground(top.prop.pos) + Vector3.up * (ToyView.Lift(top.prop.type) + 1.5f)) - new Vector2(0, 26);
+            }
+            else if (_lesson == Lesson.Miracle)
+            {
+                bool aiming = PC.Active == PowerType.FrogRain;
+                if (_lessonText != null) _lessonText.text = aiming ? "Now tap right where the people are." : "Every mishap fills the bar. This one is on the house: tap the frog.";
+                if (aiming) tip = OnLayer(_bannerLayer, CrowdPlace() + Vector3.up * 2.4f);
+                else { var r = _miracle.worldBound; if (r.width > 1) tip = new Vector2(r.center.x, r.yMin) - _bannerLayer.worldBound.position; }
+            }
+            Show(_arrow, tip.HasValue);
+            if (tip.HasValue) _arrow.style.translate = new Translate(tip.Value.x - 32, tip.Value.y - 70 - (GameSettings.ReduceMotion ? 0 : Mathf.Abs(Mathf.Sin(Time.unscaledTime * 4f)) * 16f));
+        }
+    }
+}

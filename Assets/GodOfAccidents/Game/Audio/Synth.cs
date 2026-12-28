@@ -4,7 +4,7 @@ using UnityEngine;
 namespace GOA.Game
 {
     /// <summary>Tiny offline synthesiser. Every sound in the game is generated here at startup - wholly original audio.</summary>
-    public static class Synth
+    public static partial class Synth
     {
         public const int Rate = 22050;
 

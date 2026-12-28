@@ -8,9 +8,10 @@ namespace GOA.Game
     public static class Mats
     {
         static readonly Dictionary<string, Material> _cache = new Dictionary<string, Material>();
-        static Shader _stylized, _water, _sky, _particle, _glow;
+        static Shader _stylized, _water, _sky, _particle, _glow, _grass;
 
         public static Shader StylizedShader => _stylized ? _stylized : (_stylized = Load("GOA_Stylized", "GOA/Stylized"));
+        public static Shader GrassShader => _grass ? _grass : (_grass = Load("GOA_Grass", "GOA/Grass"));
         static Shader Load(string res, string name)
         {
             var s = Resources.Load<Shader>("Shaders/" + res);
@@ -19,7 +20,7 @@ namespace GOA.Game
             return s;
         }
 
-        public static Material Stylized(string key, float wind = 0, float foliage = 0, float rim = 0.25f, float wrap = 0.45f, float gloss = 0.05f, float snow = 1f, bool uvMask = false, int detail = 0)
+        public static Material Stylized(string key, float wind = 0, float foliage = 0, float rim = 0.25f, float wrap = 0.45f, float gloss = 0.05f, float snow = 1f, bool uvMask = false, int detail = 0, float frost = 0)
         {
             if (_cache.TryGetValue(key, out var m)) return m;
             m = new Material(StylizedShader) { name = "GOA_" + key, enableInstancing = true };
@@ -30,6 +31,7 @@ namespace GOA.Game
             m.SetFloat("_Gloss", gloss);
             m.SetFloat("_SnowAmount", snow);
             m.SetFloat("_UVMask", uvMask ? 1 : 0);
+            m.SetFloat("_Frost", frost);
             if (detail == 3 && !_groundDetail)
             {
                 _groundDetail = Resources.Load<Texture2D>("Textures/GroundDetail");

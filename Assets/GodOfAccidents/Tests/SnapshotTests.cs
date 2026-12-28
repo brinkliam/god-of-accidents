@@ -54,6 +54,33 @@ namespace GOA.Tests
             Assert.AreEqual(w.StateHash(), back.StateHash(), "both must live the same future");
         }
 
+        /// <summary>Barrels rolling, bees out, frogs on the ground and people face down in the lane: saved in the middle of it.</summary>
+        [TestCase(2)]
+        [TestCase(9)]
+        [TestCase(21)]
+        public void MischiefInFullSwingSurvivesASave(int minutes)
+        {
+            var t = new Timeline(2026, ScenarioDef.Sandbox);
+            t.AdvanceTo(At(1, 9.5));
+            foreach (var type in new[] { PropType.Barrels, PropType.Beehive, PropType.GoatGate, PropType.MelonStall, PropType.Laundry })
+            {
+                t.Act(PlayerInput.Grant(8));
+                var toy = Find(t.World, type);
+                Assert.IsTrue(t.Act(PlayerInput.Nudge(toy.id, toy.pos)).ok);
+            }
+            Assert.IsTrue(t.Act(PlayerInput.Miracle(PowerType.FrogRain, new Vec2(4, 2))).ok);
+            Assert.IsTrue(t.Act(PlayerInput.Miracle(PowerType.Stampede, new Vec2(4, 2))).ok);
+            Assert.IsTrue(t.Act(PlayerInput.Miracle(PowerType.CoinShower, new Vec2(-4, 6))).ok);
+            t.AdvanceTo(t.World.Time + minutes * SimTime.Minute);
+            var back = World.FromSnapshot(t.World.ToSnapshot());
+            Same(t.World, back, "world");
+            back.AdvanceTo(back.Time + 3 * SimTime.Day);
+            t.AdvanceTo(t.World.Time + 3 * SimTime.Day);
+            Assert.AreEqual(t.World.StateHash(), back.StateHash(), "both must live the same future");
+            var save = t.ToSave();
+            Assert.IsTrue(Timeline.FromSave(save).VerifyHash(save), "and the whole of it can be lived again");
+        }
+
         [Test]
         public void DamagedWorldsAreRefusedNotLoadedWrong()
         {

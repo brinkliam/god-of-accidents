@@ -9,7 +9,7 @@ namespace GOA.Game
     /// <summary>
     /// The web of history: every notable event as a glowing node in time, every cause as a luminous thread.
     /// Threads descending from a player intervention take that intervention's colour. Selecting a node lights up
-    /// everything that led to it and everything it led to. Scroll to zoom, drag to pan.
+    /// everything that led to it and everything it led to. Scroll or pinch to zoom, drag to pan.
     /// </summary>
     public sealed class TimelineGraph : VisualElement
     {
@@ -23,6 +23,14 @@ namespace GOA.Game
         public event Action<SimEvent> OnSelect;
         float _zoom = 1, _panX;
         Vector2 _dragStart; float _panStart; bool _dragging; bool _moved;
+        readonly Dictionary<int, Vector2> _fingers = new Dictionary<int, Vector2>();
+        float _pinch;
+        readonly List<float> _ticks = new List<float>();
+        readonly List<SimEvent> _byWeight = new List<SimEvent>();          // the same as _shown, what matters most first
+        readonly HashSet<int> _chain = new HashSet<int>();                 // straight back from the selected event to where it began
+        readonly Dictionary<int, int> _rowOf = new Dictionary<int, int>();
+        float[] _all = new float[0], _yours = new float[0];                // how much went on, lane by lane and column by column, and how much of it was the player's doing
+        int _columns;
         readonly VisualElement _labels;
         long _t0, _t1;
 
@@ -33,15 +41,22 @@ namespace GOA.Game
 
         static int LaneOf(SimEvent e)
         {
+            if (e.turningPoint && !e.IsIntervention) return 6;     // whatever it was about
             switch (e.type)
             {
                 case SimEventType.Intervention: return 0;
-                case SimEventType.Trip: case SimEventType.ItemDropped: case SimEventType.ItemFound: case SimEventType.CartRoll:
-                case SimEventType.LanternFall: case SimEventType.Injury: case SimEventType.WellBroken: case SimEventType.LightningStrike: case SimEventType.Mishap: return 1;
-                case SimEventType.Meeting: case SimEventType.Courtship: case SimEventType.Marriage: case SimEventType.Birth: case SimEventType.Rivalry: case SimEventType.Death: case SimEventType.Emigration: case SimEventType.Friendship: case SimEventType.Brawl: return 2;
-                case SimEventType.Spark: case SimEventType.Apprenticeship: case SimEventType.ComingOfAge: case SimEventType.Discovery: case SimEventType.Heroism: case SimEventType.Rescue: case SimEventType.Donation: return 3;
-                case SimEventType.FireStarted: case SimEventType.FireSpread: case SimEventType.FireExtinguished: case SimEventType.BuildingDestroyed: case SimEventType.FoodLoss: case SimEventType.Famine: return 4;
-                case SimEventType.Scarcity: case SimEventType.MerchantFortune: case SimEventType.Prosperity: case SimEventType.Construction: case SimEventType.PopulationMilestone: return 5;
+                case SimEventType.Trip: case SimEventType.ItemDropped: case SimEventType.ItemFound: case SimEventType.CartRoll: case SimEventType.LanternFall: case SimEventType.Injury:
+                case SimEventType.WellBroken: case SimEventType.LightningStrike: case SimEventType.Mishap: case SimEventType.Startled: case SimEventType.Tumble: case SimEventType.Prank:
+                case SimEventType.Panic: case SimEventType.Strike: case SimEventType.Miracle: return 1;
+                case SimEventType.Meeting: case SimEventType.Courtship: case SimEventType.Marriage: case SimEventType.Birth: case SimEventType.Rivalry: case SimEventType.Death:
+                case SimEventType.Emigration: case SimEventType.Friendship: case SimEventType.Laughter: case SimEventType.Quarrel: case SimEventType.Brawl: case SimEventType.Feud:
+                case SimEventType.Theft: case SimEventType.Sabotage: case SimEventType.Gamble: return 2;
+                case SimEventType.Spark: case SimEventType.Apprenticeship: case SimEventType.ComingOfAge: case SimEventType.Discovery: case SimEventType.Heroism: case SimEventType.Rescue:
+                case SimEventType.Donation: case SimEventType.Invention: return 3;
+                case SimEventType.FireStarted: case SimEventType.FireSpread: case SimEventType.FireExtinguished: case SimEventType.BuildingDestroyed: case SimEventType.FoodLoss:
+                case SimEventType.Famine: case SimEventType.Storm: return 4;
+                case SimEventType.Scarcity: case SimEventType.MerchantFortune: case SimEventType.Prosperity: case SimEventType.Construction: case SimEventType.PopulationMilestone:
+                case SimEventType.ItemSold: case SimEventType.Arrival: case SimEventType.TownEvent: case SimEventType.Celebration: return 5;
                 default: return 6;
             }
         }
@@ -60,6 +75,7 @@ namespace GOA.Game
             RegisterCallback<PointerDownEvent>(OnDown);
             RegisterCallback<PointerMoveEvent>(OnMove);
             RegisterCallback<PointerUpEvent>(OnUp);
+            RegisterCallback<PointerCancelEvent>(e => Lift(e.pointerId));
             RegisterCallback<GeometryChangedEvent>(_ => Layout());
         }
 
@@ -68,22 +84,61 @@ namespace GOA.Game
             _w = w;
             _shown.Clear(); _rootHue.Clear();
             int hue = 0;
-            foreach (var e in w.Ledger.Events)
+            // falls and laughs only appear where they led to something, or the web would show nothing else
+            var led = new HashSet<int>();
+            var all = w.Ledger.Events;
+            for (int i = all.Count - 1; i >= 0; i--)
             {
-                if (e.IsIntervention) { _rootHue[e.id] = hue++ % Palette.RootHues.Length; _shown.Add(e); continue; }
-                if (e.magnitude >= 2 || (e.roots.Length > 0 && e.magnitude >= 1)) _shown.Add(e);
+                var e = all[i];
+                bool show = e.IsIntervention || (UIRoot.Slapstick(e) ? led.Contains(e.id) : e.magnitude >= 2 || (e.roots.Length > 0 && e.magnitude >= 1));
+                if (!show) continue;
+                _shown.Add(e);
+                foreach (var c in e.causes) led.Add(c);
             }
+            _shown.Reverse();
+            foreach (var e in _shown) if (e.IsIntervention) _rootHue[e.id] = hue++ % Palette.RootHues.Length;
+            _byWeight.Clear(); _byWeight.AddRange(_shown); _rowOf.Clear();
+            _byWeight.Sort((a, b) => Weight(a) != Weight(b) ? Weight(b).CompareTo(Weight(a)) : b.id.CompareTo(a.id));
+            // only the time that has been lived: a village three days old would otherwise be squeezed against the edge
             _t0 = World.StartTime;
-            _t1 = Math.Max(w.Time, _t0 + SimTime.Year);
+            _t1 = Math.Max(w.Time, _t0 + 6 * SimTime.Hour);
             Layout();
+        }
+
+        /// <summary>Marks along the top: hours on a first day, then days, seasons and years, as close together as they can be read.</summary>
+        void Ticks(float width)
+        {
+            _ticks.Clear();
+            const long H = SimTime.Hour, D = SimTime.Day, Y = SimTime.Year;
+            long[] steps = { H, 3 * H, 6 * H, D, 7 * D, Y, 2 * Y, 5 * Y, 10 * Y, 20 * Y, 50 * Y, 100 * Y };
+            double per = (width - 80) * _zoom / Math.Max(1.0, _t1 - _t0);
+            long step = steps[steps.Length - 1];
+            // how much room a mark needs: a time, a day (only its number, where it is narrow), a season, a year
+            foreach (var s in steps) if (s * per >= (s < D ? 54 : s == D ? 28 : s < Y ? 64 : 48)) { step = s; break; }
+            float free = 0;   // where the last mark's words end
+            for (long t = (_t0 / step) * step; t <= _t1; t += step)
+            {
+                float x = XOf(t, width);
+                if (t < _t0 || x < 20 || x > width - 14) continue;
+                string text = step >= Y ? "Year " + (t / Y + 1) : step == 7 * D ? (t % Y == 0 ? "Year " + (t / Y + 1) : SimTime.SeasonOf(t).ToString())
+                    : t % D != 0 ? $"{t % D / H}:00" : step == D && step * per < 74 && free > 0 && SimTime.DayOfSeason(t) > 1 ? SimTime.DayOfSeason(t).ToString() : SimTime.SeasonOf(t) + " " + SimTime.DayOfSeason(t);
+                _ticks.Add(x);
+                if (x + 3 < free) continue;
+                free = x + 3 + text.Length * 6.7f + 5;
+                var l = new Label(text) { pickingMode = PickingMode.Ignore };
+                l.AddToClassList("tiny");
+                l.style.position = Position.Absolute; l.style.left = x + 3; l.style.top = 4;
+                _labels.Add(l);
+            }
         }
 
         public void Select(int id)
         {
             Selected = id;
-            _ancestry.Clear(); _descend.Clear();
+            _ancestry.Clear(); _descend.Clear(); _chain.Clear();
             if (_w != null && id >= 0)
             {
+                foreach (var c in _w.Ledger.PrimaryChain(id)) _chain.Add(c.id);
                 foreach (var a in _w.Ledger.Ancestry(id)) _ancestry.Add(a.id);
                 foreach (var d in _w.Ledger.Descendants(id)) _descend.Add(d.id);
             }
@@ -96,23 +151,119 @@ namespace GOA.Game
             return (float)(40 + u * (width - 80) * _zoom + _panX);
         }
 
+        static int Weight(SimEvent e) => (e.IsIntervention ? 1000 : 0) + (e.turningPoint ? 100 : 0) + (e.roots.Length > 0 ? 25 : 0) + e.magnitude * 10;
+        static bool Matters(SimEvent e) => e.IsIntervention || e.turningPoint || e.roots.Length > 0 && e.magnitude >= 2;
+
+        const float Cell = 13f, Edge = 52f, Step = 6f;
+
+        /// <summary>
+        /// Everything looks for a place in its lane. A long history has far more events than room, so what matters most chooses
+        /// first, and what finds no room goes without a dot of its own: it only swells the band behind the dots, until the player
+        /// zooms in.
+        /// </summary>
+        void Place(float width, float laneH)
+        {
+            int rows = Mathf.Clamp((int)(laneH / 11f), 2, 5), cells = Mathf.CeilToInt((width + 2 * Edge) / Cell) + 2;
+            float apart = Mathf.Min(11f, laneH * 0.8f / rows);
+            var spots = new float[LaneNames.Length * rows * cells];     // where the dot in that cell is, or 0
+            bool roomy = _shown.Count < 160;
+
+            bool Clear(int lane, int row, float at, float room)
+            {
+                int c = (int)(at / Cell), reach = room > Cell ? 2 : 1, first = (lane * rows + row) * cells;
+                for (int i = Mathf.Max(0, c - reach); i <= Mathf.Min(cells - 1, c + reach); i++)
+                    if (spots[first + i] > 0 && Mathf.Abs(spots[first + i] - at) < room) return false;
+                return true;
+            }
+
+            void Put(SimEvent e, bool must)
+            {
+                if (_pos.ContainsKey(e.id)) return;
+                int lane = LaneOf(e);
+                float x = XOf(e.time, width), at = x + Edge, middle = 30 + (lane + 0.5f) * laneH;
+                if (at <= 0 || at >= width + 2 * Edge) { if (must || Matters(e)) _pos[e.id] = new Vector2(x, middle); return; }  // out of sight, but a thread of its may not be
+                if (!must && !roomy && !Matters(e)) for (int r = 0; r < rows; r++) if (!Clear(lane, r, at, 22)) return;
+                // from the middle outwards, or where it was before if that is still free: dots that jump about can't be tapped
+                int found = _rowOf.TryGetValue(e.id, out int before) && before < rows && Clear(lane, before, at, Cell) ? before : -1;
+                for (int k = 0; k < rows && found < 0; k++)
+                {
+                    int r = rows / 2 + (k % 2 == 0 ? k / 2 : -(k + 1) / 2);
+                    if (r >= 0 && r < rows && Clear(lane, r, at, Cell)) found = r;
+                }
+                if (found < 0) { if (!must && !e.IsIntervention) return; found = rows / 2; }
+                _rowOf[e.id] = found;
+                spots[(lane * rows + found) * cells + (int)(at / Cell)] = at;
+                _pos[e.id] = new Vector2(x, middle + (found - (rows - 1) * 0.5f) * apart);
+            }
+
+            if (Selected >= 0)
+            {
+                foreach (var e in _byWeight) if (_chain.Contains(e.id)) Put(e, true);
+                foreach (var e in _byWeight) if (_ancestry.Contains(e.id) || _descend.Contains(e.id)) Put(e, false);
+            }
+            foreach (var e in _byWeight) Put(e, false);
+        }
+
+        /// <summary>How much went on at every moment: the bands behind the dots.</summary>
+        void Count(float width)
+        {
+            _columns = Mathf.CeilToInt(width / Step) + 1;
+            _all = new float[LaneNames.Length * _columns]; _yours = new float[LaneNames.Length * _columns];
+            foreach (var e in _shown)
+            {
+                int c = Mathf.RoundToInt(XOf(e.time, width) / Step);
+                if (c < 0 || c >= _columns || e.IsIntervention) continue;
+                int i = LaneOf(e) * _columns + c;
+                _all[i] += 1 + e.magnitude;
+                if (e.roots.Length > 0) _yours[i] += 1 + e.magnitude;
+            }
+            Soften(_all); Soften(_yours);
+        }
+
+        void Soften(float[] much)
+        {
+            for (int pass = 0; pass < 3; pass++)
+                for (int lane = 0; lane < LaneNames.Length; lane++)
+                {
+                    int first = lane * _columns;
+                    float left = much[first];
+                    for (int c = 0; c < _columns; c++)
+                    {
+                        float here = much[first + c], right = c + 1 < _columns ? much[first + c + 1] : here;
+                        much[first + c] = (left + 2 * here + right) * 0.25f;
+                        left = here;
+                    }
+                }
+        }
+
+        void Band(Painter2D p, float[] much, int lane, float laneH, Color colour)
+        {
+            float middle = 30 + (lane + 0.5f) * laneH;
+            float Half(int i) { float m = much[lane * _columns + i]; return m < 0.05f ? 0 : Mathf.Min(laneH * 0.42f, 2.4f * Mathf.Log(1 + m * 3)); }
+            p.fillColor = colour;
+            for (int c = 0; c < _columns; c++)
+            {
+                if (Half(c) <= 0) continue;
+                int from = c;
+                while (c < _columns && Half(c) > 0) c++;
+                p.BeginPath();
+                p.MoveTo(new Vector2((from - 1) * Step, middle));
+                for (int i = from; i < c; i++) p.LineTo(new Vector2(i * Step, middle - Half(i)));
+                p.LineTo(new Vector2(c * Step, middle));
+                for (int i = c - 1; i >= from; i--) p.LineTo(new Vector2(i * Step, middle + Half(i)));
+                p.ClosePath();
+                p.Fill();
+            }
+        }
+
         void Layout()
         {
             _pos.Clear();
             var r = contentRect;
-            if (_w == null || r.width < 10) { MarkDirtyRepaint(); return; }
+            if (_w == null || !(r.width >= 10 && r.height >= 60)) { MarkDirtyRepaint(); return; }   // no size yet is "not a number"
             float laneH = (r.height - 40) / LaneNames.Length;
-            var laneCount = new Dictionary<long, int>();
-            foreach (var e in _shown)
-            {
-                int lane = LaneOf(e);
-                float x = XOf(e.time, r.width);
-                long bucket = lane * 100000 + (long)(x / 9);
-                laneCount.TryGetValue(bucket, out int stack);
-                laneCount[bucket] = stack + 1;
-                float y = 30 + lane * laneH + laneH * 0.5f + ((stack % 5) - 2) * Mathf.Min(10, laneH * 0.16f);
-                _pos[e.id] = new Vector2(x, y);
-            }
+            Place(r.width, laneH);
+            Count(r.width);
             _labels.Clear();
             // every label claims a box; later (less important) labels that would overlap one are left out
             var taken = new List<Rect>();
@@ -131,18 +282,8 @@ namespace GOA.Game
                 taken.Add(new Rect(6, 30 + i * laneH + 2, TextW(name, 10), 14));
                 _labels.Add(l);
             }
-            // year ticks
-            int years = (int)((_t1 - _t0) / SimTime.Year) + 1;
-            int stepY = Math.Max(1, (int)(years / (8 * _zoom)) + 1);
-            for (int y = 0; y <= years; y += stepY)
-            {
-                float x = XOf(y * SimTime.Year, r.width);
-                if (x < 20 || x > r.width - 10) continue;
-                var l = new Label("Y" + (y + 1)) { pickingMode = PickingMode.Ignore };
-                l.AddToClassList("tiny");
-                l.style.position = Position.Absolute; l.style.left = x - 8; l.style.top = 4;
-                _labels.Add(l);
-            }
+            Ticks(r.width);
+            foreach (var e in _shown) if (e.IsIntervention && _pos.TryGetValue(e.id, out var dot)) taken.Add(new Rect(dot.x - 8.5f, dot.y - 8.5f, 17, 17));
             // name the big moments: the selected one first, then your own acts, then the biggest; never on top of each other
             var cands = new List<SimEvent>();
             foreach (var e in _shown)
@@ -164,10 +305,15 @@ namespace GOA.Game
                 string text = Shorten(e.title, sel ? 60 : 26);
                 float size = sel ? 13 : 11;
                 float w = TextW(text, size), h = size + 6;
-                // to the right of the dot, or to the left when it would run off the edge
+                // to the right of the dot, or to the left when it would run off the edge; else just below it
                 float left = p.x + 9 + w > r.width ? p.x - 9 - w : p.x + 9;
                 var box = new Rect(left, p.y - h * 0.5f, w, h);
-                if (!sel && !Free(box)) continue;
+                if (left < 2 || !Free(box))
+                {
+                    var under = new Rect(Mathf.Clamp(p.x - w * 0.5f, 2, Mathf.Max(2, r.width - w - 2)), p.y + 11, w, h);
+                    if (Free(under) || sel) { box = under; left = under.x; }
+                    else continue;
+                }
                 taken.Add(box);
                 named++;
                 var l = new Label(text) { pickingMode = PickingMode.Ignore };
@@ -183,6 +329,8 @@ namespace GOA.Game
             MarkDirtyRepaint();
         }
 
+        public static Color BandColour = new Color(0.36f, 0.45f, 0.72f, 0.26f), YourBand = new Color(1f, 0.70f, 0.25f, 0.34f);
+
         static string Shorten(string s, int n) => s.Length <= n ? s : s.Substring(0, n - 1) + "...";
 
         Color ColorOf(SimEvent e)
@@ -196,7 +344,7 @@ namespace GOA.Game
         {
             var p = ctx.painter2D;
             var r = contentRect;
-            if (_w == null) return;
+            if (_w == null || _columns == 0) return;
             float laneH = (r.height - 40) / LaneNames.Length;
             // lane separators
             p.lineWidth = 1;
@@ -205,6 +353,8 @@ namespace GOA.Game
             {
                 p.BeginPath(); p.MoveTo(new Vector2(0, 30 + i * laneH)); p.LineTo(new Vector2(r.width, 30 + i * laneH)); p.Stroke();
             }
+            p.strokeColor = new Color(1, 1, 1, 0.07f);
+            foreach (float x in _ticks) { p.BeginPath(); p.MoveTo(new Vector2(x, 6)); p.LineTo(new Vector2(x, r.height)); p.Stroke(); }
             // "now" line
             float nowX = XOf(_w.Time, r.width);
             p.strokeColor = new Color(1f, 0.8f, 0.45f, 0.35f);
@@ -212,13 +362,18 @@ namespace GOA.Game
             p.BeginPath(); p.MoveTo(new Vector2(nowX, 20)); p.LineTo(new Vector2(nowX, r.height)); p.Stroke();
 
             bool focus = Selected >= 0;
+            for (int i = 1; i < LaneNames.Length; i++)
+            {
+                Band(p, _all, i, laneH, new Color(BandColour.r, BandColour.g, BandColour.b, BandColour.a * (focus ? 0.45f : 1)));
+                Band(p, _yours, i, laneH, new Color(YourBand.r, YourBand.g, YourBand.b, YourBand.a * (focus ? 0.45f : 1)));
+            }
             // threads
             foreach (var e in _shown)
             {
                 if (!_pos.TryGetValue(e.id, out var b)) continue;
                 foreach (var c in e.causes)
                 {
-                    if (!_pos.TryGetValue(c, out var a)) continue;
+                    if (!_pos.TryGetValue(c, out var a) || a.x < 0 && b.x < 0 || a.x > r.width && b.x > r.width) continue;
                     bool lit = focus && (e.id == Selected && _ancestry.Contains(c) || _ancestry.Contains(e.id) && _ancestry.Contains(c)
                                           || c == Selected && _descend.Contains(e.id) || _descend.Contains(c) && _descend.Contains(e.id));
                     var col = ColorOf(e);
@@ -239,12 +394,15 @@ namespace GOA.Game
                 if (c.x < -10 || c.x > r.width + 10) continue;
                 var col = ColorOf(e);
                 bool inFocus = !focus || e.id == Selected || _ancestry.Contains(e.id) || _descend.Contains(e.id);
-                float rad = e.IsIntervention ? 6.5f : 2.5f + e.magnitude * 1.1f;
+                float rad = e.IsIntervention ? 6.5f : 2.4f + e.magnitude * 0.9f;
                 if (e.id == Selected) rad += 3;
                 float a = inFocus ? 1 : 0.15f;
                 var glow = new Color(Mathf.Min(1, col.r * 0.5f), Mathf.Min(1, col.g * 0.5f), Mathf.Min(1, col.b * 0.5f), 0.25f * a);
-                p.fillColor = glow;
-                p.BeginPath(); p.Arc(c, rad * 2.2f, 0, 360); p.Fill();
+                if (e.IsIntervention || e.roots.Length > 0 || e.id == Selected)      // what the player had a hand in glows
+                {
+                    p.fillColor = glow;
+                    p.BeginPath(); p.Arc(c, rad * 2.2f, 0, 360); p.Fill();
+                }
                 p.fillColor = new Color(Mathf.Min(1, col.r * 0.62f), Mathf.Min(1, col.g * 0.62f), Mathf.Min(1, col.b * 0.62f), a);
                 p.BeginPath(); p.Arc(c, rad, 0, 360); p.Fill();
                 if (e.turningPoint || e.IsIntervention)
@@ -258,13 +416,36 @@ namespace GOA.Game
 
         void OnWheel(WheelEvent evt)
         {
+            ZoomAt(evt.localMousePosition.x, evt.delta.y > 0 ? 0.88f : 1.14f);
+            evt.StopPropagation();
+        }
+
+        void ZoomAt(float x, float by)
+        {
             float old = _zoom;
-            _zoom = Mathf.Clamp(_zoom * (evt.delta.y > 0 ? 0.88f : 1.14f), 1f, 60f);
-            float mx = evt.localMousePosition.x;
-            _panX = mx - (mx - _panX - 40) * (_zoom / old) - 40;
+            _zoom = Mathf.Clamp(_zoom * by, 1f, 60f);
+            _panX = x - (x - _panX - 40) * (_zoom / old) - 40;
             ClampPan();
             Layout();
-            evt.StopPropagation();
+        }
+
+        /// <summary>How far apart two fingers are, and what lies between them.</summary>
+        bool Pinching(out float apart, out float middle)
+        {
+            apart = middle = 0;
+            if (_fingers.Count < 2) return false;
+            var two = new Vector2[2]; int i = 0;
+            foreach (var f in _fingers.Values) { two[i++] = f; if (i == 2) break; }
+            apart = Mathf.Max(24, Vector2.Distance(two[0], two[1])); middle = (two[0].x + two[1].x) / 2;
+            return true;
+        }
+
+        void Lift(int pointer)
+        {
+            _fingers.Remove(pointer);
+            if (_fingers.Count == 0) { _dragging = false; return; }
+            // one finger stays: it goes on dragging from where it is
+            foreach (var f in _fingers.Values) { _dragStart = f; _panStart = _panX; break; }
         }
 
         void ClampPan()
@@ -274,23 +455,36 @@ namespace GOA.Game
             _panX = Mathf.Clamp(_panX, -(content - (w - 80)), 0);
         }
 
-        void OnDown(PointerDownEvent evt) { _dragging = true; _moved = false; _dragStart = evt.localPosition; _panStart = _panX; this.CapturePointer(evt.pointerId); }
+        void OnDown(PointerDownEvent evt)
+        {
+            _fingers[evt.pointerId] = evt.localPosition;
+            this.CapturePointer(evt.pointerId);
+            if (Pinching(out _pinch, out _)) { _moved = true; return; }
+            _dragging = true; _moved = false; _dragStart = evt.localPosition; _panStart = _panX;
+        }
 
         void OnMove(PointerMoveEvent evt)
         {
             if (!_dragging) return;
+            if (_fingers.ContainsKey(evt.pointerId)) _fingers[evt.pointerId] = evt.localPosition;
+            if (Pinching(out float apart, out float middle))
+            {
+                if (_pinch > 0) ZoomAt(middle, apart / _pinch);
+                _pinch = apart;
+                return;
+            }
             var d = (Vector2)evt.localPosition - _dragStart;
-            if (Mathf.Abs(d.x) > 4) _moved = true;
+            if (Mathf.Abs(d.x) > 11) _moved = true;   // a thumb never holds quite still
             if (_moved) { _panX = _panStart + d.x; ClampPan(); Layout(); }
         }
 
         void OnUp(PointerUpEvent evt)
         {
             this.ReleasePointer(evt.pointerId);
-            _dragging = false;
+            Lift(evt.pointerId);
             if (_moved) return;
             var lp = (Vector2)evt.localPosition;
-            int best = -1; float bd = 14;
+            int best = -1; float bd = 26;               // the nearest one within reach of a fingertip
             foreach (var kv in _pos)
             {
                 float d = Vector2.Distance(kv.Value, lp);

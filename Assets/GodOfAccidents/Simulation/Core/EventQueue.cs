@@ -5,7 +5,9 @@ namespace GOA.Sim
     public enum TaskKind
     {
         Decide, Encounter, DailyTick, FireUpdate, Intervention, NoticeScan, CartStep, BirdArrive,
-        LanternIgnite, GustTick, EnergyGrant, WindCheck, Lightning, Ambient, AmbientFollow, Life, LifeFollow, TownEvent, EnergyTick, BeckonCheck, HeroToast
+        LanternIgnite, GustTick, EnergyGrant, WindCheck, Lightning, Ambient, AmbientFollow, Life, LifeFollow, TownEvent, EnergyTick, BeckonCheck, HeroToast,
+        // mischief (rules 2)
+        Domino, Aftermath, RunnerStep, ToyBack, ToyFalls, PrankStep, Collide, HappeningStep, Keepsake
     }
 
     public struct ScheduledTask

@@ -199,6 +199,9 @@ namespace GOA.Game
             return l;
         }
 
+        /// <summary>The layer of everything that is there for the player and not in the village: rings, halos, markers. No photograph shows them.</summary>
+        public const int Signs = 1;
+
         /// <summary>A flat ring mesh (uv.x around, uv.y across) for ripples and selection halos.</summary>
         public static Mesh Ring(float inner, float outer, int segs = 64)
         {
@@ -233,14 +236,17 @@ namespace GOA.Game
         float _t;
         public float duration = 1.6f, maxRadius = 9f;
         Material _mat;
-        static Mesh _ring;
+        static readonly Mesh[] _rings = new Mesh[4];
+        static readonly float[] _upTo = { 6f, 11f, 18f, 999f }, _inner = { 0.85f, 0.91f, 0.945f, 0.962f };
 
         public static void Spawn(Vector3 pos, Color color, float radius = 9f)
         {
-            var go = new GameObject("Ripple");
+            var go = new GameObject("Ripple") { layer = Fx.Signs };
             go.transform.position = pos + Vector3.up * 0.15f;
-            _ring = _ring ? _ring : Fx.Ring(0.85f, 1f);
-            go.AddComponent<MeshFilter>().sharedMesh = _ring;
+            // a big ring with the proportions of a small one would be a band three metres wide
+            int k = 0; while (radius > _upTo[k]) k++;
+            _rings[k] = _rings[k] ? _rings[k] : Fx.Ring(_inner[k], 1f, 72);
+            go.AddComponent<MeshFilter>().sharedMesh = _rings[k];
             var mr = go.AddComponent<MeshRenderer>();
             var r = go.AddComponent<RippleFx>();
             r._mat = Mats.NewGlow(color, 2f, 6);

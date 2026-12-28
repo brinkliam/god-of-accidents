@@ -3,10 +3,10 @@ Shader "GOA/Water"
 {
     Properties
     {
-        _Shallow ("Shallow", Color) = (0.32, 0.78, 0.78, 0.55)
-        _Deep ("Deep", Color) = (0.05, 0.25, 0.42, 0.92)
+        _Shallow ("Shallow", Color) = (0.42, 0.84, 0.78, 0.5)
+        _Deep ("Deep", Color) = (0.13, 0.46, 0.60, 0.9)
         _Foam ("Foam", Color) = (0.95, 0.98, 1, 1)
-        _DepthRange ("Depth Range", Float) = 2.5
+        _DepthRange ("Depth Range", Float) = 3.0
         _FoamWidth ("Foam Width", Float) = 0.6
         _WaveHeight ("Wave Height", Float) = 0.06
         _Flow ("Flow (xz dir, w speed)", Vector) = (0, -1, 0, 0.6)
@@ -85,17 +85,29 @@ Shader "GOA/Water"
 
                 float2 flow = _Flow.xy * _Time.y * _Flow.w;
                 float2 p = i.positionWS.xz;
+                float dist = distance(_WorldSpaceCameraPos, i.positionWS);
+                float close = saturate(1.35 - dist / 90.0);                  // the pattern is too fine to be seen from far away
                 float rip = Ripple(p * 0.6 + flow) * 0.5 + Ripple(p * 1.3 - flow * 1.7) * 0.5;
-                float3 n = normalize(float3(rip * 0.12, 1, Ripple(p * 0.8 + flow.yx) * 0.12));
+                float3 n = normalize(float3(rip * 0.1 * close, 1, Ripple(p * 0.8 + flow.yx) * 0.1 * close));
 
                 half4 col = lerp(_Shallow, _Deep, dt);
+                // slow, broad bands of lighter water, and the bright lines between the ripples
+                half band = sin(p.x * 0.11 + sin(p.y * 0.07 + _Time.y * 0.12) * 2.0) * sin(p.y * 0.09 - _Time.y * 0.1);
+                half crest = smoothstep(0.62, 0.95, rip * 0.5 + 0.5) * close;
+                col.rgb *= 1.0 + band * 0.12 + crest * 0.45;
                 half3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
                 half fres = pow(1 - saturate(dot(n, viewDir)), 4);
                 col.rgb = lerp(col.rgb, _GOA_SkyHorizon.rgb, fres * 0.6);
 
                 Light l = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 half3 h = normalize(l.direction + viewDir);
-                half spec = pow(saturate(dot(n, h)), 260) * 1.1 * l.shadowAttenuation;
+                // the sun's path on the water is broken up into sparkles that come and go
+                float2 cell = p * 3.2 + flow * 2.0, id = floor(cell), at = frac(cell) - 0.5;
+                float luck = frac(sin(dot(id, float2(127.1, 311.7))) * 43758.5453);
+                at -= (float2(luck, frac(luck * 57.0)) - 0.5) * 0.6;
+                half spark = smoothstep(0.16, 0.02, dot(at, at) * 9.0) * smoothstep(0.55, 1.0, sin(_Time.y * (1.2 + luck * 2.4) + luck * 40.0) * 0.5 + 0.5) * step(0.45, luck);
+                half path = pow(saturate(dot(n, h)), 60);
+                half spec = (spark * path * 1.5 * close + pow(saturate(dot(n, h)), 90) * 0.12) * l.shadowAttenuation;
                 col.rgb *= lerp(0.35, 1.0, saturate(l.direction.y + 0.3)) * lerp(0.75, 1.0, l.shadowAttenuation);
                 col.rgb += l.color * spec;
                 col.rgb += _GOA_AmbientSky.rgb * 0.15;

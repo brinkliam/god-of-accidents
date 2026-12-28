@@ -2,7 +2,7 @@ using System;
 
 namespace GOA.Sim
 {
-    public enum InputKind { Power = 0, EnergyGrant = 1 }
+    public enum InputKind { Power = 0, EnergyGrant = 1, Upgrade = 2 }
 
     /// <summary>A single player input. A world is exactly (seed, scenario, ordered inputs).</summary>
     [Serializable]
@@ -23,6 +23,11 @@ namespace GOA.Sim
         public static PlayerInput DistractCitizen(int citizenId) => new PlayerInput { power = PowerType.Distract, targetId = citizenId };
         public static PlayerInput BeckonTo(int walkerId, int toId) => new PlayerInput { power = PowerType.Beckon, targetId = walkerId, targetId2 = toId };
         public static PlayerInput DropAt(Vec2 pos) => new PlayerInput { power = PowerType.Drop, x = pos.x, z = pos.z };
+        /// <summary>The crow aims for somebody's head.</summary>
+        public static PlayerInput DropOn(int citizenId, Vec2 pos) => new PlayerInput { power = PowerType.Drop, targetId = citizenId, x = pos.x, z = pos.z };
+        public static PlayerInput Miracle(PowerType power, Vec2 at) => new PlayerInput { power = power, x = at.x, z = at.z };
+        /// <summary>From here on this world lives by a newer edition of the rules.</summary>
+        public static PlayerInput Upgrade(int rules) => new PlayerInput { kind = InputKind.Upgrade, amount = rules };
         public static PlayerInput Grant(float amount) => new PlayerInput { kind = InputKind.EnergyGrant, amount = amount };
     }
 
@@ -40,17 +45,19 @@ namespace GOA.Sim
 
         public static float CostOf(PowerType p) => p switch
         {
-            PowerType.Nudge => 1, PowerType.Distract => 1, PowerType.Beckon => 2, PowerType.Gust => 2, PowerType.Drop => 2, _ => 3
+            PowerType.Nudge => 1, PowerType.Distract => 1, PowerType.Beckon => 2, PowerType.Gust => 2, PowerType.Drop => 2, _ => IsMiracle(p) ? 0 : 3
         };
 
-        public static bool IsUnlocked(PowerType p) => p == PowerType.Nudge || p == PowerType.Gust || p == PowerType.Distract || p == PowerType.Drop || p == PowerType.Beckon;
+        public static bool IsUnlocked(PowerType p) => p == PowerType.Nudge || p == PowerType.Gust || p == PowerType.Distract || p == PowerType.Drop || p == PowerType.Beckon || IsMiracle(p);
 
         /// <summary>How far apart two villagers can be for a Beckon (a few minutes' walk).</summary>
         public const float BeckonRange = 60f;
+        /// <summary>Whoever feels a Beckon doesn't stroll.</summary>
+        const float BeckonHaste = 1.7f;
 
         public PowerResult Validate(PlayerInput input)
         {
-            if (input.kind == InputKind.EnergyGrant) return new PowerResult { ok = true };
+            if (input.kind != InputKind.Power) return new PowerResult { ok = true };
             if (!IsUnlocked(input.power)) return PowerResult.Fail("That power has not awakened yet.");
             if (Scenario.maxInterventions > 0 && InterventionCount >= Scenario.maxInterventions)
                 return PowerResult.Fail($"This challenge allows only {Scenario.maxInterventions} intervention{(Scenario.maxInterventions == 1 ? "" : "s")}.");
@@ -63,6 +70,7 @@ namespace GOA.Sim
                     if (p == null || !p.active || !p.nudgeable) return PowerResult.Fail("Nothing there can be nudged.");
                     if (p.type == PropType.Lantern && p.state != 0) return PowerResult.Fail("The lantern has already fallen.");
                     if (p.type == PropType.Cart && p.state != 0) return PowerResult.Fail("The cart has already rolled.");
+                    if (IsToy(p.type) && p.state != 0) return PowerResult.Fail("Give them a while to put it right again.");
                     if (p.type == PropType.Pebble || p.type == PropType.GroundItem)
                     {
                         var to = new Vec2(input.x, input.z);
@@ -105,6 +113,12 @@ namespace GOA.Sim
                     return new PowerResult { ok = true };
                 }
             }
+            if (IsMiracle(input.power))
+            {
+                if (!Mischief) return PowerResult.Fail("Miracles don't work in a challenge.");
+                if (Math.Abs(input.x) > VillageLayout.WorldHalfSize || Math.Abs(input.z) > VillageLayout.WorldHalfSize) return PowerResult.Fail("That is too far from the village.");
+                return new PowerResult { ok = true };
+            }
             return PowerResult.Fail("Unknown power.");
         }
 
@@ -118,6 +132,7 @@ namespace GOA.Sim
                 Energy = Math.Min(Scenario.maxEnergy, Energy + input.amount); // a reward never overfills the well
                 return new PowerResult { ok = true, eventId = -1, message = $"+{input.amount:0} divine energy" };
             }
+            if (input.kind == InputKind.Upgrade) { UpgradeTo((int)input.amount); return new PowerResult { ok = true, eventId = -1, message = "" }; }
             Energy -= CostOf(input.power);
             InterventionCount++;
             SimEvent e;
@@ -127,7 +142,8 @@ namespace GOA.Sim
                 case PowerType.Gust: e = DoGust(input); break;
                 case PowerType.Distract: e = DoDistract(input); break;
                 case PowerType.Beckon: e = DoBeckon(input); break;
-                default: e = DoDrop(input); break;
+                case PowerType.Drop: e = DoDrop(input); break;
+                default: e = DoMiracle(input); break;
             }
             return new PowerResult { ok = true, eventId = e.id, message = e.title };
         }
@@ -142,6 +158,7 @@ namespace GOA.Sim
         SimEvent DoNudge(PlayerInput input)
         {
             var p = Props[input.targetId];
+            if (IsToy(p.type)) return NudgeToy(p);
             if (p.type == PropType.Lantern)
             {
                 double h = SimTime.HourOfDay(Time);
@@ -161,7 +178,7 @@ namespace GOA.Sim
                 p.state = 1;
                 PropVersion[p.id]++;
                 var roll = Record(SimEventType.CartRoll, "The hay cart rolls loose!", "It gathers speed down the chapel lane toward the green.", 2, C(e.id), null, p.pos);
-                Cart = new CartRoll { from = p.pos, to = VillageLayout.CartEnd, start = Time, end = Time + 3 * SimTime.Minute, causeEventId = roll.id };
+                Cart = new CartRoll { from = p.pos, to = VillageLayout.CartEnd, start = Time, end = Time + (Mischief ? 11 : 3) * SimTime.Minute, causeEventId = roll.id }; // slow enough to watch
                 _cartHits.Clear();
                 Schedule(Time + 15, TaskKind.CartStep);
                 return e;
@@ -173,6 +190,8 @@ namespace GOA.Sim
             p.causeEventId = ev.id;
             PropVersion[p.id]++;
             RecheckTravellers();
+            if (Mischief && p.type == PropType.Pebble && StandingNear(to, 1.2f) is Citizen there)   // right under somebody's foot
+                Schedule(Time + 50, TaskKind.Encounter, there.id, (p.id << 10) | (PropVersion[p.id] & 1023), there.activitySerial);
             return ev;
         }
 
@@ -197,6 +216,7 @@ namespace GOA.Sim
             if (moved) RecheckTravellers();
 
             BlowEmbers(dir, 1f, e.id, origin, 0.3);
+            if (Mischief) GustPranks(origin, dir, e.id);
             Schedule(Time + 10 * SimTime.Minute, TaskKind.GustTick);
             return e;
         }
@@ -233,12 +253,13 @@ namespace GOA.Sim
             Remember(a, $"Felt a pull to go and see {b.Name}", e.id);
             // long enough for the walk (lanes and detours make it longer than the straight line) and a talk
             float walk = Vec2.Distance(PositionNow(a), at) * 1.8f + 6f;
-            long wait = (long)(walk / Math.Max(0.05f, SpeedOf(a))) + 30 * SimTime.Minute;
+            // (rules 1 took everybody for a sprinter: whoever was waiting had often left again just before the other came)
+            long wait = (long)(walk / (Rules >= 2 ? WalkSpeed(a) : Math.Max(0.05f, SpeedOf(a)))) + 30 * SimTime.Minute;
             long until = Time + wait;
             // the one they are going to waits where they are; the walker comes to stand beside them
             Interrupt(b, ActivityKind.Socialize, wait, e.id);
             var side = at + (PositionNow(a) - at).Normalized * 1.2f;
-            SetDirective(a, ActivityKind.Socialize, Nav.Nearest(at, n => !VillageLayout.IndoorNodes.Contains(n.name)), side, until, e.id, -2);
+            SetDirective(a, ActivityKind.Socialize, Nav.Nearest(at, n => !VillageLayout.IndoorNodes.Contains(n.name)), side, until, e.id, -2, Rules >= 2 ? BeckonHaste : 1f);
             Schedule(Time + 30, TaskKind.BeckonCheck, a.id, b.id, e.id);
             RecheckTravellers();
             return e;
@@ -261,7 +282,7 @@ namespace GOA.Sim
             if (Vec2.Distance(pb, d.pos) > 3f && IsAwakeOutside(b) && Vec2.Distance(PositionNow(a), pb) <= BeckonRange)
             {
                 var side = pb + (PositionNow(a) - pb).Normalized * 1.2f;
-                SetDirective(a, ActivityKind.Socialize, Nav.Nearest(pb, n => !VillageLayout.IndoorNodes.Contains(n.name)), side, d.until, cause, -2);
+                SetDirective(a, ActivityKind.Socialize, Nav.Nearest(pb, n => !VillageLayout.IndoorNodes.Contains(n.name)), side, d.until, cause, -2, d.haste);
             }
             Schedule(Time + 30, TaskKind.BeckonCheck, aId, bId, cause);
         }
@@ -273,7 +294,7 @@ namespace GOA.Sim
             ItemType item = ItemType.Feather;
             if (nest != null && nest.hoard != null && nest.hoard.Count > 0) { item = nest.hoard[0]; nest.hoard.RemoveAt(0); }
             var e = Intervention(PowerType.Drop, "You sent the crow aloft", $"The crow leaves the old oak with something glinting in its beak.", to);
-            Birds.Add(new BirdFlight { from = VillageLayout.OakPos, to = to, start = Time, end = Time + 4 * SimTime.Minute, item = item, causeEventId = e.id });
+            Birds.Add(new BirdFlight { from = VillageLayout.OakPos, to = to, start = Time, end = Time + 4 * SimTime.Minute, item = item, causeEventId = e.id, targetId = input.targetId });
             Schedule(Time + 4 * SimTime.Minute, TaskKind.BirdArrive, Birds.Count - 1);
             return e;
         }

@@ -13,7 +13,7 @@ namespace GOA.Sim
     /// </summary>
     public sealed partial class World
     {
-        public const int SnapshotVersion = 1;
+        public const int SnapshotVersion = 2;   // 2: mischief
         const int Magic = 0x474F41;   // "GOA"
 
         public byte[] ToSnapshot()
@@ -35,7 +35,7 @@ namespace GOA.Sim
             a.Version = a.I(0);
             if (a.Version < 1 || a.Version > SnapshotVersion) throw new FormatException("This world was saved by a newer version of the game.");
             ulong seed = a.U(0);
-            var w = new World(seed, ScenarioDef.Get(a.S(null)), false);
+            var w = new World(seed, ScenarioDef.Get(a.S(null)), 1, false);   // (its own edition of the rules is read below)
             w.Sync(a);
             if (!a.AtEnd) throw new FormatException("The saved world has something left over.");
             return w;
@@ -65,6 +65,7 @@ namespace GOA.Sim
                 b ??= new BirdFlight();
                 b.from = a.V(b.from); b.to = a.V(b.to); b.start = a.L(b.start); b.end = a.L(b.end);
                 b.item = (ItemType)a.I((int)b.item); b.causeEventId = a.I(b.causeEventId); b.landed = a.B(b.landed);
+                if (a.Version >= 2) b.targetId = a.I(b.targetId);
                 return b;
             });
             a.List(Projects, p =>
@@ -111,6 +112,7 @@ namespace GOA.Sim
                 d ??= new Directive();
                 d.kind = (ActivityKind)a.I((int)d.kind); d.nodeId = a.I(d.nodeId); d.pos = a.V(d.pos);
                 d.until = a.L(d.until); d.causeEventId = a.I(d.causeEventId); d.tag = a.I(d.tag);
+                if (a.Version >= 2) d.haste = a.F(d.haste);
                 return d;
             });
             a.Set(_cartHits, a.I);
@@ -120,6 +122,27 @@ namespace GOA.Sim
             _lifeDay = a.L(_lifeDay); _lastLifeTemplate = a.I(_lastLifeTemplate); _lastLifeLine = a.S(_lastLifeLine);
             _lastTown = (TownKind)a.I((int)_lastTown); _arrivalsToday = a.I(_arrivalsToday); _settlerFamilies = a.I(_settlerFamilies);
             a.Mark(5);
+            if (a.Version < 2) return;
+
+            Rules = a.I(Rules);
+            a.List(Runners, r =>
+            {
+                r ??= new Runner();
+                r.id = a.I(r.id); r.kind = (RunnerKind)a.I((int)r.kind); a.List(r.path, a.V); r.length = a.F(r.length); r.speed = a.F(r.speed);
+                a.List(r.ahead, a.V); r.aim = a.I(r.aim); r.left = a.I(r.left);
+                r.start = a.L(r.start); r.end = a.L(r.end); r.causeEventId = a.I(r.causeEventId); r.done = a.B(r.done); a.List(r.hit, a.I);
+                return r;
+            });
+            a.List(Happenings, h =>
+            {
+                h ??= new Happening();
+                h.id = a.I(h.id); h.kind = (HappeningKind)a.I((int)h.kind); h.pos = a.V(h.pos); h.radius = a.F(h.radius);
+                h.start = a.L(h.start); h.until = a.L(h.until); h.causeEventId = a.I(h.causeEventId); a.List(h.hit, a.I);
+                return h;
+            });
+            _nextMischief = a.I(_nextMischief); _nextAftermath = a.L(_nextAftermath);
+            a.Map(_downUntil, a.I, a.L); a.Map(_toppled, a.I, a.I); a.Map(_refunds, a.I, a.F);
+            a.Mark(6);
         }
 
         static Citizen Sync(Archive a, Citizen c)
@@ -165,6 +188,7 @@ namespace GOA.Sim
             x.pathLength = a.F(x.pathLength); x.followUp = (ActivityKind)a.I((int)x.followUp);
             x.followUpUntil = a.L(x.followUpUntil); x.followUpNode = a.I(x.followUpNode);
             x.serial = a.I(x.serial); x.causeEventId = a.I(x.causeEventId);
+            if (a.Version >= 2) x.haste = a.F(x.haste);
             return x;
         }
 

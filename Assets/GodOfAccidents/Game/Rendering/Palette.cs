@@ -7,17 +7,15 @@ namespace GOA.Game
     {
         static Color H(string hex) { ColorUtility.TryParseHtmlString(hex, out var c); return c; }
 
-        // land
-        public static readonly Color GrassA = H("#6f9e3e");
-        public static readonly Color GrassB = H("#4f8436");
-        public static readonly Color GrassDry = H("#b5b45f");
-        public static readonly Color Meadow = H("#8db84a");
-        public static readonly Color Dirt = H("#b08a5e");
+        // land (lanes, soil and paving: see VillageMap)
+        // (used as they are, without the curve of a screen: written as hex codes these would look like neon and like cream)
+        public static Color GrassA = new Color(0.195f, 0.31f, 0.12f);
+        public static Color GrassB = new Color(0.118f, 0.215f, 0.092f);
+        public static Color GrassDry = new Color(0.40f, 0.41f, 0.17f);
+        public static Color Meadow = new Color(0.29f, 0.395f, 0.16f);
+        public static Color Sand = new Color(0.50f, 0.39f, 0.24f);
+        public static Color WetBank = new Color(0.24f, 0.30f, 0.11f);
         public static readonly Color DirtDark = H("#7a5a3c");
-        public static readonly Color Soil = H("#6e4a33");
-        public static readonly Color SoilLight = H("#8b6343");
-        public static readonly Color Sand = H("#d8c595");
-        public static readonly Color WetBank = H("#6f7a4b");
         public static readonly Color Rock = H("#8e877e");
         public static readonly Color RockDark = H("#645f5a");
         public static readonly Color Snow = H("#eef2f8");

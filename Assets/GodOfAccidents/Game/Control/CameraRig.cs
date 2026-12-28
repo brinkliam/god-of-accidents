@@ -23,6 +23,8 @@ namespace GOA.Game
         public Func<Vector3> Follow;
         /// <summary>Lowest height the camera may sit at this spot (roofs, towers). Supplied by the world view.</summary>
         public Func<Vector3, float> CameraFloor = _ => float.MinValue;
+        /// <summary>How high whatever stands on this spot reaches (a roof, a tower). Supplied by the world view.</summary>
+        public Func<Vector3, float> RoofAt = _ => float.MinValue;
         /// <summary>True while time is paused: the camera holds still unless the player moves it.</summary>
         public bool Frozen;
         float _shake, _shakeAmp;
@@ -50,6 +52,25 @@ namespace GOA.Game
             _yawS = Yaw; _pitchS = Pitch; _distS = Distance; _targetS = Target;
         }
 
+        bool _blind; int _sees;
+
+        /// <summary>Nothing behind a page that fills the screen needs drawing.</summary>
+        public bool Blind
+        {
+            get => _blind;
+            set
+            {
+                if (_blind == value) return;
+                _blind = value;
+                if (value) { _sees = Cam.cullingMask; Cam.cullingMask = 0; Cam.clearFlags = CameraClearFlags.SolidColor; Cam.backgroundColor = new Color(0.01f, 0.007f, 0.016f); }
+                else { Cam.cullingMask = _sees; Cam.clearFlags = CameraClearFlags.Skybox; }
+            }
+        }
+
+        /// <summary>
+        /// Go and look at something. Without a direction of its own the camera keeps the one it has, or takes the nearest one
+        /// from which no house stands in the way.
+        /// </summary>
         public void FocusOn(Vector3 point, float distance, float duration = 1.6f, float? yaw = null, float? pitch = null)
         {
             Follow = null;
@@ -58,6 +79,91 @@ namespace GOA.Game
             _cineFromD = Distance; _cineToD = Mathf.Clamp(distance, MinDistance, MaxDistance);
             _cineFromYaw = Yaw; _cineToYaw = yaw ?? Yaw;
             _cineFromPitch = Pitch; _cineToPitch = pitch ?? Mathf.Lerp(34, 62, Mathf.InverseLerp(MinDistance, 200, distance));
+            if (!yaw.HasValue && distance < 75) (_cineToYaw, _cineToPitch) = Clearest(point, _cineToD, _cineToYaw, _cineToPitch);
+        }
+
+        /// <summary>
+        /// What to look at so that this spot is seen higher in the picture than its middle, by a part of the picture's height:
+        /// for when a card covers the bottom.
+        /// </summary>
+        public Vector3 Above(Vector3 at, float distance, float yaw, float pitch, float up)
+        {
+            float back = up * 2f * distance * Mathf.Tan(Cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Sin(Mathf.Max(20f, pitch) * Mathf.Deg2Rad);
+            return at - Quaternion.Euler(0, yaw, 0) * Vector3.forward * back;
+        }
+
+        /// <summary>Somebody else steers for a while (see ActionCam): drop any move of our own.</summary>
+        public void TakeOver() { Follow = null; _cineT = -1; }
+
+        /// <summary>True when the player has moved the camera since this moment (unscaled time).</summary>
+        public bool MovedSince(float when) => _lastUserInput > when;
+
+        // ------------------------------------------------------------------ seeing past the houses
+
+        static readonly float[] Turns = { 0, 18, -18, 36, -36, 60, -60, 85, -85, 115, -115, 150, -150, 180 };
+
+        /// <summary>
+        /// The direction nearest to this one (or a steeper one) from which nothing stands before what we look at, and from which
+        /// we see a village and not a roof.
+        /// </summary>
+        public (float yaw, float pitch) Clearest(Vector3 at, float distance, float yaw, float pitch)
+        {
+            float best = float.MaxValue, y = yaw, p = pitch;
+            foreach (float turn in Turns)
+                for (int k = 0; k < 3; k++)
+                {
+                    float steep = Mathf.Min(74, pitch + k * 9);
+                    float cost = Mathf.Abs(turn) / 40f + k * 0.4f;
+                    if (cost >= best) continue;
+                    cost += Hidden(at, distance, yaw + turn, steep) * 12;
+                    if (cost >= best) continue;
+                    cost += Roofs(at, distance, yaw + turn, steep) * 5;
+                    if (cost < best - 0.001f) { best = cost; y = yaw + turn; p = steep; }
+                }
+            return (y, p);
+        }
+
+        /// <summary>How much of the picture would be roofs, 0..1. One looks at fifteen spots of it, more of them near the bottom.</summary>
+        public float Roofs(Vector3 at, float distance, float yaw, float pitch)
+        {
+            var rot = Quaternion.Euler(pitch, yaw, 0);
+            var eye = at - rot * Vector3.forward * distance;
+            float up = Mathf.Tan(Cam.fieldOfView * 0.5f * Mathf.Deg2Rad), across = up * Cam.aspect;
+            int roofs = 0;
+            for (int row = 0; row < 5; row++)
+                for (int col = -1; col <= 1; col++)
+                {
+                    var dir = rot * new Vector3(col * 0.62f * across, (row * 0.36f - 0.86f) * up, 1);
+                    if (dir.y > -0.05f) continue;
+                    // from where the look comes down among the roofs to where it meets the ground
+                    float d = Mathf.Max(0, (at.y + 16 - eye.y) / dir.y), end = (at.y + 0.5f - eye.y) / dir.y;
+                    for (; d < end; d += 2.2f)
+                    {
+                        var p = eye + dir * d;
+                        if (p.y < RoofAt(p)) { roofs++; break; }
+                    }
+                }
+            return roofs / 15f;
+        }
+
+        /// <summary>How much of the way from here to the camera runs through buildings, 0..1: straight, and a few steps to either side.</summary>
+        public float Hidden(Vector3 at, float distance, float yaw, float pitch)
+        {
+            var rot = Quaternion.Euler(pitch, yaw, 0);
+            Vector3 back = rot * Vector3.back, side = rot * Vector3.right;
+            float hidden = 0;
+            for (int s = -1; s <= 1; s++)
+            {
+                var from = at + Vector3.up + side * (s * 3.5f);
+                float weight = s == 0 ? 0.6f : 0.2f;
+                for (float d = 1.5f; d < distance; d += 2f)
+                {
+                    var p = from + back * d;
+                    if (p.y > at.y + 26) break;
+                    if (p.y < RoofAt(p)) { hidden += weight; break; }
+                }
+            }
+            return hidden;
         }
 
         void Update()
@@ -154,13 +260,13 @@ namespace GOA.Game
                     UserInput();
                 }
                 if (mouse.rightButton.wasPressedThisFrame || mouse.middleButton.wasPressedThisFrame) { _orbiting = !overUI; _lastMouse = mp; }
-                if (mouse.leftButton.wasPressedThisFrame) { _panning = !overUI && !GestureCaptured(); _lastMouse = mp; }
+                if (mouse.leftButton.wasPressedThisFrame) { _panning = !overUI && !GestureCaptured(); _lastMouse = mp; _drag = Vector2.zero; }
                 if (!mouse.rightButton.isPressed && !mouse.middleButton.isPressed) _orbiting = false;
                 if (!mouse.leftButton.isPressed || GestureCaptured()) _panning = false;
                 var delta = mp - _lastMouse;
                 _lastMouse = mp;
                 if (_orbiting && delta.sqrMagnitude > 0) { Yaw += delta.x * 0.25f; Pitch -= delta.y * 0.2f; UserInput(); }
-                if (_panning && delta.sqrMagnitude > 4) { PanScreen(delta); Follow = null; UserInput(); }
+                if (_panning) Drag(delta);
             }
 
             if (touching) HandleTouch(touch);
@@ -204,11 +310,24 @@ namespace GOA.Game
                 foreach (var t in ts.touches)
                 {
                     if (!t.press.isPressed) continue;
-                    var d = t.delta.ReadValue();
-                    if (!GestureCaptured() && !IsOverUI(t.position.ReadValue()) && d.sqrMagnitude > 1) { PanScreen(d); Follow = null; UserInput(); }
+                    if (t.press.wasPressedThisFrame) _drag = Vector2.zero;
+                    if (!GestureCaptured() && !IsOverUI(t.position.ReadValue())) Drag(t.delta.ReadValue());
                     break;
                 }
             }
+        }
+
+        Vector2 _drag;
+
+        /// <summary>A drag moves the map. A tap with an unsteady finger doesn't: it has to go a little way first.</summary>
+        void Drag(Vector2 by)
+        {
+            if (by.sqrMagnitude < 0.01f) return;
+            float before = _drag.magnitude, slack = Frame.Height * 0.012f;
+            _drag += by;
+            if (before < slack && _drag.magnitude < slack) return;
+            if (before < slack) _drag = _drag.normalized * (slack + 1);   // from here on it counts, even when it turns back
+            PanScreen(by); Follow = null; UserInput();
         }
 
         void Pan(Vector2 v)

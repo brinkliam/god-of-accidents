@@ -33,7 +33,12 @@ namespace GOA.Sim
         Build, Study, OffMap, Recover, Festival, Fetch
     }
 
-    public enum PowerType { Nudge, Gust, Distract, Drop, Delay, Redirect, Beckon }
+    public enum PowerType
+    {
+        Nudge, Gust, Distract, Drop, Delay, Redirect, Beckon,
+        // miracles: they cost no energy, but have to be earned by causing trouble
+        FrogRain, CoinShower, Tremor, DanceFever, ShootingStar, Stampede
+    }
 
     public enum BuildingType
     {
@@ -41,7 +46,12 @@ namespace GOA.Sim
         Haystack, Mill, ClockTower, Library, Windmill, Wall
     }
 
-    public enum PropType { Pebble, Lantern, Cart, GroundItem, CrowNest }
+    public enum PropType
+    {
+        Pebble, Lantern, Cart, GroundItem, CrowNest,
+        // toys: one nudge and something silly happens (World.Pranks.cs)
+        Beehive, Barrels, GoatGate, ChapelBell, Laundry, MelonStall, ShopSign
+    }
 
     public enum ItemType { None, Gear, Lens, Book, Coin, Key, Feather, Basket }
 
@@ -67,7 +77,9 @@ namespace GOA.Sim
         // ambient life
         Friendship, Mishap,
         // the living village (round 3)
-        Theft, Sabotage, Feud, Arrival, TownEvent, Celebration
+        Theft, Sabotage, Feud, Arrival, TownEvent, Celebration,
+        // mischief (round 6)
+        Tumble, Laughter, Quarrel, Prank, Panic, Miracle, Strike
     }
 
     [Serializable]
@@ -101,6 +113,7 @@ namespace GOA.Sim
         public int followUpNode = -1;
         public int serial;
         public int causeEventId = -1;
+        public float haste = 1f;         // travel: how many times walking pace (people run from bees)
     }
 
     public class Citizen

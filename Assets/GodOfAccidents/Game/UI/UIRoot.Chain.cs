@@ -12,9 +12,11 @@ namespace GOA.Game
     /// </summary>
     public sealed partial class UIRoot
     {
+        /// <summary>Everything that pops up near the bottom goes in this one column, so nothing can cover anything else.</summary>
+        VisualElement _stack;
         VisualElement _chainLayer;
         SimEvent _chainLatest;
-        float _chainSettleAt = -1;
+        float _chainSettleAt = -1, _chainNextAt;
         int _chainLinks;
         readonly List<(VisualElement e, float start, float dur)> _pops = new List<(VisualElement, float, float)>();
         VisualElement _barTop, _barBottom;
@@ -24,7 +26,10 @@ namespace GOA.Game
         {
             _chainLayer = new VisualElement { pickingMode = PickingMode.Ignore };
             _chainLayer.AddToClassList("chain-layer");
-            _bannerLayer.Add(_chainLayer);
+            _stack = new VisualElement { pickingMode = PickingMode.Ignore };
+            _stack.AddToClassList("stack");
+            _bannerLayer.Add(_stack);
+            _stack.Add(_chainLayer);
             _barTop = new VisualElement { pickingMode = PickingMode.Ignore }; _barTop.AddToClassList("letterbox"); _barTop.AddToClassList("letterbox-top");
             _barBottom = new VisualElement { pickingMode = PickingMode.Ignore }; _barBottom.AddToClassList("letterbox"); _barBottom.AddToClassList("letterbox-bottom");
             _bannerLayer.Add(_barTop); _bannerLayer.Add(_barBottom);
@@ -34,7 +39,9 @@ namespace GOA.Game
             S.OnChainLink += e =>
             {
                 // keep the deepest link; show the card once the chain has been quiet for a moment
-                if (_chainLatest == null || e.depth >= _chainLatest.depth || e.magnitude > _chainLatest.magnitude) _chainLatest = e;
+                // (a fall is there to be seen; what is worth telling is what came of it)
+                bool plain = Slapstick(e), wasPlain = _chainLatest != null && Slapstick(_chainLatest);
+                if (_chainLatest == null || (wasPlain && !plain) || (plain == wasPlain && (e.depth >= _chainLatest.depth || e.magnitude > _chainLatest.magnitude))) _chainLatest = e;
                 _chainLinks++;
                 _chainSettleAt = Time.unscaledTime + 2.2f;
             };
@@ -50,6 +57,9 @@ namespace GOA.Game
             _bars = Mathf.MoveTowards(_bars, want, Time.unscaledDeltaTime * 3f);
             float hgt = Mathf.SmoothStep(0, 1, _bars) * 9f;
             if (_barTop != null) { _barTop.style.height = new Length(hgt, LengthUnit.Percent); _barBottom.style.height = new Length(hgt, LengthUnit.Percent); }
+            // like in the cinema: while the bars are in, nothing else is
+            float calm = 1 - Mathf.SmoothStep(0, 1, _bars * 2f);
+            _hud.style.opacity = calm; _floating.style.opacity = calm; _stack.style.opacity = calm;
             for (int i = _pops.Count - 1; i >= 0; i--)
             {
                 var (e, start, dur) = _pops[i];
@@ -60,12 +70,15 @@ namespace GOA.Game
                 e.style.translate = new Translate(0, (1 - k) * -18, 0);
                 if (u >= 1) _pops.RemoveAt(i);
             }
-            if (_chainSettleAt < 0 || now < _chainSettleAt || _chainLatest == null) return;
+            if (_chainSettleAt < 0 || now < _chainSettleAt || _chainLatest == null || S.Score.Combo > 0) return;
             var last = _chainLatest;
             int links = _chainLinks;
             _chainSettleAt = -1; _chainLatest = null; _chainLinks = 0;
-            if (S.Mode != SessionMode.Playing || links < 1) return;
-            ShowChainCard(last);
+            if (S.Mode != SessionMode.Playing || links < 1 || _lesson != Lesson.None) return;
+            // now and then, not after every single prank
+            if (now < _chainNextAt && last.magnitude < 3) return;
+            _chainNextAt = now + 40f;
+            Soon("chain", Weight.Chain, 6.5f, 6f, () => ShowChainCard(last));
         }
 
         /// <summary>Slide and scale an element in, driven by our own clock.</summary>
@@ -101,12 +114,12 @@ namespace GOA.Game
             return path;
         }
 
-        void ShowChainCard(SimEvent last)
+        VisualElement ShowChainCard(SimEvent last)
         {
             var w = S.World;
-            if (w == null) return;
+            if (w == null) return null;
             var path = ChainTo(w, last);
-            if (path.Count < 2) return;
+            if (path.Count < (Slapstick(last) ? 5 : 2)) return null; // two people falling over is no history lesson
             _chainLayer.Clear();
             var card = new VisualElement { pickingMode = PickingMode.Ignore };
             card.AddToClassList("chain-card");
@@ -134,6 +147,7 @@ namespace GOA.Game
             PopIn(card);
             Audio?.TurningPoint(true);
             FadeOutAndRemove(card, 6500, 900);
+            return card;
         }
 
         // ------------------------------------------------------------------ codex discovered: the reveal
@@ -141,7 +155,7 @@ namespace GOA.Game
         VisualElement _shimmer;
         float _shimmerStart = -10;
 
-        void CodexReveal(Codex.Entry e)
+        VisualElement CodexReveal(Codex.Entry e)
         {
             _bannerLayer.Q(className: "codex-reveal")?.RemoveFromHierarchy();
             var wrap = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -149,7 +163,8 @@ namespace GOA.Game
             var halo = new VisualElement { pickingMode = PickingMode.Ignore }; halo.AddToClassList("codex-halo");
             wrap.Add(halo);
             var card = new VisualElement(); card.AddToClassList("codex-card");
-            card.Add(L($"CODEX DISCOVERED  ·  {Codex.FoundCount} OF {Codex.All.Length}", "codex-kicker"));
+            card.Add(Medal(e, 84));
+            card.Add(L($"NEW IN THE CODEX  ·  {Codex.FoundCount} OF {Codex.All.Length}", "codex-kicker"));
             card.Add(L(e.title, "codex-title"));
             card.Add(L(e.blurb, "codex-blurb"));
             _shimmer = new VisualElement { pickingMode = PickingMode.Ignore }; _shimmer.AddToClassList("codex-shimmer");
@@ -163,6 +178,7 @@ namespace GOA.Game
             S.View?.Celebrate(Rig.Target);
             Audio?.Ui("codex"); Audio?.TurningPoint(true);
             FadeOutAndRemove(wrap, 3000, 500);
+            return wrap;
         }
 
         void TickShimmer()
@@ -171,28 +187,6 @@ namespace GOA.Game
             float u = Mathf.Clamp01((Time.unscaledTime - _shimmerStart) / 1.1f);
             _shimmer.style.left = new Length(-30 + u * 140, LengthUnit.Percent);
             _shimmer.style.opacity = u <= 0 || u >= 1 ? 0 : Mathf.Sin(u * Mathf.PI) * 0.85f;
-        }
-
-        // ------------------------------------------------------------------ one big card at a time
-
-        readonly Queue<(Action show, float seconds)> _big = new Queue<(Action, float)>();
-        float _bigBusyUntil;
-
-        /// <summary>Turning points and codex reveals take turns in the middle of the screen instead of piling up.</summary>
-        void QueueBig(Action show, float seconds)
-        {
-            if (_big.Count > 4) return; // a flood of discoveries: keep the first few
-            _big.Enqueue((show, seconds));
-        }
-
-        void TickBig()
-        {
-            if (_big.Count == 0 || Time.unscaledTime < _bigBusyUntil || _modal.childCount > 0 || _timelineOpen) return; // wait for dialogs to close
-            var (show, seconds) = _big.Dequeue();
-            _bannerLayer.Q(className: "codex-reveal")?.RemoveFromHierarchy();
-            _bannerEl?.RemoveFromHierarchy();
-            show();
-            _bigBusyUntil = Time.unscaledTime + seconds;
         }
     }
 }

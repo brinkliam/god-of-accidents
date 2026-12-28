@@ -24,10 +24,10 @@ namespace GOA.Game
         readonly List<(Button b, int idx)> _speedButtons = new List<(Button, int)>();
         readonly Dictionary<PowerType, VisualElement> _powerButtons = new Dictionary<PowerType, VisualElement>();
         Label _floatName;
-        Button _energyAdBtn, _glimpseBtn, _skipBtn, _pplay, _pfast;
+        Button _energyAdBtn, _skipBtn, _pplay, _pfast;
         Label _pclock, _pspeed;
         float _hudTick, _inspectorTick;
-        int _goalsDone = -1;
+        int _goalsDone = -1, _goalSig;
         readonly HashSet<string> _goalsSeen = new HashSet<string>();
         PickResult _inspecting;
         SimEvent _inspectEvent;
@@ -67,17 +67,20 @@ namespace GOA.Game
             BuildMenu();
             BuildTrail();
             BuildChainCard();
+            BuildPlay();
 
             S.OnToast += Toast;
             S.RunLong = (message, steps) => Veil(message, steps);
             S.OnEvent += OnSimEvent;
-            S.OnTurningPoint += e => QueueBig(() => Banner(e), 3.6f);
-            S.OnCodex += e => QueueBig(() => CodexReveal(e), 3.4f);
+            S.OnTurningPoint += e => Soon("turn", Weight.Turn, 3.2f, 25f, () => Banner(e));
+            S.OnCodex += e => { if (e.prank) { Toast("New in the codex: " + e.title); Audio?.Ui("codex"); } else Soon("codex " + e.title, Weight.Codex, 3f, 60f, () => CodexReveal(e)); };
             S.OnChallengeResolved += ShowResults;
             S.OnGlimpse += ShowGlimpse;
             S.OnWorldChanged += WorldChanged;
-            S.OnActed += (r, i) => { if (r.ok) { Audio?.Power(i.power); PC.Select(null); RefreshPowers(); _toasts.Clear(); } else Audio?.Ui("error"); };
+            S.OnActed += (r, i) => { if (r.ok) { Audio?.Power(i.power); PC.Select(null); RefreshPowers(); _toasts.Clear(); ClosePick(); SweepCards(); } else Audio?.Ui("error"); };
             PC.OnSelect += Inspect;
+            // a press on the village puts lists away: they were only in front of it
+            PC.OnPress += () => { ClosePick(); if (_root.ClassListContains("compact") && !_hud.ClassListContains("drawer-closed")) SetDrawer("drawer-closed"); };
             PC.OnHint += Toast;
             svc.MockAds.Presenter = PresentMockAd;
             svc.Gate.Critical = () => S.IsCriticalMoment(PC);
@@ -102,7 +105,7 @@ namespace GOA.Game
         public bool IsOverUI(Vector2 screen)
         {
             if (_root?.panel == null) return false;
-            var p = RuntimePanelUtils.ScreenToPanel(_root.panel, new Vector2(screen.x, Screen.height - screen.y));
+            var p = RuntimePanelUtils.ScreenToPanel(_root.panel, new Vector2(screen.x, Frame.Height - screen.y));
             var picked = _root.panel.Pick(p);
             return picked != null && picked != _root;
         }
@@ -145,6 +148,9 @@ namespace GOA.Game
             return r;
         }
 
+        /// <summary>For anything that can be longer than its page. It only ever scrolls up and down.</summary>
+        static ScrollView Scroll() => new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
+
         static VisualElement Panel(params string[] classes)
         {
             var p = new VisualElement();
@@ -169,16 +175,23 @@ namespace GOA.Game
             _chronicleList?.Clear();
             if (_chronicle != null) Show(_chronicle, false);
             CloseInspector();
+            ClosePick();
+            ForgetMoments();
             if (_timelineOpen) CloseTimeline();
             ClearTrail();
             if (!menu && S.Timeline != null)
             {
                 var w = S.World;
-                foreach (var id in w.Chronicle.Skip(Math.Max(0, w.Chronicle.Count - 7))) AddChronicle(w.Ledger.Get(id));
+                var recent = new List<SimEvent>();
+                for (int i = w.Chronicle.Count - 1; i >= 0 && recent.Count < 7; i--) { var ev = w.Ledger.Get(w.Chronicle[i]); if (ev != null && !Slapstick(ev)) recent.Add(ev); }
+                for (int i = recent.Count - 1; i >= 0; i--) AddChronicle(recent[i]);
                 Show(_objective, S.Timeline.Scenario.isChallenge || S.Timeline.Scenario.id == "sandbox");
-                _goalsDone = -1; _goalsSeen.Clear();
-                if (!GameSettings.TutorialDone && S.Mode == SessionMode.Playing) Tutorial();
+                _goalsDone = -1; _goalsSeen.Clear(); _goalSig = 0; _todaySig = "";
+                _root.EnableInClassList("no-mischief", !w.Mischief);
+                LessonFor();
+                if (_lesson == Lesson.None && !GameSettings.TutorialDone && S.Mode == SessionMode.Playing && S.Timeline.Scenario.isChallenge) Tutorial();
             }
+            else { EndLesson(); RefreshMenu(); }
             Show(_replayBar, S.InReplay);
             if (S.InReplay && S.ReplayEvent != null) _replayLabel.text = "REPLAYING · " + S.ReplayEvent.title;
             RefreshPowers();
@@ -192,16 +205,17 @@ namespace GOA.Game
             TickFades();
             TickChainCard();
             TickShimmer();
-            TickBig();
+            TickTitle();
+            TickMoments();
             UpdateLayoutMode();
             TickVeil();
             TickSnapLabel();
             TickGuideLabel();
-            TickNews();
-            PageBridge.SetOverlay(_timelineOpen || _modal.childCount > 0);
+            TickPlay();
+            PageBridge.SetOverlay(S.Mode != SessionMode.Menu || _veil != null || _modal.childCount > 0);   // (the page's full-screen button is for the title)
             if (_adTick != null && _adTick()) _adTick = null;
             _hudTick -= Time.unscaledDeltaTime;
-            if (_hudTick <= 0 && S.Mode != SessionMode.Menu) { _hudTick = 0.15f; RefreshHud(); }
+            if (_hudTick <= 0 && S.Mode != SessionMode.Menu) { _hudTick = 0.15f; RefreshHud(); RefreshPlay(); }
             _inspectorTick -= Time.unscaledDeltaTime;
             if (_inspectorTick <= 0 && _inspector.style.display == DisplayStyle.Flex) { _inspectorTick = 0.6f; RefreshInspector(); }
             UpdateFloatingName();
@@ -210,9 +224,11 @@ namespace GOA.Game
             {
                 if (kb.spaceKey.wasPressedThisFrame) S.TogglePause();
                 if (kb.tKey.wasPressedThisFrame) { if (_timelineOpen) CloseTimeline(); else OpenTimeline(); }
+                if (kb.digit6Key.wasPressedThisFrame && S.Mode == SessionMode.Playing && S.World.Mischief && (_lesson == Lesson.None || _lesson == Lesson.Miracle)) TapMiracle();
                 if (kb.escapeKey.wasPressedThisFrame && !PC.Active.HasValue)
                 {
-                    if (_timelineOpen) CloseTimeline();
+                    if (_pick != null) ClosePick();
+                    else if (_timelineOpen) CloseTimeline();
                     else if (_inspector.style.display == DisplayStyle.Flex) CloseInspector();
                     else ShowPause();
                 }
@@ -231,7 +247,7 @@ namespace GOA.Game
             var wp = S.View.PositionOf(PickKind.Citizen, c.id, S.DisplayTime) + Vector3.up * 2.1f;
             var sp = Rig.Cam.WorldToScreenPoint(wp);
             if (sp.z < 0) { Show(_floatName, false); return; }
-            var pp = RuntimePanelUtils.ScreenToPanel(_root.panel, new Vector2(sp.x, Screen.height - sp.y));
+            var pp = RuntimePanelUtils.ScreenToPanel(_root.panel, new Vector2(sp.x, Frame.Height - sp.y));
             _floatName.text = c.firstName;
             _floatName.style.left = pp.x - 40;
             _floatName.style.top = pp.y - 22;
@@ -242,20 +258,23 @@ namespace GOA.Game
         public void Toast(string msg)
         {
             if (string.IsNullOrEmpty(msg)) return;
+            // the same words twice are one message
+            if (_toasts.childCount > 0 && _toasts[_toasts.childCount - 1] is Label old && old.text == msg) old.RemoveFromHierarchy();
             var t = L(msg, "toast");
             t.pickingMode = PickingMode.Ignore; // a toast never swallows a tap meant for the world
             _toasts.Add(t);
-            while (_toasts.childCount > 3) _toasts.RemoveAt(0);
+            while (_toasts.childCount > 2) _toasts.RemoveAt(0);
             FadeOutAndRemove(t, 3800, 500);
         }
 
         VisualElement _bannerEl;
 
-        void Banner(SimEvent e)
+        VisualElement Banner(SimEvent e)
         {
             bool yours = e.roots.Length > 0;
             SmallBanner(yours ? "YOUR HAND IN HISTORY" : "A TURNING POINT", e.title, yours ? "It all began with: " + S.World.Ledger.Get(e.roots[0]).title.Replace("You ", "you ") : e.detail, e);
             Audio?.TurningPoint(yours);
+            return _bannerEl;
         }
 
         void SmallBanner(string kicker, string title, string detail, SimEvent e = null, string extraClass = null)
@@ -264,17 +283,19 @@ namespace GOA.Game
             var b = new VisualElement { pickingMode = PickingMode.Ignore };
             b.AddToClassList("banner");
             if (extraClass != null) b.AddToClassList(extraClass);
-            b.Add(L(kicker, "banner-kicker"));
-            b.Add(L(title, "banner-title"));
-            if (!string.IsNullOrEmpty(detail)) b.Add(L(detail, "banner-detail"));
+            var card = Div("banner-card"); card.pickingMode = PickingMode.Ignore;
+            card.Add(L(kicker, "banner-kicker"));
+            card.Add(L(title, "banner-title"));
+            if (!string.IsNullOrEmpty(detail)) card.Add(L(detail, "banner-detail"));
+            foreach (var ch in card.Children()) ch.pickingMode = PickingMode.Ignore;
             if (e != null)
             {
                 var trace = Btn("Trace the chain", () => ShowEvent(e), "btn-ghost");
                 var actions = new VisualElement(); actions.AddToClassList("popup-actions");
                 actions.Add(trace); actions.Add(CloseX(b));
-                b.Add(actions);
+                card.Add(actions);
             }
-            foreach (var ch in b.Children()) if (!(ch is Button) && !ch.ClassListContains("popup-actions")) ch.pickingMode = PickingMode.Ignore;
+            b.Add(card);
             _bannerLayer.Add(b);
             _bannerEl = b;
             PopIn(b, 0.45f);
@@ -312,20 +333,34 @@ namespace GOA.Game
             if (S.Mode == SessionMode.Playing && GameSession.IsNews(e)) QueueNews(e);
         }
 
+        World _hueWorld;
+        int _hueSeen, _hueCount;
+        readonly Dictionary<int, int> _hueIndex = new Dictionary<int, int>();
+
+        /// <summary>The how-manieth of the player's acts this was.</summary>
+        int RootIndex(World w, int root)
+        {
+            var all = w.Ledger.Events;
+            if (_hueWorld != w || _hueSeen > all.Count) { _hueWorld = w; _hueSeen = _hueCount = 0; _hueIndex.Clear(); }
+            for (; _hueSeen < all.Count; _hueSeen++) if (all[_hueSeen].IsIntervention) _hueIndex[all[_hueSeen].id] = _hueCount++;
+            return _hueIndex.TryGetValue(root, out int i) ? i : 0;
+        }
+
+        /// <summary>Falls, laughs and frights are seen where they happen; listing them would push everything else out.</summary>
+        public static bool Slapstick(SimEvent e) => e.type == SimEventType.Tumble || e.type == SimEventType.Laughter || e.type == SimEventType.Panic;
+
         Color HueFor(SimEvent e)
         {
             var w = S.World;
             int root = e.IsIntervention ? e.id : (e.roots.Length > 0 ? e.roots[e.roots.Length - 1] : -1);
             if (root < 0) return new Color(0.6f, 0.64f, 0.75f);
-            int idx = 0;
-            foreach (var x in w.Ledger.Events) { if (x.id >= root) break; if (x.IsIntervention) idx++; }
-            var c = Palette.RootHues[idx % Palette.RootHues.Length];
+            var c = Palette.RootHues[RootIndex(w, root) % Palette.RootHues.Length];
             return new Color(Mathf.Min(1, c.r * 0.55f), Mathf.Min(1, c.g * 0.55f), Mathf.Min(1, c.b * 0.55f));
         }
 
         void AddChronicle(SimEvent e)
         {
-            if (e == null || _chronicleList == null) return;
+            if (e == null || _chronicleList == null || Slapstick(e)) return;
             var row = new VisualElement();
             row.AddToClassList("chron-row");
             var dot = new VisualElement(); dot.AddToClassList("dot"); dot.style.backgroundColor = HueFor(e);

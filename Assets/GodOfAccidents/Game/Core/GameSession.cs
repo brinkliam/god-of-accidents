@@ -21,6 +21,8 @@ namespace GOA.Game
         public WorldView View;
         public CameraRig Rig;
         public ServicesHub Services;
+        public readonly ScoreKeeper Score = new ScoreKeeper();
+        public readonly WishBook Wishes = new WishBook();
         public SessionMode Mode { get; private set; } = SessionMode.Menu;
         public readonly List<Timeline> Timelines = new List<Timeline>();
         public int ActiveIndex { get; private set; }
@@ -61,19 +63,38 @@ namespace GOA.Game
             || e.type == SimEventType.Sabotage || e.type == SimEventType.Feud || e.type == SimEventType.Rescue || e.type == SimEventType.Heroism || e.type == SimEventType.Construction);
         /// <summary>A big consequence of the player's chain: the camera swoops in (letterbox, slow motion).</summary>
         public event Action<SimEvent> OnDrama;
+        /// <summary>The morning paper is out: everything the player did since the last one.</summary>
+        public event Action<Gazette.Paper> OnPaper;
+        /// <summary>Takes the picture for its front page.</summary>
+        public readonly Photographer Photo = new Photographer();
+        /// <summary>Takes the camera along when the player sets something off.</summary>
+        public readonly ActionCam Director = new ActionCam();
+        long _paperDay;
+        /// <summary>A saved village is back: how many hours the player was away.</summary>
+        public event Action<double> OnWelcomeBack;
         /// <summary>The guided moment of a challenge: the villager the player should act on.</summary>
         public event Action<int> OnGuide;
         float _lastDrama = -100;
-        int _speedRestore = -1;
-        float _restoreAt;
+        int _speedRestore = -1, _slowedTo;
+        float _restoreAt, _nextSlowMo, _grantSoon;
+        double _nightUntil;
 
-        /// <summary>Drop to Brisk for a cinematic, then give the player their speed back a few seconds later.</summary>
-        void SlowForMoment()
+        /// <summary>Slow down to a speed at which something can be followed, then give the player theirs back.</summary>
+        void SlowTo(int index, float seconds)
         {
-            if (SpeedIndex <= 2) return;
+            if (SpeedIndex <= index) return;
             if (_speedRestore < 0) _speedRestore = SpeedIndex;
-            SpeedIndex = 2;
-            _restoreAt = Time.unscaledTime + 3.5f;
+            SpeedIndex = _slowedTo = index;
+            _restoreAt = Time.unscaledTime + seconds;
+        }
+
+        void SlowForMoment() => SlowTo(2, 3.5f);
+
+        void Awake()
+        {
+            Score.OnRank += _ => _grantSoon = 99;     // a new rank fills the well (between two steps of the simulation, see Update)
+            Score.OnPoints += (e, p) => { Today.Add(Today.Count.Points, p); Today.Reach(Today.Count.Combo, Score.Combo); };
+            Wishes.OnGranted += w => { Score.Give(w.points); Score.Charge(0.25f); };
         }
         static readonly HashSet<SimEventType> DramaticTypes = new HashSet<SimEventType>
         {
@@ -95,7 +116,9 @@ namespace GOA.Game
         World _subscribed;
 
         SaveStore _store;
-        SaveStore Store => _store ??= new SaveStore(Application.persistentDataPath);
+        /// <summary>Automatic play-throughs keep their saves here instead of in the player's own place.</summary>
+        public static string SaveFolder;
+        SaveStore Store => _store ??= new SaveStore(SaveFolder ?? Application.persistentDataPath);
         int _saveGeneration;
         public bool HasSave => Store.Exists;
 
@@ -104,19 +127,79 @@ namespace GOA.Game
         public void StartMenu()
         {
             Mode = SessionMode.Menu;
-            _menuWorld = new World(2026, ScenarioDef.Sandbox);
-            _menuWorld.AdvanceTo(World.StartTime + 3 * SimTime.Hour);
+            Director.Stop();
             Timelines.Clear();
             _replayWorld = null;
+            TitleMorning();
+            Rig.AutoOrbit = true;
+            Rig.FocusOn(new Vector3(2, 0, 3), TitleDistance, 0.01f, 205, 36);
+        }
+
+        // ------------------------------------------------------------------ the title
+
+        const float TitleDistance = 58;
+        float _titleNext;
+
+        void TitleMorning()
+        {
+            // the first of the picked villages: its first day is known to be a fair one
+            _menuWorld = new World(Opening.Picked.Length > 0 ? Opening.Picked[0].seed : 2026, ScenarioDef.Sandbox);
+            _menuWorld.AdvanceTo(World.StartTime + 3 * SimTime.Hour);
             DisplayTime = _menuWorld.Time;
             BindView(_menuWorld);
-            Rig.AutoOrbit = true;
-            Rig.FocusOn(new Vector3(6, 0, 0), 120, 0.01f, 210, 40);
+            _titleNext = 2.5f;
+        }
+
+        /// <summary>
+        /// Behind the title the village has its accidents without anybody's help: every now and then the best prank there is
+        /// goes off, and the camera drifts over to it. The day never ends in rain or darkness; it simply begins again.
+        /// </summary>
+        void TitleMischief(World w, float dt)
+        {
+            if (SimTime.HourOfDay(w.Time) > 19 || SimTime.DayIndex(w.Time) > 0) { TitleMorning(); return; }
+            _titleNext -= dt;
+            if (_titleNext > 0) return;
+            _titleNext = 2f;
+            Prop best = null; int most = 1;
+            foreach (var p in w.Props)
+            {
+                if (!World.IsToy(p.type) || World.Gathers(p.type) || p.state != 0) continue;
+                int n = w.InReach(p);
+                if (n > most) { most = n; best = p; }
+            }
+            if (best == null) return;
+            w.Apply(PlayerInput.Grant(9));
+            if (!w.Apply(PlayerInput.Nudge(best.id, best.pos)).ok) return;
+            _titleNext = 11f;
+            // it keeps turning while it goes there
+            if (!GameSettings.ReduceMotion) Rig.FocusOn(TerrainBuilder.Ground(best.pos), TitleDistance, 5f, Rig.Yaw + 11f, 36);
         }
 
         World MenuOrActive => Mode == SessionMode.Menu ? _menuWorld : World;
 
-        public void NewGame(ScenarioDef scenario, ulong seed)
+        /// <summary>The toy that is about to bowl somebody over in a village started with <see cref="NewGame"/>(guided), or -1.</summary>
+        public int FirstPrank { get; private set; } = -1;
+
+        /// <summary>
+        /// A free village begins once people are about, not at dawn with everyone in bed. For somebody's very first game it
+        /// begins at a moment when pushing the barrels is sure to go well: the simulation is exact, so it can be tried on a
+        /// copy first.
+        /// </summary>
+        void StartMorning(bool guided)
+        {
+            FirstPrank = -1;
+            var (at, _) = Opening.Find(Timeline.World, guided);
+            if (!guided || at < 0) return;
+            if (Timeline.World.Time != at)
+            {
+                // the best moment has gone by: live the same morning again up to it
+                Timelines[0] = new Timeline(Timeline.Seed, Timeline.Scenario) { Name = Timeline.Name };
+                Timeline.World.AdvanceTo(at);
+            }
+            FirstPrank = Opening.Barrels(Timeline.World).id;
+        }
+
+        public void NewGame(ScenarioDef scenario, ulong seed, bool guided = false)
         {
             var s = scenario.fixedSeed != 0 ? scenario.fixedSeed : seed;
             Timelines.Clear();
@@ -124,10 +207,18 @@ namespace GOA.Game
             ActiveIndex = 0;
             _replayWorld = null;
             _guideDay = -1;
+            _nightUntil = 0;
+            Score.End();
+            Director.Stop();
+            Wishes.Clear();
+            if (Timeline.World.Mischief) StartMorning(guided);
             Mode = SessionMode.Playing;
             Challenge = Challenges.Evaluate(Timeline.World);
             DisplayTime = Timeline.World.Time;
-            SpeedIndex = 1;
+            _paperDay = Gazette.DayOf(Timeline.World.Time);
+            Profile.Data.dayPoints = Profile.Data.dayCombo = 0;
+            Photo.Clear();
+            SpeedIndex = FirstPrank >= 0 ? 0 : 1;   // the first prank waits for the player
             BranchAllowance = 2;
             BindView(Timeline.World);
             Rig.AutoOrbit = false;
@@ -159,8 +250,20 @@ namespace GOA.Game
         {
             SpeedIndex = Mathf.Clamp(idx, 0, Speeds.Length - 1);
             _speedRestore = -1; // the player chose a speed: respect it
+            _nightUntil = 0;
             Services.Ads.NotifyGameplay();
         }
+
+        /// <summary>Hurry through the night to when the first people come out. Anything serious on the way ends it.</summary>
+        public void SkipNight()
+        {
+            if (Mode != SessionMode.Playing) return;
+            double h = SimTime.HourOfDay((long)DisplayTime);
+            SetSpeed(1);
+            _nightUntil = DisplayTime + (h > 12 ? 24 - h + 7.2 : 7.2 - h) * SimTime.Hour;
+        }
+
+        public bool SkippingNight => _nightUntil > 0;
 
         public void TogglePause() => SetSpeed(SpeedIndex == 0 ? Math.Max(1, _speedBeforeModal) : 0);
 
@@ -179,14 +282,21 @@ namespace GOA.Game
             if (w == null) return;
             if (Busy)
             {
-                // a long job has the simulation: keep drawing the village, but leave time alone
+                // a long job has the simulation: keep drawing the village, unless a page covers it, but leave time alone
+                if (Rig.Blind) return;
                 View.Tick(DisplayTime, dt, 0, Rig.Cam);
                 View.Atmosphere.Tick(w, DisplayTime, dt, GameSettings.Quality == 0);
                 return;
             }
 
-            float speed = Mode == SessionMode.Menu ? 240 : Speeds[SpeedIndex];
+            float speed = Mode == SessionMode.Menu ? Speeds[1] : Speeds[SpeedIndex];
+            if (Mode == SessionMode.Menu && !_modal) { TitleMischief(w, dt); w = MenuOrActive; }
             if (Mode == SessionMode.Replay) speed = SpeedIndex == 0 ? 0 : 120 * Mathf.Max(1, SpeedIndex);
+            if (_nightUntil > 0 && Mode == SessionMode.Playing && SpeedIndex > 0)
+            {
+                speed = 9000;
+                if (DisplayTime >= _nightUntil) { _nightUntil = 0; speed = Speeds[SpeedIndex]; }
+            }
             if (Mode == SessionMode.Playing && _slowMo > 0)
             {
                 // slow-motion while one of your chain reactions unfolds
@@ -195,7 +305,7 @@ namespace GOA.Game
             }
             DisplayTime += dt * speed;
             Rig.Frozen = Mode != SessionMode.Menu && (speed <= 0 || _modal);
-            if (_speedRestore >= 0 && Time.unscaledTime > _restoreAt && _slowMo <= 0) { if (SpeedIndex == 2) SpeedIndex = _speedRestore; _speedRestore = -1; }
+            if (_speedRestore >= 0 && Time.unscaledTime > _restoreAt && _slowMo <= 0 && Score.Combo == 0) { if (SpeedIndex == _slowedTo) SpeedIndex = _speedRestore; _speedRestore = -1; }
 
             if (Mode == SessionMode.Replay) StepReplay();
             else AdvanceBudgeted(w);
@@ -203,6 +313,9 @@ namespace GOA.Game
             View.ShowOpportunities = Mode == SessionMode.Playing && !_modal && GameSettings.Hints;
             View.Tick(DisplayTime, dt, speed, Rig.Cam);
             View.Atmosphere.Tick(w, DisplayTime, dt, GameSettings.Quality == 0);
+
+            if (Mode != SessionMode.Playing || SpeedIndex > 2 || _nightUntil > 0) Director.Stop();
+            else if (speed > 0) Director.Tick(w, Rig, DisplayTime, dt, Frame.Height > Frame.Width);
 
             if (Mode == SessionMode.Playing)
             {
@@ -214,10 +327,53 @@ namespace GOA.Game
                     if (Timeline.Scenario.isChallenge && (Challenge.state == ChallengeState.Won || Challenge.state == ChallengeState.Failed)) ResolveChallenge();
                 }
                 GuideMoment();
+                Morning();
+                Photo.Tick(Rig.Cam);
+                if (_grantSoon > 0) { if (!Timeline.Scenario.isChallenge) Timeline.Act(PlayerInput.Grant(_grantSoon)); _grantSoon = 0; }
+                if (speed > 0) { Score.Tick(dt); Wishes.Tick(Timeline.World, Score, dt); }
+                Profile.Tick();
                 _autosave -= dt;
                 if (_autosave <= 0) { _autosave = 60; Save(); }
             }
         }
+
+        /// <summary>
+        /// Every morning the paper comes out. Only for days that were lived at a speed at which they could be seen: nobody
+        /// wants a hundred papers after a hundred years.
+        /// </summary>
+        void Morning()
+        {
+            var w = Timeline.World;
+            long day = Gazette.DayOf(w.Time);
+            if (day == _paperDay) return;
+            bool next = day == _paperDay + 1 && w.Mischief && SpeedIndex <= 2 && FirstDayOver(w);
+            _paperDay = day;
+            var d = Profile.Data;
+            if (next)
+            {
+                long to = SimTime.StartOfDay(w.Time) + Gazette.Hour;
+                var p = Gazette.Write(w, to - SimTime.Day, to);
+                p.points = d.dayPoints; p.longest = d.dayCombo;
+                p.stars = Gazette.Stars(p.points, Profile.Rank);
+                p.bonus = Gazette.Bonus(p.stars);
+                p.waited = _nightUntil > 0;
+                p.best = d.papers > 0 && p.points > d.bestDay;
+                if (p.points > d.bestDay) d.bestDay = p.points;
+                if (!p.Quiet) d.papers++;
+                Photo.Turn();
+                Score.Give(p.bonus);
+                Today.Reach(Today.Count.Stars, p.stars);
+                Services.Analytics.Track("paper", ("stars", p.stars.ToString()), ("points", p.points.ToString()));
+                _nightUntil = 0;
+                OnPaper?.Invoke(p);
+            }
+            else Photo.Clear();
+            d.dayPoints = d.dayCombo = 0;
+            Profile.Touch();
+        }
+
+        /// <summary>Nothing can be in the paper about a village that has only just begun.</summary>
+        static bool FirstDayOver(World w) => w.Time > World.StartTime + 6 * SimTime.Hour;
 
         readonly System.Diagnostics.Stopwatch _simClock = new System.Diagnostics.Stopwatch();
 
@@ -327,6 +483,7 @@ namespace GOA.Game
         {
             Timeline rewound = null;
             foreach (var p in Timeline.BranchSteps(Timeline.LastInterventionTime(), Timeline.Name, t => rewound = t)) yield return p;
+            rewound.Modernise();
             Timelines[ActiveIndex] = rewound;
             DisplayTime = rewound.World.Time;
             Mode = SessionMode.Playing;
@@ -375,23 +532,33 @@ namespace GOA.Game
 
         public PowerResult ActNow(PlayerInput input)
         {
+            bool miracle = input.kind == InputKind.Power && World.IsMiracle(input.power);
+            if (miracle && !Score.Charged) { var no = PowerResult.Fail("Cause a little more trouble first: the miracle bar is not full."); Toast(no.message); OnActed?.Invoke(no, input); return no; }
             var r = Timeline.Act(input);
             if (!r.ok) Toast(r.message);
             else
             {
                 Services.Analytics.Track("power_used", ("power", input.power.ToString()), ("year", SimTime.Year1(Timeline.World.Time).ToString()));
-                Rig.Shake(input.power == PowerType.Gust ? 0.9f : 0.5f, 0.3f);
+                if (miracle) { Score.Spend(); Today.Add(Today.Count.Miracle); }
+                // a prank would be over before it was seen when the days are rushing by
+                var toy = input.power == PowerType.Nudge ? Timeline.World.GetProp(input.targetId) : null;
+                bool prank = toy != null && World.IsToy(toy.type);
+                if (miracle || prank) SlowTo(1, 9f);
+                if (prank) { var (at, hold, leash) = ActionCam.For(toy); Director.Begin(Rig, at, hold, leash); }
+                else if (miracle) Director.Begin(Rig, TerrainBuilder.Ground(new Vec2(input.x, input.z)), ActionCam.HoldFor(input.power), ActionCam.LeashFor(input.power), 6f);
+                if (input.power == PowerType.Tremor) Rig.Shake(2.6f, 1.3f);
+                else Rig.Shake(input.power == PowerType.Gust || miracle ? 0.9f : 0.4f, 0.3f);
                 Services.Ads.NotifyGameplay();
             }
             OnActed?.Invoke(r, input);
             return r;
         }
 
-        public void GrantEnergy(float amount)
+        public void GrantEnergy(float amount, bool quiet = false)
         {
             if (Timeline == null) return;
             Timeline.Act(PlayerInput.Grant(amount));
-            Toast($"+{amount:0} divine energy");
+            if (!quiet) Toast($"+{amount:0} divine energy");
         }
 
         // ------------------------------------------------------------------ events
@@ -410,15 +577,27 @@ namespace GOA.Game
             if (Mode == SessionMode.Playing && (e.type == SimEventType.FireStarted || e.type == SimEventType.BuildingDestroyed || e.type == SimEventType.CartRoll) && e.hasPos && Vector3.Distance(Rig.Target, TerrainBuilder.Ground(e.pos)) < 90) Rig.Shake(1.1f, 0.5f);
             if (Mode != SessionMode.Playing && Mode != SessionMode.Replay) return;
             var cx = Codex.Consider(e);
-            if (cx.HasValue) { OnCodex?.Invoke(cx.Value); Services.Analytics.Track("codex_unlock", ("entry", cx.Value.id)); }
+            if (cx.HasValue) { OnCodex?.Invoke(cx.Value); Score.Give(50); Services.Analytics.Track("codex_unlock", ("entry", cx.Value.id)); }
+            if (Mode == SessionMode.Playing)
+            {
+                bool watching = SpeedIndex <= 2 && _nightUntil <= 0;
+                Score.Event(World, e, watching);
+                if (watching && e.roots.Length > 0) Photo.Consider(World, e, Rig);
+                if (watching && e.roots.Length > 0 && e.causes.Length > 0) Director.Event(e);
+                Today.Event(World, e);
+                Wishes.Event(World, e);
+                if (_nightUntil > 0 && e.magnitude >= 3) _nightUntil = 0;
+            }
             bool chained = e.roots.Length > 0;
             if (chained && e.causes.Length > 0 && Mode == SessionMode.Playing)
             {
-                if (e.magnitude >= 2 && SpeedIndex <= 2) _slowMo = 1.3f;
-                Rig.Shake(0.25f + 0.2f * e.magnitude, 0.3f);
+                // the first blow of a prank lands in slow motion; after that the fun is in keeping up
+                if (e.magnitude >= 2 && SpeedIndex <= 2 && Time.unscaledTime > _nextSlowMo) { _slowMo = 0.6f; _nextSlowMo = Time.unscaledTime + 6f; }
+                Rig.Shake(e.magnitude >= 2 ? 0.2f + 0.14f * e.magnitude : 0.1f, 0.25f);
                 // only big moments, at least two links from your act (an ordinary Distract never triggers the bars)
-                bool dramatic = e.depth >= 2 && (e.magnitude >= 3 || DramaticTypes.Contains(e.type));
-                if (dramatic && e.hasPos && GameSettings.Cinematics && Time.unscaledTime - _lastDrama > 12f)
+                // (a strike or a miracle happens where the player is already looking: no need to grab the camera)
+                bool dramatic = e.depth >= 2 && e.type != SimEventType.Strike && e.type != SimEventType.Miracle && (e.magnitude >= 3 || DramaticTypes.Contains(e.type));
+                if (dramatic && e.hasPos && GameSettings.Cinematics && !Director.On && Time.unscaledTime - _lastDrama > 20f && !Rig.UserMovedRecently)
                 {
                     // the dramatic moment: a low swoop onto the consequence, in slow motion
                     _lastDrama = _lastCinematic = Time.unscaledTime;
@@ -433,7 +612,7 @@ namespace GOA.Game
             if (big && Mode == SessionMode.Playing)
             {
                 OnTurningPoint?.Invoke(e);
-                if (GameSettings.Cinematics && Time.unscaledTime - _lastCinematic > 6 && e.hasPos && !Rig.UserMovedRecently)
+                if (GameSettings.Cinematics && !Director.On && Time.unscaledTime - _lastCinematic > 6 && e.hasPos && !Rig.UserMovedRecently)
                 {
                     _lastCinematic = Time.unscaledTime;
                     SlowForMoment();
@@ -449,7 +628,7 @@ namespace GOA.Game
         {
             if (Mode == SessionMode.Replay) return true;
             if (pc != null && pc.Captured) return true;
-            if (Time.unscaledTime - _lastCinematic < 8) return true;
+            if (Time.unscaledTime - _lastCinematic < 8 || Score.Combo > 0) return true;
             var w = World;
             if (w == null) return false;
             foreach (var f in w.Fires) if (f.active) return true;
@@ -471,9 +650,10 @@ namespace GOA.Game
 
         public IEnumerable<Progress> BranchSteps(long at)
         {
-            if (!CanBranch) { Toast("No more alternate timelines available. A Timeline Experiment can open another."); yield break; }
+            if (!CanBranch) { Toast("You have no timelines left. The web of history can open another."); yield break; }
             Timeline nb = null;
             foreach (var p in Timeline.BranchSteps(at, NumeralName(Timelines.Count + 1), t => nb = t)) yield return p;
+            nb.Modernise();
             Timelines.Add(nb);
             SwitchTimeline(Timelines.Count - 1);
             SpeedIndex = 0;
@@ -548,6 +728,7 @@ namespace GOA.Game
 
         public void Save()
         {
+            Profile.Save();
             if (Timelines.Count == 0 || Busy) return;
             try
             {
@@ -583,6 +764,13 @@ namespace GOA.Game
             // nothing changes until everything is back, so stopping early or a damaged file leaves the menu as it was
             Timelines.Clear();
             Timelines.AddRange(loaded);
+            foreach (var t in Timelines) t.Modernise();   // toys and miracles come to villages from before they existed
+            Score.End();
+            Director.Stop();
+            Wishes.Clear();
+            _nightUntil = 0;
+            FirstPrank = -1;
+            Photo.Clear();
             _saveGeneration = f.generation;
             _autosave = 0; // write it back the quick way at once
             ActiveIndex = Mathf.Clamp(f.active, 0, Timelines.Count - 1);
@@ -590,7 +778,8 @@ namespace GOA.Game
             Mode = SessionMode.Playing;
             _replayWorld = null;
             DisplayTime = Timeline.World.Time;
-            SpeedIndex = 0;
+            _paperDay = Gazette.DayOf(Timeline.World.Time);
+            SpeedIndex = 1;   // back to a living village, not a frozen one
             BindView(Timeline.World);
             Challenge = Challenges.Evaluate(Timeline.World);
             Rig.AutoOrbit = false;
@@ -598,6 +787,9 @@ namespace GOA.Game
             if (!same) Toast("This save was made by a different version, so a few details of its history may differ.");
             Services.Analytics.Track("world_load");
             OnWorldChanged?.Invoke();
+            double away = DateTime.TryParse(f.savedAtUtc, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var saved)
+                ? Math.Max(0, (DateTime.UtcNow - saved.ToUniversalTime()).TotalHours) : 0;
+            OnWelcomeBack?.Invoke(away);
         }
 
         void OnApplicationPause(bool paused) { if (paused && Mode == SessionMode.Playing) Save(); }

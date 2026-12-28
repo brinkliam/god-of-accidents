@@ -48,6 +48,7 @@ namespace GOA.Sim
             Schedule(Time + SimTime.Day, TaskKind.DailyTick);
             ScheduleAmbientDay(Time, false);
             long day = SimTime.DayIndex(Time);
+            if (Mischief) SweepMischief();
             RollWeather(day);
             if (WindStrength >= 0.75f)
                 foreach (var hr in new[] { 10.0, 13.0, 16.0 }) Schedule(SimTime.At(Time, hr), TaskKind.WindCheck);

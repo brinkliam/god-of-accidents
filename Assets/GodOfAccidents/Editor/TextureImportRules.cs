@@ -19,7 +19,7 @@ namespace GOA.EditorTools
                 t.wrapMode = UnityEngine.TextureWrapMode.Repeat;
                 t.maxTextureSize = 512;
             }
-            else if (assetPath.EndsWith("SmokeAtlas.png"))
+            else if (assetPath.EndsWith("SmokeAtlas.png") || assetPath.EndsWith("Feelings.png"))
             {
                 t.alphaIsTransparency = true;
                 t.wrapMode = UnityEngine.TextureWrapMode.Clamp;

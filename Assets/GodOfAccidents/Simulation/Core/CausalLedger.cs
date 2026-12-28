@@ -25,6 +25,7 @@ namespace GOA.Sim
         public bool turningPoint;
         public bool IsIntervention => type == SimEventType.Intervention;
         public PowerType power;                    // valid when intervention
+        public Look look;                          // how it looked, for the view to act out
     }
 
     public sealed class CausalLedger
@@ -37,7 +38,7 @@ namespace GOA.Sim
         public SimEvent Get(int id) => id >= 0 && id < _events.Count ? _events[id] : null;
 
         public SimEvent Record(long time, SimEventType type, string title, string detail, int magnitude,
-            int[] causes = null, int[] actors = null, Vec2? pos = null, bool turningPoint = false)
+            int[] causes = null, int[] actors = null, Vec2? pos = null, bool turningPoint = false, Look look = Look.None)
         {
             var e = new SimEvent
             {
@@ -49,6 +50,7 @@ namespace GOA.Sim
                 magnitude = magnitude,
                 turningPoint = turningPoint || magnitude >= 4,
                 actors = actors ?? Array.Empty<int>(),
+                look = look,
             };
             if (pos.HasValue) { e.pos = pos.Value; e.hasPos = true; }
 
@@ -88,6 +90,7 @@ namespace GOA.Sim
                 e.hasPos = a.B(e.hasPos); if (e.hasPos) e.pos = a.V(e.pos);
                 e.causes = a.Ints(e.causes); e.actors = a.Ints(e.actors); e.roots = a.Ints(e.roots);
                 e.depth = a.I(e.depth); e.magnitude = a.I(e.magnitude); e.turningPoint = a.B(e.turningPoint); e.power = (PowerType)a.I((int)e.power);
+                if (a.Version >= 2) e.look = (Look)a.I((int)e.look);
                 return e;
             });
         }

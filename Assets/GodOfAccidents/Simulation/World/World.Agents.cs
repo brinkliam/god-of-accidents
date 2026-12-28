@@ -6,6 +6,7 @@ namespace GOA.Sim
     public class Directive
     {
         public ActivityKind kind; public int nodeId; public Vec2 pos; public long until; public int causeEventId; public int tag;
+        public float haste = 1f;   // how many times walking pace they go there
     }
 
     public sealed partial class World
@@ -258,7 +259,9 @@ namespace GOA.Sim
 
             if (dist > reach)
             {
-                StartTravel(c, here, plan.node, spot, plan.cause);
+                // running from something (or to something) goes straight there, round buildings but not along the lanes
+                if (DirectiveOf(c) is Directive hurry && hurry.tag <= RunTag) StartTravelDirect(c, here, spot, plan.node, plan.cause);
+                else StartTravel(c, here, plan.node, spot, plan.cause);
                 return;
             }
 
@@ -325,13 +328,14 @@ namespace GOA.Sim
         {
             path = AvoidBuildings(path);
             float len = NavGraph.Length(path);
-            float speed = SpeedOf(c);
+            float haste = DirectiveOf(c)?.haste ?? 1f;
+            float speed = WalkSpeed(c) * haste;
             long dur = Math.Max(1, (long)Math.Ceiling(len / speed));
             c.activitySerial++;
             c.activity = new Activity
             {
                 kind = ActivityKind.Travel, start = Time, end = Time + dur, nodeId = nodeId, path = path, pathLength = len,
-                position = path[path.Count - 1], serial = c.activitySerial, causeEventId = cause
+                position = path[path.Count - 1], serial = c.activitySerial, causeEventId = cause, haste = haste
             };
             Schedule(c.activity.end, TaskKind.Decide, c.id, c.activitySerial);
             ScheduleEncounters(c, 0);
@@ -342,12 +346,14 @@ namespace GOA.Sim
         {
             var pos = PositionNow(c);
             int node = c.activity != null ? c.activity.nodeId : -1;
+            // stopped on the way to a house or a hall, they are still out in the lane (they used to vanish until they moved on)
+            if (Rules >= 2 && node >= 0 && IsAwakeOutside(c) && (Nav.Node(node).kind == NodeKind.Door || VillageLayout.IndoorNodes.Contains(Nav.Node(node).name))) node = -1;
             StartActivity(c, kind, node, pos, Time + duration, cause);
         }
 
-        void SetDirective(Citizen c, ActivityKind kind, int nodeId, Vec2 pos, long until, int cause, int tag)
+        void SetDirective(Citizen c, ActivityKind kind, int nodeId, Vec2 pos, long until, int cause, int tag, float haste = 1f)
         {
-            _directives[c.id] = new Directive { kind = kind, nodeId = nodeId, pos = pos, until = until, causeEventId = cause, tag = tag };
+            _directives[c.id] = new Directive { kind = kind, nodeId = nodeId, pos = pos, until = until, causeEventId = cause, tag = tag, haste = haste };
             c.activitySerial++; // invalidate current plan
             Decide(c);
         }
@@ -421,7 +427,7 @@ namespace GOA.Sim
             if (!a.IsActive || !b.IsActive || a.offMapResident || b.offMapResident) return false;
             if (a.spouseId >= 0 || b.spouseId >= 0) return false;
             int aa = a.AgeYears(Time), ba = b.AgeYears(Time);
-            if (aa < 16 || ba < 16 || aa > 55 || ba > 55 || Math.Abs(aa - ba) > 12) return false;
+            if (!IsGrownUp(a) || !IsGrownUp(b) || aa > 55 || ba > 55 || Math.Abs(aa - ba) > 12) return false;
             if (AreFamily(a, b)) return false;
             var r = a.Rel(b.id);
             if (r != null && (r.kind == RelationKind.Rival || r.kind == RelationKind.Courting)) return false;
@@ -514,6 +520,7 @@ namespace GOA.Sim
 
         void TripOver(Citizen c, Prop pebble)
         {
+            if (Mischief) { TripOnPebble(c, pebble); return; }
             int age = c.AgeYears(Time);
             bool carrying = c.cargoItem != ItemType.None;
             double chance = carrying ? (c.Has(Trait.Clumsy) ? 0.95 : 0.7)
@@ -672,7 +679,7 @@ namespace GOA.Sim
                 c.fame += 1;
                 Remember(c, "Gave a found coin to the chapel", e.id);
             }
-            else if (c.Has(Trait.Reckless))
+            else if (c.Has(Trait.Reckless) && (Rules < 2 || IsGrownUp(c)))
             {
                 bool win = Rand.Chance(0.5, Seed, c.id, Time, 0, (int)Salt.Gamble);
                 var e = Record(SimEventType.Gamble, win ? $"{c.Name} doubles the coin at dice" : $"{c.Name} loses the coin at dice",
@@ -731,6 +738,7 @@ namespace GOA.Sim
             if (a.id == b.id) return -1;
             var existing = a.Rel(b.id);
             bool strangers = existing == null || existing.affinity < 20;
+            float fondness = existing?.affinity ?? 0;   // before this meeting
             float gain = (a.Has(Trait.Curious) && b.Has(Trait.Curious)) ? 35 : 22;
             AdjustAffinity(a, b, gain, cause);
             var e = Record(SimEventType.Meeting,
@@ -749,6 +757,7 @@ namespace GOA.Sim
             if (CanCourt(a, b))
             {
                 double p = 0.3 + (a.Has(Trait.Romantic) ? 0.25 : 0) + (b.Has(Trait.Romantic) ? 0.25 : 0);
+                if (Mischief) p += 0.1 + Math.Min(0.75, Math.Max(0, fondness) * 0.0145);   // bring the same two together again and it grows on them: hardly ever more than three times
                 if (Rand.Chance(p, Seed, a.id * 1000 + b.id, Time, 0, (int)Salt.Romance)) BeginCourtship(a, b, e.id);
             }
             else if ((a.Has(Trait.Greedy) && b.Has(Trait.Ambitious)) || (a.Has(Trait.Ambitious) && b.Has(Trait.Greedy)))

@@ -16,6 +16,10 @@ namespace GOA.Services
         public const string HistoricalInsight = "rw_historical_insight";
         public const string BonusWorld = "rw_bonus_world";
         public const string TimelineExperiment = "rw_timeline_experiment";
+        public const string DoubleGift = "rw_double_gift";
+        public const string FillMiracle = "rw_fill_miracle";
+        public const string DoublePaper = "rw_double_paper";
+        public const string MorningPaper = "int_morning_paper";
         public const string AfterChallengeResults = "int_after_results";
         public const string ReturnToWorldSelect = "int_world_select";
     }
@@ -61,8 +65,13 @@ namespace GOA.Services
             R(Placements.HistoricalInsight, Rewards.Insight, 60, 6, 15);
             R(Placements.BonusWorld, Rewards.BonusWorld, 600, 1, 2);
             R(Placements.TimelineExperiment, Rewards.TimelineExperiment, 120, 3, 8);
+            R(Placements.DoubleGift, Rewards.DoubleGift, 0, 1, 1);
+            R(Placements.FillMiracle, Rewards.FillMiracle, 150, 4, 10);
+            R(Placements.DoublePaper, Rewards.DoublePaper, 60, 4, 10);
             c.placements.Add(new PlacementConfig { id = Placements.AfterChallengeResults, format = AdFormat.Interstitial, cooldownSeconds = 300, maxPerSession = 2, estimatedEcpmUsd = 6 });
             c.placements.Add(new PlacementConfig { id = Placements.ReturnToWorldSelect, format = AdFormat.Interstitial, cooldownSeconds = 420, maxPerSession = 1, estimatedEcpmUsd = 6 });
+            // between two days in the village: the page is closed, nothing is happening yet, and never on the first few mornings
+            c.placements.Add(new PlacementConfig { id = Placements.MorningPaper, format = AdFormat.Interstitial, cooldownSeconds = 300, maxPerSession = 3, estimatedEcpmUsd = 6 });
             return c;
         }
     }
@@ -75,6 +84,9 @@ namespace GOA.Services
         public const string Insight = "insight";
         public const string BonusWorld = "bonus_world";
         public const string TimelineExperiment = "timeline_experiment";
+        public const string DoubleGift = "double_gift";
+        public const string FillMiracle = "fill_miracle";
+        public const string DoublePaper = "double_paper";
 
         public static string Describe(string id) => id switch
         {
@@ -84,6 +96,9 @@ namespace GOA.Services
             Insight => "Historical Insight - reveal a hidden causal chain",
             BonusWorld => "Bonus World - The Restless Year",
             TimelineExperiment => "Timeline Experiment - one extra alternate history",
+            DoubleGift => "Today's gift, doubled",
+            FillMiracle => "One miracle, ready to use",
+            DoublePaper => "Yesterday's mischief, counted twice",
             _ => id
         };
     }

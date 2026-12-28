@@ -10,10 +10,31 @@ namespace GOA.Game
     /// </summary>
     public static class Codex
     {
-        public struct Entry { public string id, title, blurb, hint; public SimEventType type; }
+        public struct Entry
+        {
+            public string id, title, blurb, hint; public SimEventType type;
+            /// <summary>Which look of that event, when it matters.</summary>
+            public Look look;
+            /// <summary>Found by plain mischief: announced in passing, not with a fanfare.</summary>
+            public bool prank;
+        }
 
         public static readonly Entry[] All =
         {
+            new Entry { id = "barrel", prank = true, hint = "Push the barrels outside the tavern while people are in the lane.", type = SimEventType.Tumble, look = Look.Fly, title = "Barrel Ride", blurb = "Up, over, and down. Mostly down." },
+            new Entry { id = "goat", prank = true, hint = "Open the goat gate by the pasture.", type = SimEventType.Tumble, look = Look.Butt, title = "Argument With a Goat", blurb = "The goat won." },
+            new Entry { id = "melon", prank = true, hint = "Push the melon stall and wait for somebody in a hurry.", type = SimEventType.Tumble, look = Look.Slip, title = "Slippery Slope", blurb = "One foot went to market. The other stayed home." },
+            new Entry { id = "bonk", prank = true, hint = "Drop something on somebody's head, or wait under the shop sign.", type = SimEventType.Tumble, look = Look.Bonk, title = "Bonk", blurb = "The crow never misses." },
+            new Entry { id = "domino", prank = true, hint = "Knock somebody over while others stand close by.", type = SimEventType.Tumble, look = Look.Fall, title = "Dominoes", blurb = "Everybody goes down together." },
+            new Entry { id = "bees", prank = true, hint = "There is a beehive near the green. It should not be touched.", type = SimEventType.Panic, look = Look.Bees, title = "Very Cross Bees", blurb = "They came out to discuss it." },
+            new Entry { id = "ghost", prank = true, hint = "Let the washing fly when somebody is near.", type = SimEventType.Panic, look = Look.Sheet, title = "The Ghost of Thistlewick", blurb = "It smelled of soap, but nobody stopped to think." },
+            new Entry { id = "bell", prank = true, hint = "Pull the bell rope at the chapel.", type = SimEventType.Prank, look = Look.Bell, title = "For Whom the Bell Tolls", blurb = "Nobody. It was you." },
+            new Entry { id = "laugh", prank = true, hint = "Make somebody fall in front of other people.", type = SimEventType.Laughter, title = "The Whole Village Laughed", blurb = "It is not kind, but it is funny." },
+            new Entry { id = "shove", prank = true, hint = "Some people cannot bear to be laughed at.", type = SimEventType.Quarrel, title = "Funny, Is It?", blurb = "One laugh too many, and up went the sleeves." },
+            new Entry { id = "strike", prank = true, hint = "Bowl over three with one prank. Wait for a high gold number.", type = SimEventType.Strike, title = "Strike!", blurb = "Three in one go." },
+            new Entry { id = "froghat", prank = true, hint = "Work a miracle: frog rain.", type = SimEventType.Startled, look = Look.Frog, title = "A New Hat", blurb = "It is green, and it blinks." },
+            new Entry { id = "dance", prank = true, hint = "Work a miracle: dance fever.", type = SimEventType.Miracle, look = Look.Dance, title = "Nobody Could Stand Still", blurb = "Feet first, then everything else." },
+            new Entry { id = "star", prank = true, hint = "Work a miracle: a falling star.", type = SimEventType.Miracle, look = Look.Wonder, title = "The Night It Fell", blurb = "For one breath, nobody said anything at all." },
             new Entry { id = "stumble", hint = "Nudge a pebble into the path of someone walking by.", type = SimEventType.Trip, title = "The Stumble", blurb = "A pebble in the right place is a kind of fate." },
             new Entry { id = "spill", hint = "Trip someone who is carrying something.", type = SimEventType.ItemDropped, title = "Fallen Treasures", blurb = "Something lost is something someone else will find." },
             new Entry { id = "spark", hint = "Put a gear, lens or book where a curious child will find it.", type = SimEventType.Spark, title = "A Spark of Wonder", blurb = "You woke a mind that would have slept forever." },
@@ -36,7 +57,24 @@ namespace GOA.Game
             new Entry { id = "era", hint = "Inventions and growth together move the vale into a new age.", type = SimEventType.EraChange, title = "A New Age", blurb = "The whole vale looks different now." },
         };
 
+        /// <summary>The picture on its medal.</summary>
+        public static string Icon(string id) => id switch
+        {
+            "bees" => "bee", "shove" => "bang", "strike" => "pins", "froghat" => "frog", "star" => "comet", "stumble" => "nudge", "spill" => "bag", "spark" => "bulb",
+            "mentor" => "hammer", "meeting" => "beckon", "love" => "heart", "wedding" => "rings", "newlife" => "baby", "ember" => "flame", "ash" => "ruin", "hero" => "shield",
+            "rescue" => "cart", "hunger" => "bread", "fortune" => "coins", "politics" => "crown", "law" => "paper", "invention" => "gear", "era" => "hourglass",
+            _ => id,
+        };
+
+        /// <summary>Found, and not looked at in the codex yet.</summary>
+        public static bool IsNew(string id) => IsFound(id) && System.Array.IndexOf(PlayerPrefs.GetString("goa_codex_seen", "").Split(','), id) < 0;
+        public static void Seen() { if (!_pretending) PlayerPrefs.SetString("goa_codex_seen", string.Join(",", Found)); }
+
         static HashSet<string> _found;
+        static bool _pretending;
+
+        /// <summary>As if nothing had been found yet. From here on nothing is written down: for trying things out.</summary>
+        public static void Pretend() { _found = new HashSet<string>(); _pretending = true; }
 
         static HashSet<string> Found
         {
@@ -57,9 +95,9 @@ namespace GOA.Game
             if (e.roots.Length == 0) return null;
             foreach (var en in All)
             {
-                if (en.type != e.type || Found.Contains(en.id)) continue;
+                if (en.type != e.type || (en.look != Look.None && en.look != e.look) || Found.Contains(en.id)) continue;
                 Found.Add(en.id);
-                PlayerPrefs.SetString("goa_codex", string.Join(",", Found));
+                if (!_pretending) PlayerPrefs.SetString("goa_codex", string.Join(",", Found));
                 return en;
             }
             return null;

@@ -120,6 +120,25 @@ namespace GOA.Game
             }
         }
 
+        /// <summary>A round wall that is hollow, with something in it (water in a well, a trough or a barrel).</summary>
+        /// <param name="wall">How thick it is.</param>
+        /// <param name="fill">How far up it is filled, 0..1.</param>
+        public void Hollow(Vector3 baseCenter, float radius, float height, int sides, float wall, float fill, Color col, Color rim, Color inside)
+        {
+            float inner = radius - wall;
+            var up = Vector3.up * height; var level = Vector3.up * (height * fill);
+            for (int i = 0; i < sides; i++)
+            {
+                float a0 = i * Mathf.PI * 2 / sides, a1 = (i + 1) * Mathf.PI * 2 / sides;
+                var d0 = new Vector3(Mathf.Cos(a0), 0, Mathf.Sin(a0)); var d1 = new Vector3(Mathf.Cos(a1), 0, Mathf.Sin(a1));
+                Vector3 o0 = baseCenter + d0 * radius, o1 = baseCenter + d1 * radius, i0 = baseCenter + d0 * inner, i1 = baseCenter + d1 * inner;
+                Tri(o0, o0 + up, o1 + up, col); Tri(o0, o1 + up, o1, col);                                  // outside
+                Tri(o0 + up, i0 + up, i1 + up, rim); Tri(o0 + up, i1 + up, o1 + up, rim);                   // the top of the wall
+                Tri(i1 + up, i0 + up, i0 + level, col * 0.7f); Tri(i1 + up, i0 + level, i1 + level, col * 0.7f);   // inside
+                Tri(baseCenter + level, i1 + level, i0 + level, inside);
+            }
+        }
+
         public void Cone(Vector3 baseCenter, float radius, float height, int sides, Color col, float rotDeg = 0, float swayBase = 0)
         {
             float rot = rotDeg * Mathf.Deg2Rad;
@@ -136,7 +155,9 @@ namespace GOA.Game
         }
 
         /// <summary>Faceted blob (displaced octahedral sphere) for canopies, bushes, rocks, clouds.</summary>
-        public void Blob(Vector3 center, Vector3 radii, Color col, int seed, float noise = 0.18f, int detail = 1, float swayLow = 0, float swayHigh = 0)
+        /// <param name="round">0: every facet is flat; towards 1 the light goes round it as if it were smooth.</param>
+        /// <param name="depth">How much darker it is underneath than on top, as leaves are.</param>
+        public void Blob(Vector3 center, Vector3 radii, Color col, int seed, float noise = 0.18f, int detail = 1, float swayLow = 0, float swayHigh = 0, float round = 0, float depth = 0.1f)
         {
             var verts = new List<Vector3>
             {
@@ -174,8 +195,17 @@ namespace GOA.Game
             {
                 Vector3 a = disp[tris[i]], b = disp[tris[i + 1]], d = disp[tris[i + 2]];
                 float yA = verts[tris[i]].y, yB = verts[tris[i + 1]].y, yD = verts[tris[i + 2]].y;
-                float shade = 0.9f + 0.1f * ((yA + yB + yD) / 3f);
+                float shade = 1 - depth + depth * ((yA + yB + yD) / 3f);
+                int first = v.Count;
                 Tri(a, b, d, col * shade, Mathf.Lerp(swayLow, swayHigh, yA * 0.5f + 0.5f), Mathf.Lerp(swayLow, swayHigh, yB * 0.5f + 0.5f), Mathf.Lerp(swayLow, swayHigh, yD * 0.5f + 0.5f));
+                if (round <= 0) continue;
+                for (int j = 0; j < 3; j++)
+                {
+                    var out_ = verts[tris[i + j]];
+                    n[first + j] = Vector3.Lerp(n[first + j], N(new Vector3(out_.x / radii.x, out_.y / radii.y, out_.z / radii.z)), round).normalized;
+                    float k = 1 - depth + depth * out_.y;                 // each corner has its own shade
+                    var cc = col * k; cc.a = c[first + j].a; c[first + j] = cc;
+                }
             }
         }
 

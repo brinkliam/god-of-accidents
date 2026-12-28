@@ -11,6 +11,7 @@ namespace GOA.Sim
     public class BirdFlight
     {
         public Vec2 from, to; public long start, end; public ItemType item; public int causeEventId; public bool landed;
+        public int targetId = -1;   // aimed at this villager's head
     }
 
     public enum Salt
@@ -19,7 +20,7 @@ namespace GOA.Sim
         Spot, SubMove, Ignite, Spread, Lightning, Invention, Pray, Merchant, Emigrate, Gamble, Rescue, Fight,
         NaturalSpark, Meet, LightningHour, Lunch, Festival, Build, Courtship, WindIgnite, Hit,
         Ambient, AmbientPick, AmbientFollow,
-        Life, LifePick, LifeWords, Town, Settler, EnergyBonus
+        Life, LifePick, LifeWords, Town, Settler, EnergyBonus, Domino, Prank
     }
 
     /// <summary>
@@ -75,17 +76,19 @@ namespace GOA.Sim
 
         public event Action<SimEvent> OnEvent;
 
-        public World(ulong seed, ScenarioDef scenario = null) : this(seed, scenario, true) { }
+        /// <param name="rules">An older edition of the rules, to live an older history again exactly (see World.Pranks.cs).</param>
+        public World(ulong seed, ScenarioDef scenario = null, int rules = LatestRules) : this(seed, scenario, rules, true) { }
 
-        World(ulong seed, ScenarioDef scenario, bool generate)
+        World(ulong seed, ScenarioDef scenario, int rules, bool generate)
         {
             Seed = seed;
             Scenario = scenario ?? ScenarioDef.Sandbox;
+            Rules = rules;
             Ledger.OnRecorded += e =>
             {
                 // every link of a chain reaction the player started refunds a little energy
                 if (Scenario.chainEnergy > 0 && e.roots.Length > 0 && e.causes.Length > 0 && e.magnitude >= 2)
-                    Energy = Math.Min(Scenario.maxEnergy, Energy + Scenario.chainEnergy);
+                    Energy = Math.Min(Scenario.maxEnergy, Energy + Refund(e));
                 if (e.magnitude >= 2 || e.IsIntervention) Chronicle.Add(e.id);
                 OnEvent?.Invoke(e);
             };
@@ -117,7 +120,10 @@ namespace GOA.Sim
 
         public bool HasComplete(BuildingType t) => FirstBuilding(t, true) != null;
 
-        public float SpeedOf(Citizen c)
+        /// <summary>How fast they are going (or would walk), in metres per second of village time.</summary>
+        public float SpeedOf(Citizen c) => c.activity != null && c.activity.kind == ActivityKind.Travel ? WalkSpeed(c) * c.activity.haste : WalkSpeed(c);
+
+        float WalkSpeed(Citizen c)
         {
             int age = c.AgeYears(Time);
             float s = SimTime.WalkSpeedPerSecond;
@@ -222,14 +228,23 @@ namespace GOA.Sim
                 case TaskKind.LifeFollow: LifeFollow(task.a, task.b, task.c); break;
                 case TaskKind.TownEvent: RunTownEvent(task.a); break;
                 case TaskKind.EnergyTick: EnergyTick(); break;
+                case TaskKind.Domino: Domino(task.a, task.b, task.c); break;
+                case TaskKind.Aftermath: Aftermath(task.a, task.b, task.c); break;
+                case TaskKind.RunnerStep: RunnerStep(task.a); break;
+                case TaskKind.ToyBack: ToyBack(task.a); break;
+                case TaskKind.ToyFalls: ToyGoes(Props[task.a], task.b); break;
+                case TaskKind.PrankStep: PrankStep(task.a, task.b); break;
+                case TaskKind.Collide: Collide(task.a, task.b, task.c); break;
+                case TaskKind.HappeningStep: HappeningStep(task.a); break;
+                case TaskKind.Keepsake: Keepsake(task.a, task.b); break;
             }
         }
 
         // ------------------------------------------------------------------ helpers for events
 
-        public SimEvent Record(SimEventType type, string title, string detail, int magnitude, int[] causes = null, int[] actors = null, Vec2? pos = null, bool turning = false)
+        public SimEvent Record(SimEventType type, string title, string detail, int magnitude, int[] causes = null, int[] actors = null, Vec2? pos = null, bool turning = false, Look look = Look.None)
         {
-            return Ledger.Record(Time, type, title, detail, magnitude, causes, actors, pos, turning);
+            return Ledger.Record(Time, type, title, detail, magnitude, causes, actors, pos, turning, look);
         }
 
         /// <summary>Record a minor event only when it belongs to a causal chain (has a cause). Returns -1 if skipped.</summary>
@@ -311,6 +326,10 @@ namespace GOA.Sim
             foreach (var p in Props) { Add(p.id); Add(p.active ? 1 : 0); AddF(p.pos.x); AddF(p.pos.z); Add(p.state); }
             AddF(Food); AddF(Wood); Add((int)Era); Add((int)Policy); Add(ElderId); AddF(Energy);
             foreach (var e in Ledger.Events) { Add((int)e.type); Add(e.time); Add(e.causes.Length); }
+            if (Rules < 2) return h;   // the fingerprints of older worlds must not change
+            Add(Rules); Add(_nextMischief);
+            foreach (var r in Runners) { Add(r.end); Add(r.hit.Count); }
+            foreach (var p in Happenings) { Add(p.until); Add(p.hit.Count); }
             return h;
         }
     }

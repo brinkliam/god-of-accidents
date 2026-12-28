@@ -178,8 +178,7 @@ namespace GOA.Game
 
         static void Well(MeshKit k, ref Result r)
         {
-            k.Cylinder(Vector3.zero, 1.2f, 0.95f, 10, Palette.Stone, Palette.StoneDark);
-            k.Cylinder(new Vector3(0, 0.9f, 0), 0.9f, 0.05f, 10, new Color(0.15f, 0.25f, 0.35f));
+            k.Hollow(Vector3.zero, 1.2f, 0.95f, 14, 0.27f, 0.72f, Palette.Stone, Palette.Stone * 1.12f, new Color(0.07f, 0.24f, 0.33f));
             k.Box(new Vector3(-1.05f, 1.4f, 0), new Vector3(0.18f, 2.2f, 0.18f), Palette.Timber);
             k.Box(new Vector3(1.05f, 1.4f, 0), new Vector3(0.18f, 2.2f, 0.18f), Palette.Timber);
             k.Box(new Vector3(0, 2.05f, 0), new Vector3(2.2f, 0.12f, 0.12f), Palette.Timber);
