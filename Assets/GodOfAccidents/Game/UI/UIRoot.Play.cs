@@ -87,7 +87,7 @@ namespace GOA.Game
             _rank.Add(track);
             _rankDot = Div("rank-dot"); _rankDot.pickingMode = PickingMode.Ignore;
             _rank.Add(_rankDot);
-            _rank.RegisterCallback<ClickEvent>(_ => { Audio?.Ui("select"); ShowMischief(); });
+            _rank.RegisterCallback<ClickEvent>(_ => { if (_hud.ClassListContains("lesson")) return; Audio?.Ui("select"); ShowMischief(); });
             _hud.Add(_rank);
 
             // the run of mishaps
@@ -204,8 +204,10 @@ namespace GOA.Game
             TickLesson();
             TickPaper();
 
-            Show(_rank, playing);
+            // on a phone held sideways the page about someone needs its place
+            Show(_rank, playing && !(Reading && !_root.ClassListContains("portrait")));
             Show(_miracle, mischief);
+            PC.Keys = !_hud.ClassListContains("lesson");
             var wish = mischief && _lesson == Lesson.None ? S.Wishes.Current : null;
             Show(_wish, wish != null);
             S.View.Wisher = wish?.wisher ?? -1;
@@ -221,7 +223,7 @@ namespace GOA.Game
             _rankPoints.text = N((long)Mathf.Round(_shownPoints));
             _rankTitle.text = Profile.Title(Profile.Rank);
             _rankFill.style.width = new Length(Profile.RankProgress * 100, LengthUnit.Percent);
-            Show(_rankDot, Profile.Data.guided && (!Profile.Data.giftTaken || Today.ChestReady));
+            Show(_rankDot, Profile.Data.guided && S.World != null && S.World.Mischief && (!Profile.Data.giftTaken || Today.ChestReady));
 
             // the run: live while it lasts, then what it came to
             int combo = S.Score.Combo;
@@ -278,13 +280,22 @@ namespace GOA.Game
             RefreshTicket();
         }
 
+        float _dayLook;
+        bool _giftDue;
+
         /// <summary>The parts that need no more than a few looks a second.</summary>
         void RefreshPlay()
         {
             if (!Playing) return;
-            // on a phone held sideways the page about someone needs the place of the rank
             _root.EnableInClassList("inspecting", _inspector.style.display == DisplayStyle.Flex);
             var d = Profile.Data;
+            // A phone keeps a game open for days: the new day comes with its gift and its tasks all the same, once nothing is going on.
+            if (Time.unscaledTime > _dayLook) { _dayLook = Time.unscaledTime + 2; if (Today.Roll()) _giftDue = d.guided; }
+            if (_giftDue && S.World.Mischief && _lesson == Lesson.None && _modal.childCount == 0 && !_timelineOpen && S.Score.Combo == 0 && !S.Busy)
+            {
+                _giftDue = false;
+                if (!d.giftTaken) ShowGift();
+            }
             string sig = $"{d.day}|{d.progress[0]}|{d.progress[1]}|{d.progress[2]}|{d.giftTaken}|{d.chestTaken}|{d.guided}";
             if (sig == _todaySig) return;
             _todaySig = sig;
@@ -353,7 +364,9 @@ namespace GOA.Game
 
         void Say(Vector3 at, string word, string under, string look, float life)
         {
-            if (_words.Count >= 7) { Retire(_words[0]); _words.RemoveAt(0); }
+            if (_words.Count >= 6) { Retire(_words[0]); _words.RemoveAt(0); }
+            // a strike has the stage to itself
+            if (look == "word-strike") foreach (var w in _words) w.life = Mathf.Min(w.life, Time.unscaledTime - w.born + 0.35f);
             var l = _spareWords.Count > 0 ? _spareWords.Pop() : new Label { pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicTransform };
             l.ClearClassList();
             l.AddToClassList("word"); l.AddToClassList(look);
@@ -386,13 +399,14 @@ namespace GOA.Game
                 float pop = GameSettings.ReduceMotion ? 1 : t < 0.11f ? Mathf.Lerp(0.35f, 1.24f, t / 0.11f) : 1 + 0.24f * Mathf.Exp(-(t - 0.11f) * 14f);
                 // whole words only, between the bars at the top and the bottom
                 var at = new Rect(Mathf.Clamp(p.Value.x - size.x * 0.5f, 6, Mathf.Max(6, area.width - size.x - 6)), Mathf.Clamp(p.Value.y - size.y - rise, top, Mathf.Max(top, bottom - size.y)), size.x, size.y);
-                // and one above the other, never through each other
+                // and one above the other, never through each other: moving out of one's way can put it in another's, so look again
                 float lift = 0;
-                for (int k = i + 1; k < _words.Count; k++)
+                for (int k = i + 1, looks = 0; k < _words.Count && looks < 40; k++, looks++)
                 {
                     var o = _words[k].place;
                     var mine = new Rect(at.x, at.y - lift, at.width, at.height);
-                    if (o.width > 0 && mine.Overlaps(o)) lift += mine.yMax - o.yMin - size.y * 0.18f;
+                    float into = mine.yMax - o.yMin - size.y * 0.08f;
+                    if (o.width > 0 && into > 0.5f && mine.Overlaps(o)) { lift += into; k = i; }
                 }
                 w.lift = t < 0.02f ? lift : Mathf.Lerp(w.lift, lift, 1 - Mathf.Exp(-Time.unscaledDeltaTime * 16f));
                 at.y -= w.lift;
@@ -435,7 +449,7 @@ namespace GOA.Game
 
         // ------------------------------------------------------------------ gold numbers over the toys
 
-        sealed class Badge { public VisualElement e; public Label n; public UIIcon tip; public Prop prop; public bool away; public int reach; }
+        sealed class Badge { public VisualElement e; public Label n; public UIIcon tip; public Prop prop; public bool away; public int reach, slot; }
         readonly Dictionary<int, Badge> _badges = new Dictionary<int, Badge>();
 
         Badge NewBadge(Prop p)
@@ -481,7 +495,7 @@ namespace GOA.Game
                 if (Inside(at, area)) continue;
                 if (n > firstN) { second = first; secondN = firstN; first = p.id; firstN = n; } else { second = p.id; secondN = n; }
             }
-            Vector2? taken = null;
+            _seats.Clear(); _away.Clear();
             foreach (var p in S.World.Props)
             {
                 if (!World.IsToy(p.type)) continue;
@@ -491,41 +505,62 @@ namespace GOA.Game
                 b.reach = n;
                 bool crowd = World.Gathers(p.type);   // not people who go down, but people who come running
                 if (n <= (crowd ? 3 : 0)) { Show(b.e, false); continue; }
-                var top = TerrainBuilder.Ground(p.pos) + Vector3.up * (ToyView.Lift(p.type) + 1.5f);
-                var at = OnLayer(_floating, top);
-                bool inside = Inside(at, area);
-                if (!inside)
-                {
-                    if (p.id != first && p.id != second) { Show(b.e, false); continue; }
-                    var local = Rig.Cam.transform.InverseTransformPoint(top);
-                    var dir = new Vector2(local.x, -local.y);
-                    if (local.z < 0) dir = new Vector2(local.x, Mathf.Abs(local.y) + 1);   // behind the camera is towards the bottom of the picture
-                    dir.Normalize();
-                    var c = inner.center;
-                    float k = Mathf.Min(dir.x == 0 ? 9999 : inner.width * 0.5f / Mathf.Abs(dir.x), dir.y == 0 ? 9999 : inner.height * 0.5f / Mathf.Abs(dir.y));
-                    var spot = c + dir * k;
-                    if (taken.HasValue && Vector2.Distance(spot, taken.Value) < 56)
-                    {
-                        // both would sit in the same place: the second one moves along the edge
-                        if (Mathf.Abs(spot.x - inner.xMin) < 2 || Mathf.Abs(spot.x - inner.xMax) < 2) { float to = taken.Value.y + (spot.y >= taken.Value.y ? 56 : -56); spot.y = to < inner.yMin || to > inner.yMax ? 2 * taken.Value.y - to : to; }
-                        else { float to = taken.Value.x + (spot.x >= taken.Value.x ? 56 : -56); spot.x = to < inner.xMin || to > inner.xMax ? 2 * taken.Value.x - to : to; }
-                    }
-                    taken = spot;
-                    at = spot;
-                    b.tip.style.rotate = new Rotate(Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg);
-                    b.tip.style.left = 16 + dir.x * 26; b.tip.style.top = 16 + dir.y * 26;
-                }
-                b.away = !inside;
-                Show(b.tip, b.away);
-                Show(b.e, true);
-                b.n.text = n.ToString();
-                b.e.EnableInClassList("badge-hot", n >= 3 && !crowd);
-                b.e.EnableInClassList("badge-crowd", crowd);
-                b.e.EnableInClassList("badge-away", b.away);
-                float beat = n >= 3 && !crowd && !GameSettings.ReduceMotion ? 1.08f + Mathf.Abs(Mathf.Sin(Time.unscaledTime * 4.5f)) * 0.16f : 1;
-                b.e.style.translate = new Translate(at.Value.x - 23, at.Value.y - 23);
-                b.e.style.scale = new Scale(new Vector3(beat, beat, 1));
+                var at = OnLayer(_floating, TerrainBuilder.Ground(p.pos) + Vector3.up * (ToyView.Lift(p.type) + 1.5f));
+                b.away = !Inside(at, area);
+                if (!b.away) { _seats.Add(at.Value); PutBadge(b, at.Value); }
+                else if (p.id == first || p.id == second) _away.Add(b);   // when all the others sit where they belong
+                else Show(b.e, false);
             }
+            foreach (var b in _away)
+            {
+                var local = Rig.Cam.transform.InverseTransformPoint(TerrainBuilder.Ground(b.prop.pos) + Vector3.up * (ToyView.Lift(b.prop.type) + 1.5f));
+                var dir = new Vector2(local.x, -local.y);
+                if (local.z < 0) dir = new Vector2(local.x, Mathf.Abs(local.y) + 1);   // behind the camera is towards the bottom of the picture
+                dir.Normalize();
+                float k = Mathf.Min(dir.x == 0 ? 9999 : inner.width * 0.5f / Mathf.Abs(dir.x), dir.y == 0 ? 9999 : inner.height * 0.5f / Mathf.Abs(dir.y));
+                var spot = Seat(b, inner.center + dir * k, inner);
+                _seats.Add(spot);
+                b.tip.style.rotate = new Rotate(Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg);
+                b.tip.style.left = 16 + dir.x * 26; b.tip.style.top = 16 + dir.y * 26;
+                PutBadge(b, spot);
+            }
+        }
+
+        readonly List<Vector2> _seats = new List<Vector2>();
+        readonly List<Badge> _away = new List<Badge>();
+
+        void PutBadge(Badge b, Vector2 at)
+        {
+            bool crowd = World.Gathers(b.prop.type), hot = b.reach >= 3 && !crowd;
+            Show(b.tip, b.away);
+            Show(b.e, true);
+            b.n.text = b.reach.ToString();
+            b.e.EnableInClassList("badge-hot", hot);
+            b.e.EnableInClassList("badge-crowd", crowd);
+            b.e.EnableInClassList("badge-away", b.away);
+            float beat = hot && !GameSettings.ReduceMotion ? 1.08f + Mathf.Abs(Mathf.Sin(Time.unscaledTime * 4.5f)) * 0.16f : 1;
+            b.e.style.translate = new Translate(at.x - 23, at.y - 23);
+            b.e.style.scale = new Scale(new Vector3(beat, beat, 1));
+        }
+
+        /// <summary>
+        /// A place at the edge for the number of something out of view: where it lies, or else a little further along the edge,
+        /// so that no two numbers cover each other. One that had to move stays there until its own place is well clear.
+        /// </summary>
+        Vector2 Seat(Badge b, Vector2 spot, Rect inner)
+        {
+            bool side = Mathf.Abs(spot.x - inner.xMin) < 2 || Mathf.Abs(spot.x - inner.xMax) < 2;
+            Vector2 Slot(int i) { float off = (i + 1) / 2 * (i % 2 == 1 ? 30f : -30f); return side ? new Vector2(spot.x, spot.y + off) : new Vector2(spot.x + off, spot.y); }
+            bool Free(Vector2 p, float room)
+            {
+                if (p.x < inner.xMin - 1 || p.x > inner.xMax + 1 || p.y < inner.yMin - 1 || p.y > inner.yMax + 1) return false;
+                foreach (var s in _seats) if ((s - p).sqrMagnitude < room * room) return false;
+                return true;
+            }
+            if (Free(spot, b.slot == 0 ? 56 : 70)) { b.slot = 0; return spot; }
+            if (b.slot > 0 && Free(Slot(b.slot), 56)) return Slot(b.slot);
+            for (int i = 1; i < 13; i++) if (Free(Slot(i), 56)) { b.slot = i; return Slot(i); }
+            return spot;
         }
 
         bool Inside(Vector2? at, Rect area) =>
@@ -579,7 +614,7 @@ namespace GOA.Game
             if (!ready)
             {
                 _pick.Add(L("Every mishap you cause fills it a little.", "tiny"));
-                if (Svc.Ads.CanShow(Placements.FillMiracle, out _)) _pick.Add(Btn("Fill it now  (watch ad)", () => { ClosePick(); Rewarded(Placements.FillMiracle, () => S.Score.Charge(1)); }, "btn-ad"));
+                if (CanOffer(Placements.FillMiracle)) _pick.Add(Btn("Fill it now  (watch ad)", () => { ClosePick(); Rewarded(Placements.FillMiracle, () => S.Score.Charge(1)); }, "btn-ad"));
             }
             foreach (var m in Miracles.All)
             {
@@ -708,9 +743,12 @@ namespace GOA.Game
             b.Add(L("TODAY", "h2"));
             var tasks = Today.Tasks;
             for (int i = 0; i < 3; i++) b.Add(TaskRow(tasks[i], d.progress[i]));
-            if (Today.ChestReady) b.Add(Btn("Open the chest", () => { CloseModal(dim); OpenChest(); }, "btn-primary"));
+            // (a gift is energy and a miracle, too: in a challenge both would be wasted)
+            bool home = S.World != null && S.World.Mischief;
+            if (!home) b.Add(L(!d.giftTaken || Today.ChestReady ? "Something is waiting for you in your village." : "These can be done in your village.", "tiny"));
+            else if (Today.ChestReady) b.Add(Btn("Open the chest", () => { CloseModal(dim); OpenChest(); }, "btn-primary"));
             else b.Add(L(d.chestTaken ? "Today's chest is open. New tasks tomorrow." : $"Do all three for a chest: +{N(Today.ChestPoints)} mischief, full energy and a miracle.", "tiny"));
-            if (!d.giftTaken) b.Add(Btn("Today's gift", () => { CloseModal(dim); ShowGift(); }, "btn-primary"));
+            if (home && !d.giftTaken) b.Add(Btn("Today's gift", () => { CloseModal(dim); ShowGift(); }, "btn-primary"));
 
             b.Add(L("RECORDS", "h2"));
             void Line(string what, long n) => b.Add(Row(L(what, "small"), Spacer(), L(n > 0 ? N(n) : "-", "small", "gold")));
@@ -752,7 +790,7 @@ namespace GOA.Game
             b.Add(row);
             b.Add(L($"+{N(Today.GiftPoints)} mischief, full energy and a miracle to spend.", "small"));
             b.Add(Btn("Take it", () => { CloseModal(dim); TakeGift(1); }, "btn-primary"));
-            if (Svc.Ads.CanShow(Placements.DoubleGift, out _))
+            if (CanOffer(Placements.DoubleGift))
                 b.Add(Btn("Double the mischief  (watch ad)", () => Rewarded(Placements.DoubleGift, () => { CloseModal(dim); TakeGift(2); }), "btn-ad"));
             b.Add(L("There is one every day. Miss a day and it simply waits for you.", "tiny"));
         }
@@ -798,7 +836,14 @@ namespace GOA.Game
         void WelcomeBack(double hoursAway)
         {
             Today.Roll();
+            if (!S.World.Mischief) return;   // in a challenge there is nothing to push and nothing to be given
             var d = Profile.Data;
+            if (!d.guided && S.Timeline.Scenario.id == "sandbox" && S.Timelines.Count == 1 && S.World.Time < World.StartTime + SimTime.Day)
+            {
+                // they left in the middle of their very first prank: it is worth beginning again
+                S.NewGame(S.Timeline.Scenario, S.Timeline.Seed, true, S.Place);
+                return;
+            }
             if (!d.guided)
             {
                 // somebody who knows the village from before there was anything to push
@@ -843,7 +888,7 @@ namespace GOA.Game
         {
             EndLesson();
             if (S.Mode != SessionMode.Playing) return;
-            if (S.FirstPrank >= 0 && !Profile.Data.guided) StartLesson(Lesson.Barrels);
+            if (S.World.Mischief && S.FirstPrank >= 0 && !Profile.Data.guided) StartLesson(Lesson.Barrels);
         }
 
         void StartLesson(Lesson l)
@@ -951,7 +996,8 @@ namespace GOA.Game
             c.Add(L(title, "h1"));
             _lessonText = L(text, "lesson-text");
             c.Add(_lessonText);
-            var row = Row(Btn("Skip", () => { Profile.Data.guided = true; Profile.Touch(); GameSettings.TutorialDone = true; EndLesson(); if (S.SpeedIndex == 0) S.SetSpeed(1); }, "btn-ghost"), Spacer());
+            var row = Row(Spacer());
+            if (_lesson != Lesson.Last) row.Insert(0, Btn("Skip", () => { Profile.Data.guided = true; Profile.Touch(); GameSettings.TutorialDone = true; EndLesson(); if (S.SpeedIndex == 0) S.SetSpeed(1); }, "btn-ghost"));
             if (button != null) row.Add(Btn(button, then, "btn-primary"));
             c.Add(row);
             _bannerLayer.Add(c);

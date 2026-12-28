@@ -59,7 +59,7 @@ namespace GOA.Game
             Entitlements = new EntitlementStore(testMode: true, Analytics);
             MockAds = new MockAdProvider();
             Ads = new AdManager(AdConfig.Default(), MockAds, clock, Entitlements, Analytics, Gate);
-            Ads.Initialize();
+            if (GameSettings.ConsentAsked) Ads.Initialize();    // else once the question has been answered (UIRoot.ShowConsent)
             Store = new TestPurchaseProvider();
             Store.Initialize(_ => { });
             Analytics.Track("session_start", ("version", Application.version));

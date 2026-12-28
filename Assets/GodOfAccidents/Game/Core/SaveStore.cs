@@ -26,6 +26,7 @@ namespace GOA.Game
 
         public void Write(SaveFile f, IList<byte[]> worlds, int previousGeneration)
         {
+            Directory.CreateDirectory(_dir);
             f.generation = (previousGeneration + 1) % Generations;
             for (int i = 0; i < f.timelines.Count; i++)
             {
@@ -39,6 +40,9 @@ namespace GOA.Game
             int oldest = (f.generation + 1) % Generations;
             foreach (var path in Directory.GetFiles(_dir, $"goa_world_{oldest}_*.bin")) File.Delete(path);
         }
+
+        /// <summary>The generation of what is there now; the next save must be told, so that it never writes over it.</summary>
+        public int Generation => Read()?.generation ?? 0;
 
         /// <summary>The latest save that can be read (the backup if the main file is damaged), or null.</summary>
         public SaveFile Read()

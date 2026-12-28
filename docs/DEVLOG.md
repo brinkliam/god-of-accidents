@@ -353,3 +353,63 @@ Rain damps fires, which is why the six-link hint says a dry night.
 - The Forgotten Genius: new walking routes let Wren stumble on a dropped book and gear and invent on her own, which broke the challenge's premise. In that challenge every spark must now trace back to you.
 
 **Tests: 92/92 pass** (26 of them are the goal bots: 3 seeds each). The 30-year test takes 145 s.
+
+## Round 6 (2026-12-21 to 28): mischief first, and a game that is nicer to look at
+
+**Continue hung (player report).** Loading lived the whole history again inside one frame, and round 5's walking had made a year about ten times slower. Worlds are now saved whole (`World.Snapshot.cs`, `EveryFieldSurvivesASave`), paths are fast again, and whatever takes long runs in steps behind a page with a moving bar and a Stop button. An old save is lived again once and then loads quickly.
+
+**Mischief first.** The game had consequences but too little to do with your hands.
+- Seven things in the village only need a push: barrels, beehive, goat gate, melon stall, washing line, shop sign, chapel bell. A gold number shows how many people each would catch right now.
+- Mishaps in quick succession are a run; runs multiply points, points raise the rank, ranks bring six miracles (frog rain, dance fever, coin shower, tremor, falling star, stampede).
+- Villagers have wishes. There are three tasks a day with a chest, a daily gift, and every village morning *The Thistlewick Gazette*, with a photograph, stars and yesterday's score. A button sleeps through the night.
+- A new player's first minute is a guided barrel run that is sure to work: the simulation is exact, so the opening is tried on a copy first.
+- The camera follows a prank and stays where the people are.
+- The codex is an album of 34 medals, dark outlines until they are found, with a hint for the next one.
+
+**Powers that do what they say.** Every goal is tried by a test that only presses what a player can press. That found three old faults:
+- One beckon in four led nowhere: the walk was reckoned with a speed nobody has, and whoever was waiting had left again. Now more than 99 in 100 end in a meeting, the one who was called hurries, and bringing the same two together again gets likelier to spark something.
+- Pebbles often rolled where nobody walks. A push that would be wasted now says so and costs nothing.
+- Courting and dice are for grown-ups of 18 and over.
+- The first village of a new player is one of twenty that were picked out of 900 for the best first prank.
+
+**Nobody loses a village.**
+- There used to be one place for everything: starting a challenge or a new world wrote over the village somebody had been living with. Now there is room for three villages, and every challenge and bonus world has a place of its own. "Your worlds" lists them; a fourth village asks which one makes room.
+- The game saves every 20 seconds instead of every minute, and at once at the morning paper, in the pause menu and when the page or the app is left. Closing the page used to cost up to a minute of play.
+- Behind another tab or app the web version now waits in silence. It used to go on living, music and all.
+- A game left open overnight brings the new day's gift and tasks by itself. They used to come only after "Continue".
+- After a won challenge "Keep living in this world" brought the results back twice a second. Now it is "Back to my village" or "Look around".
+- The X on that page closed it and left the village standing still, with powers that no longer answered. It now means "Look around".
+
+**A smoother start.**
+- A new visitor goes straight to the title and the first prank. The questions about statistics and ads come after the first game; until then the answer to both is no.
+- Leaving in the middle of the introduction and coming back begins it again. It used to show a page of text instead.
+- Leaving the introduction for a challenge crashed the challenge. Every way into another world now drops what belonged to the last one.
+- Escape and the back button of a phone close whatever lies on top.
+- The web page told the game about a phone's notch before the game could hear it, so that buttons lay under the notch until the phone was turned. Now it waits for the game to be there.
+- An ad is only offered when its reward would be of use. In a challenge, where a daily gift would be half wasted, it waits for the village.
+
+**Looks.** Villagers with real bodies and movements (CC0 sources), new grass, trees, bushes, flowers and river, pigeons, own lettering, calmer colours, bright nights, pale mornings and golden evenings. A new loading page: the barrel is the progress bar, and somebody stands at the end of it.
+
+**A meadow for phones.** Phones start on Low, and Low has no standing grass, so no phone showed the new meadow: only a flat green. Now the blades are painted on the ground itself, in two sizes, on every setting. At phone size in this computer's browser the game keeps its 60 pictures a second with it, at about 7 ms of work for each. Lanes, paving and fields end between the blades, and the first snow settles there. Letting each phone find out by itself whether it can draw standing grass was tried too and left out again: on top of the painted meadow it hardly shows.
+
+**Made readable.**
+- One pop-up at a time, in one place; each can be closed.
+- The full-screen button only shows on the title, where nothing lies under it. It used to cover the close button of the web of history.
+- The web of history shows a band for how much went on (gold is your doing) and dots only for what matters; more appear when you zoom in. After nine years it used to be a grey wall. The comparison under it scrolls instead of printing its rows on top of each other.
+- Tapping a dot in the web of history tells how it came to pass and what came of it. Dots are easier to hit with a thumb.
+- The camera looks for open ground as well as a free view, and every day begins at the square.
+- Windows with something to read are solid, and while a loading page comes and goes the words under it are gone.
+- A page about a villager keeps them in view above it and tells how often they have been knocked over.
+- Finishing the first goals leads on to daily tasks and the next rank, so there is always something to aim for.
+
+**Ads (test stand-ins only).**
+- Two new places: double the morning paper's points (rewarded), and an interstitial after a paper, from the third one on.
+- Two old places never got their turn: after a victory and on the way to the menu the last chain was still "recent", which counted as a critical moment. Both are breaks by themselves and count as such now.
+- Nothing is loaded or shown before the question about ads has been answered. Somebody who asks for a rewarded ad earlier gets the question first and the ad right after it.
+- The general limits still hold: 4 minutes apart, none in the first 3 minutes, 3 per session.
+
+**Tools.** `Game/Core/Remote.cs` plays the real game without a window from a text file and takes pictures at any phone size. `SimBench` measures the simulation and prints fingerprints.
+
+**Checked.** 130 of 130 tests pass, in about six minutes. One of them lives through thirty years; its time limit went from 180 to 900 seconds, because it takes a minute and a half on a busy computer. The web build is 11 MB. It was played in a browser at 412 by 915, and briefly lying down: the first minute as a new player, a village saved by the version that was live before, Continue from the menu (at once) and after a reload (about a second), One Pebble lost and tried again, the bonus world, harvest and ploughing, with the test ads for the bonus world and after a challenge.
+
+**Not checked.** Nothing of this round has run on a real phone yet: not its speed, not how evenly the pictures come, not the back button putting the app away. No Android build of this round exists.

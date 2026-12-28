@@ -5,7 +5,7 @@ Everything else in the game (other meshes, animals, shaders, music and sound) is
 | Asset | Used for | Source | Licence |
 |---|---|---|---|
 | Smoke Particles, "White puff" frames 00, 03, 06 … 21 | `Resources/Textures/SmokeAtlas.png`: chimney, fire and dust smoke | Kenney, kenney.nl | CC0 1.0 |
-| Poly Haven "grass_ground" and "cracked_red_ground" diffuse maps (1K) | `Resources/Textures/GroundDetail.png`: greyscale high-pass detail only | polyhaven.com | CC0 1.0 |
+| Poly Haven "grass_ground" and "cracked_red_ground" diffuse maps (1K) | `Resources/Textures/GroundDetail.png`: greyscale high-pass detail in red and green only (the blades in blue are our own, `tools/art/grass_blades.py`) | polyhaven.com | CC0 1.0 |
 | Human body, hair and clothes meshes from MPFB2 / MakeHuman | `Resources/People/people.bytes`: the villagers, simplified and dressed by `tools/people` | static.makehumancommunity.org/mpfb.html | CC0 1.0 |
 | Walking, running, dancing, falling and other movements from Mesh2Motion | `Resources/People/people.bytes`: baked into per-frame poses by `tools/people` | github.com/Mesh2Motion/mesh2motion-app, commit 342da14 | CC0 1.0 |
 | Fredoka (weights 480 and 650 cut from the variable font) | `Resources/UI/Fredoka-Medium.ttf` and `Fredoka-Bold.ttf`: all the lettering of the interface | The Fredoka Project Authors, github.com/hafontia/Fredoka-One | SIL Open Font License 1.1, text in `docs/licenses/OFL-Fredoka.txt` |

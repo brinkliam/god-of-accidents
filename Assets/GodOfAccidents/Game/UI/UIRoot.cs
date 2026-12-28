@@ -61,7 +61,7 @@ namespace GOA.Game
             _adLayer = Layer("ads");
 
             // any press that lands on a UI element belongs to the UI, never to the world behind it
-            _root.RegisterCallback<PointerDownEvent>(e => { if (e.target != _root && !IsLayer(e.target as VisualElement)) _uiDownFrame = Time.frameCount; }, TrickleDown.TrickleDown);
+            _root.RegisterCallback<PointerDownEvent>(e => { S.Away = false; if (e.target != _root && !IsLayer(e.target as VisualElement)) _uiDownFrame = Time.frameCount; }, TrickleDown.TrickleDown);
 
             BuildHud();
             BuildMenu();
@@ -86,7 +86,6 @@ namespace GOA.Game
             svc.Gate.Critical = () => S.IsCriticalMoment(PC);
 
             WorldChanged();
-            if (!GameSettings.ConsentAsked) ShowConsent();
         }
 
         VisualElement Layer(string name)
@@ -179,6 +178,9 @@ namespace GOA.Game
             ForgetMoments();
             if (_timelineOpen) CloseTimeline();
             ClearTrail();
+            // Nothing is recorded and no ad is personal until somebody says yes. So the question can wait until they know what
+            // it is about: it comes on the title after their first game, not in front of it.
+            if (menu && !GameSettings.ConsentAsked && S.Shelf.All.Count > 0) ShowConsent();
             if (!menu && S.Timeline != null)
             {
                 var w = S.World;
@@ -220,18 +222,13 @@ namespace GOA.Game
             if (_inspectorTick <= 0 && _inspector.style.display == DisplayStyle.Flex) { _inspectorTick = 0.6f; RefreshInspector(); }
             UpdateFloatingName();
             var kb = UnityEngine.InputSystem.Keyboard.current;
-            if (kb != null && S.Mode != SessionMode.Menu && _modal.childCount == 0 && !S.Busy)
+            if (kb != null && kb.escapeKey.wasPressedThisFrame) GoBack();
+            // (not during the very first prank, where the village waits for one particular tap)
+            else if (kb != null && S.Mode != SessionMode.Menu && _modal.childCount == 0 && !S.Busy && PC.Keys)
             {
                 if (kb.spaceKey.wasPressedThisFrame) S.TogglePause();
                 if (kb.tKey.wasPressedThisFrame) { if (_timelineOpen) CloseTimeline(); else OpenTimeline(); }
                 if (kb.digit6Key.wasPressedThisFrame && S.Mode == SessionMode.Playing && S.World.Mischief && (_lesson == Lesson.None || _lesson == Lesson.Miracle)) TapMiracle();
-                if (kb.escapeKey.wasPressedThisFrame && !PC.Active.HasValue)
-                {
-                    if (_pick != null) ClosePick();
-                    else if (_timelineOpen) CloseTimeline();
-                    else if (_inspector.style.display == DisplayStyle.Flex) CloseInspector();
-                    else ShowPause();
-                }
                 for (int i = 0; i < 6; i++)
                     if (kb[(UnityEngine.InputSystem.Key)((int)UnityEngine.InputSystem.Key.F1 + i)].wasPressedThisFrame) S.SetSpeed(i);
             }

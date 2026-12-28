@@ -22,6 +22,8 @@ namespace GOA.Game
         public Func<bool> PressBeganOnUI = () => false;
         float _blockUntil;
         public bool Captured { get; private set; }
+        /// <summary>Whether the number keys pick a power.</summary>
+        public bool Keys = true;
         public event Action<PickResult> OnSelect;
         public event Action<string> OnHint;
         /// <summary>A finger came down on the village itself, not on a button.</summary>
@@ -186,14 +188,13 @@ namespace GOA.Game
             UpdateCursor();
             if (Session == null || Session.Timeline == null || !Session.AcceptsInput) { Cancel(); _hover.gameObject.SetActive(false); _blockUntil = Time.unscaledTime + 0.15f; return; }
             var kb = Keyboard.current;
-            if (kb != null)
+            if (kb != null && Keys)
             {
                 if (kb.digit1Key.wasPressedThisFrame) Select(PowerType.Nudge);
                 if (kb.digit2Key.wasPressedThisFrame) Select(PowerType.Gust);
                 if (kb.digit3Key.wasPressedThisFrame) Select(PowerType.Distract);
                 if (kb.digit4Key.wasPressedThisFrame) Select(PowerType.Beckon);   // the order of the bar
                 if (kb.digit5Key.wasPressedThisFrame) Select(PowerType.Drop);
-                if (kb.escapeKey.wasPressedThisFrame && Active.HasValue) Select(null);
             }
             // Beckon: keep the first chosen villager ringed while the second is picked
             if (Active == PowerType.Beckon && _beckonFirst >= 0)

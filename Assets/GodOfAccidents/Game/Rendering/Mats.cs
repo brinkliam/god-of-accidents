@@ -32,14 +32,16 @@ namespace GOA.Game
             m.SetFloat("_SnowAmount", snow);
             m.SetFloat("_UVMask", uvMask ? 1 : 0);
             m.SetFloat("_Frost", frost);
-            if (detail == 3 && !_groundDetail)
-            {
-                _groundDetail = Resources.Load<Texture2D>("Textures/GroundDetail");
-                if (_groundDetail) { Shader.SetGlobalTexture("_GOA_GroundDetail", _groundDetail); Shader.SetGlobalFloat("_GOA_GroundDetailOn", 1); }
-            }
+            if (detail == 3 && !_groundDetail) BindGround();
             m.SetFloat("_Detail", detail); // procedural surface detail: 1 building, 2 leaves, 3 ground, 4 rock
             _cache[key] = m;
             return m;
+        }
+
+        public static void BindGround()
+        {
+            _groundDetail = Resources.Load<Texture2D>("Textures/GroundDetail");
+            if (_groundDetail) { Shader.SetGlobalTexture("_GOA_GroundDetail", _groundDetail); Shader.SetGlobalFloat("_GOA_GroundDetailOn", 1); }
         }
 
         public static Material Emissive(string key, Color emission, float nightOnly)

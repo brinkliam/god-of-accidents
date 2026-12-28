@@ -58,7 +58,7 @@ namespace GOA.Game
             float hgt = Mathf.SmoothStep(0, 1, _bars) * 9f;
             if (_barTop != null) { _barTop.style.height = new Length(hgt, LengthUnit.Percent); _barBottom.style.height = new Length(hgt, LengthUnit.Percent); }
             // like in the cinema: while the bars are in, nothing else is
-            float calm = 1 - Mathf.SmoothStep(0, 1, _bars * 2f);
+            float calm = _veil != null ? 0 : 1 - Mathf.SmoothStep(0, 1, _bars * 2f);
             _hud.style.opacity = calm; _floating.style.opacity = calm; _stack.style.opacity = calm;
             for (int i = _pops.Count - 1; i >= 0; i--)
             {

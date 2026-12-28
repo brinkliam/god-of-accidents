@@ -39,8 +39,8 @@ A 3D god game built in Unity 6 (URP). You are an invisible force watching a livi
   - the tavern lantern falls, and either someone becomes a hero or the tavern burns
   - the runaway cart smashes the well, and the whole village walks to the river
 - **History tools:** the chronicle, an inspector showing "how it came to pass", glowing chain trails in the world, an interactive web-of-history graph, replays, branching timelines, and comparison against "a world where you never acted".
-- **Challenges:** *The Forgotten Genius* and *One Pebble*. The sandbox has any seed, plus a codex of discovered consequence types.
-- **Monetization foundation:** a central ad manager with a mock provider, all six rewarded placements, two interstitial break points, the ad-free purchase on a test store, and consent-aware analytics. No real ads, no real money. See `docs/MONETIZATION.md`.
+- **Challenges:** *The Forgotten Genius* and *One Pebble*. The sandbox has any seed, plus a codex of discovered consequence types. There is room for three villages, and every challenge has a place of its own.
+- **Monetization foundation:** a central ad manager with a mock provider, nine rewarded placements, three interstitial break points, the ad-free purchase on a test store, and consent-aware analytics. No real ads, no real money. See `docs/MONETIZATION.md`.
 - **Its own look and sound:** stylized shaders, terrain, river, waterfall and lake, forests, buildings that change through five architectural tiers, street lamps, animals, day/night, seasons, snow, weather, lightning, fire and smoke are made in code, and all audio is synthesised at startup. The villagers' bodies and movements come from CC0 sources, the lettering from open fonts: see `docs/ASSET_LICENSES.md`.
 
 The full design is in `docs/ARCHITECTURE.md`. Progress, verification evidence and known issues are in `docs/DEVLOG.md`.

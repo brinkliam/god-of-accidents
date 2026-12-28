@@ -203,6 +203,80 @@ namespace GOA.Tests
             finally { Directory.Delete(dir, true); }
         }
 
+        static void Keep(WorldShelf shelf, string place, Timeline t, DateTime when)
+        {
+            var f = SaveOf(t);
+            f.savedAtUtc = when.ToString("o");
+            f.people = t.World.Population;
+            f.over = Challenges.Evaluate(t.World).state == ChallengeState.Failed;
+            shelf.At(place).Write(f, new[] { t.Now().Data }, shelf.At(place).Generation);
+            shelf.Changed();
+        }
+
+        [Test]
+        public void AChallengeNeverTakesThePlaceOfTheVillage()
+        {
+            var dir = TempDir();
+            try
+            {
+                var shelf = new WorldShelf(dir);
+                Assert.IsNull(shelf.Latest);
+                var home = new Timeline(9, ScenarioDef.Sandbox); home.AdvanceTo(At(3, 10));
+                Assert.AreEqual("", shelf.PlaceFor(ScenarioDef.Sandbox), "where older versions of the game saved");
+                Keep(shelf, "", home, new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc));
+                foreach (var sc in ScenarioDef.All.Where(s => s.isChallenge || s.isBonus))
+                {
+                    var t = new Timeline(sc.fixedSeed, sc); t.AdvanceTo(At(1, 9));
+                    Keep(shelf, shelf.PlaceFor(sc), t, new DateTime(2026, 12, 2, 0, 0, 0, DateTimeKind.Utc));
+                    Assert.AreEqual(sc.id, shelf.Of(sc).scenario.id);
+                }
+                // Continue is about the village, however many challenges were tried since
+                Assert.AreEqual("", shelf.Latest.place);
+                Assert.AreEqual(At(3, 10), shelf.Latest.time);
+                Assert.AreEqual(home.World.Population, shelf.Latest.people);
+                var f = shelf.At("").Read();
+                Assert.IsTrue(Timeline.FromSave(f.timelines[0], shelf.At("").ReadWorld(f.timelines[0].worldFile)).VerifyHash(f.timelines[0]));
+                // the same when the game is started afresh
+                Assert.AreEqual(ScenarioDef.All.Length, new WorldShelf(dir).All.Count);
+            }
+            finally { Directory.Delete(dir, true); }
+        }
+
+        [Test]
+        public void ThereIsRoomForThreeVillages()
+        {
+            var dir = TempDir();
+            try
+            {
+                var shelf = new WorldShelf(dir);
+                var places = new List<string>();
+                for (int i = 0; i < WorldShelf.Room; i++)
+                {
+                    Assert.IsFalse(shelf.Full);
+                    string place = shelf.PlaceFor(ScenarioDef.Sandbox);
+                    Assert.IsFalse(places.Contains(place), "a new village takes an empty place");
+                    places.Add(place);
+                    var t = new Timeline((ulong)(20 + i), ScenarioDef.Sandbox); t.AdvanceTo(At(1 + i, 9));
+                    Keep(shelf, place, t, new DateTime(2026, 12, 10 + i, 0, 0, 0, DateTimeKind.Utc));
+                }
+                Assert.IsTrue(shelf.Full);
+                Assert.AreEqual(places[2], shelf.Latest.place);
+                Assert.AreEqual(places[0], shelf.PlaceFor(ScenarioDef.Sandbox), "the one left alone for longest");
+                // going back to the first one makes it the latest again
+                var again = new Timeline(20, ScenarioDef.Sandbox); again.AdvanceTo(At(6, 9));
+                Keep(shelf, places[0], again, new DateTime(2026, 12, 20, 0, 0, 0, DateTimeKind.Utc));
+                Assert.AreEqual(places[0], shelf.Latest.place);
+                Assert.AreEqual(places[1], shelf.PlaceFor(ScenarioDef.Sandbox));
+                // a place that can no longer be read is free, and is never offered
+                foreach (var file in Directory.GetFiles(Path.Combine(dir, places[1]), "goa_save*")) File.WriteAllText(file, "{");
+                shelf.Changed();
+                UnityEngine.TestTools.LogAssert.ignoreFailingMessages = true;
+                Assert.IsFalse(shelf.Full);
+                Assert.AreEqual(places[1], shelf.PlaceFor(ScenarioDef.Sandbox));
+            }
+            finally { UnityEngine.TestTools.LogAssert.ignoreFailingMessages = false; Directory.Delete(dir, true); }
+        }
+
         // ------------------------------------------------------------------ comparing everything
 
         /// <summary>Every field of every object, except those marked [Cache] and event handlers.</summary>

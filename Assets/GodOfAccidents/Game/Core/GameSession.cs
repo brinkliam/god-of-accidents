@@ -115,24 +115,44 @@ namespace GOA.Game
         int _speedBeforeModal = 1;
         World _subscribed;
 
-        SaveStore _store;
         /// <summary>Automatic play-throughs keep their saves here instead of in the player's own place.</summary>
         public static string SaveFolder;
-        SaveStore Store => _store ??= new SaveStore(SaveFolder ?? Application.persistentDataPath);
+        WorldShelf _shelf;
+        public WorldShelf Shelf => _shelf ??= new WorldShelf(SaveFolder ?? Application.persistentDataPath);
+        string _place = "";        // where on the shelf the world being lived in belongs
         int _saveGeneration;
-        public bool HasSave => Store.Exists;
+        public bool HasSave => Shelf.Latest != null;
+        public string Place => _place;
 
         // ------------------------------------------------------------------ lifecycle
 
         public void StartMenu()
         {
             Mode = SessionMode.Menu;
-            Director.Stop();
+            ForgetWorld();
             Timelines.Clear();
-            _replayWorld = null;
             TitleMorning();
             Rig.AutoOrbit = true;
             Rig.FocusOn(new Vector3(2, 0, 3), TitleDistance, 0.01f, 205, 36);
+        }
+
+        /// <summary>
+        /// Every way into another world comes through here first. What is left over from the one before (its first prank, its
+        /// wishes, the speed to go back to after a slow moment) can only do harm in the next.
+        /// </summary>
+        void ForgetWorld()
+        {
+            Score.End();
+            Director.Stop();
+            Wishes.Clear();
+            Photo.Clear();
+            FirstPrank = -1;
+            _replayWorld = null;
+            _guideDay = -1;
+            _nightUntil = 0;
+            _speedRestore = -1;
+            _slowMo = _grantSoon = 0;
+            _saved = default;
         }
 
         // ------------------------------------------------------------------ the title
@@ -187,7 +207,6 @@ namespace GOA.Game
         /// </summary>
         void StartMorning(bool guided)
         {
-            FirstPrank = -1;
             var (at, _) = Opening.Find(Timeline.World, guided);
             if (!guided || at < 0) return;
             if (Timeline.World.Time != at)
@@ -199,25 +218,23 @@ namespace GOA.Game
             FirstPrank = Opening.Barrels(Timeline.World).id;
         }
 
-        public void NewGame(ScenarioDef scenario, ulong seed, bool guided = false)
+        /// <param name="place">Whose place on the shelf it takes; by itself it finds an empty one (see <see cref="WorldShelf"/>).</param>
+        public void NewGame(ScenarioDef scenario, ulong seed, bool guided = false, string place = null)
         {
             var s = scenario.fixedSeed != 0 ? scenario.fixedSeed : seed;
+            _place = place ?? Shelf.PlaceFor(scenario);
+            _saveGeneration = Shelf.At(_place).Generation;
+            _autosave = SaveEvery;
+            ForgetWorld();
             Timelines.Clear();
             Timelines.Add(new Timeline(s, scenario) { Name = "Prime Timeline" });
             ActiveIndex = 0;
-            _replayWorld = null;
-            _guideDay = -1;
-            _nightUntil = 0;
-            Score.End();
-            Director.Stop();
-            Wishes.Clear();
             if (Timeline.World.Mischief) StartMorning(guided);
             Mode = SessionMode.Playing;
             Challenge = Challenges.Evaluate(Timeline.World);
             DisplayTime = Timeline.World.Time;
             _paperDay = Gazette.DayOf(Timeline.World.Time);
             Profile.Data.dayPoints = Profile.Data.dayCombo = 0;
-            Photo.Clear();
             SpeedIndex = FirstPrank >= 0 ? 0 : 1;   // the first prank waits for the player
             BranchAllowance = 2;
             BindView(Timeline.World);
@@ -238,9 +255,9 @@ namespace GOA.Game
 
         public void ReturnToMenu()
         {
-            if (Mode == SessionMode.Playing || Mode == SessionMode.Results) Save();
-            Services.Ads.TryShowInterstitial(Placements.ReturnToWorldSelect);
+            Leaving();
             StartMenu();
+            Services.Ads.TryShowInterstitial(Placements.ReturnToWorldSelect);
             OnWorldChanged?.Invoke();
         }
 
@@ -279,7 +296,7 @@ namespace GOA.Game
         {
             float dt = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
             var w = MenuOrActive;
-            if (w == null) return;
+            if (w == null || Away) return;
             if (Busy)
             {
                 // a long job has the simulation: keep drawing the village, unless a page covers it, but leave time alone
@@ -324,7 +341,7 @@ namespace GOA.Game
                 {
                     _challengeCheck = Timeline.Scenario.isChallenge ? 0.4f : 1f;
                     Challenge = Challenges.Evaluate(Timeline.World);
-                    if (Timeline.Scenario.isChallenge && (Challenge.state == ChallengeState.Won || Challenge.state == ChallengeState.Failed)) ResolveChallenge();
+                    if (Timeline.Scenario.isChallenge && !Timeline.ResultSeen && (Challenge.state == ChallengeState.Won || Challenge.state == ChallengeState.Failed)) ResolveChallenge();
                 }
                 GuideMoment();
                 Morning();
@@ -333,7 +350,8 @@ namespace GOA.Game
                 if (speed > 0) { Score.Tick(dt); Wishes.Tick(Timeline.World, Score, dt); }
                 Profile.Tick();
                 _autosave -= dt;
-                if (_autosave <= 0) { _autosave = 60; Save(); }
+                // not in the middle of the fun, where even a blink would show, unless the fun goes on and on
+                if (_autosave <= 0 && (Calm || _autosave < -25)) { if (Now == _saved) _autosave = SaveEvery; else Save(); }
             }
         }
 
@@ -366,6 +384,7 @@ namespace GOA.Game
                 Services.Analytics.Track("paper", ("stars", p.stars.ToString()), ("points", p.points.ToString()));
                 _nightUntil = 0;
                 OnPaper?.Invoke(p);
+                SaveSoon();
             }
             else Photo.Clear();
             d.dayPoints = d.dayCombo = 0;
@@ -464,6 +483,7 @@ namespace GOA.Game
         {
             Mode = SessionMode.Results;
             SpeedIndex = 0;
+            Timeline.ResultSeen = true;
             Services.Analytics.Track(Challenge.state == ChallengeState.Won ? "challenge_won" : "challenge_failed",
                 ("scenario", Timeline.Scenario.id), ("interventions", Timeline.World.InterventionCount.ToString()), ("year", SimTime.Year1(Timeline.World.Time).ToString()));
             if (Challenge.state == ChallengeState.Won) PlayerPrefs.SetInt("goa_stars_" + Timeline.Scenario.id, Mathf.Max(PlayerPrefs.GetInt("goa_stars_" + Timeline.Scenario.id, 0), Challenge.stars));
@@ -471,12 +491,12 @@ namespace GOA.Game
             OnChallengeResolved?.Invoke(Challenge);
         }
 
-        /// <summary>After the results card: keep playing in this world as a sandbox.</summary>
+        /// <summary>After the results card: stay and look around in the world the challenge was played in.</summary>
         public void ContinueAfterResults()
         {
-            Mode = SessionMode.Playing;
             SpeedIndex = 1;
-            Services.Ads.TryShowInterstitial(Placements.AfterChallengeResults);
+            Services.Ads.TryShowInterstitial(Placements.AfterChallengeResults);     // while these are still the results (IsCriticalMoment)
+            Mode = SessionMode.Playing;
         }
 
         public IEnumerable<Progress> SecondChanceSteps()
@@ -484,6 +504,7 @@ namespace GOA.Game
             Timeline rewound = null;
             foreach (var p in Timeline.BranchSteps(Timeline.LastInterventionTime(), Timeline.Name, t => rewound = t)) yield return p;
             rewound.Modernise();
+            ForgetWorld();
             Timelines[ActiveIndex] = rewound;
             DisplayTime = rewound.World.Time;
             Mode = SessionMode.Playing;
@@ -603,7 +624,9 @@ namespace GOA.Game
                     _lastDrama = _lastCinematic = Time.unscaledTime;
                     SlowForMoment();
                     _slowMo = 2.6f;
-                    Rig.FocusOn(TerrainBuilder.Ground(e.pos), 26, GameSettings.ReduceMotion ? 0.01f : 1.3f, Rig.Yaw + 35f, 30f);
+                    var at = TerrainBuilder.Ground(e.pos);
+                    var (yaw, pitch) = Rig.Clearest(at, 28, Rig.Yaw + 35f, 32f);   // from the side, but never onto a roof
+                    Rig.FocusOn(at, 28, GameSettings.ReduceMotion ? 0.01f : 1.3f, yaw, pitch);
                     OnDrama?.Invoke(e);
                 }
                 OnChainLink?.Invoke(e);
@@ -627,6 +650,9 @@ namespace GOA.Game
         public bool IsCriticalMoment(PowerController pc)
         {
             if (Mode == SessionMode.Replay) return true;
+            // Breaks by themselves: the chain has ended, or has been left. (What led to a victory was always "recent", so that
+            // these two moments, the best there are, used to be closed.)
+            if (Mode == SessionMode.Menu || Mode == SessionMode.Results) return false;
             if (pc != null && pc.Captured) return true;
             if (Time.unscaledTime - _lastCinematic < 8 || Score.Combo > 0) return true;
             var w = World;
@@ -671,6 +697,7 @@ namespace GOA.Game
         {
             if (idx < 0 || idx >= Timelines.Count) return;
             ExitReplay(false);
+            ForgetWorld();
             ActiveIndex = idx;
             DisplayTime = Timeline.World.Time;
             BindView(Timeline.World);
@@ -726,17 +753,49 @@ namespace GOA.Game
 
         // ------------------------------------------------------------------ save / load
 
+        /// <summary>The longest that play goes on without being kept. The paper, the pause menu and leaving keep it at once.</summary>
+        const float SaveEvery = 20;
+
+        bool Calm => Score.Combo == 0 && _slowMo <= 0 && !Director.On;
+        /// <summary>What there would be to save: nothing new while time stands still and nobody acts.</summary>
+        (string, int, int, long, int) Now => (_place, ActiveIndex, Timelines.Count, Timeline.World.Time, Timeline.Inputs.Count);
+        (string, int, int, long, int) _saved;
+
+        public void SaveSoon() => _autosave = Mathf.Min(_autosave, 0.3f);
+
+        /// <summary>The page or the app is being left, perhaps for good: keep everything, now.</summary>
+        public void Leaving()
+        {
+            // Only what is new: a page forgotten in another tab must not write over what has been played since.
+            if (Mode == SessionMode.Menu || Now == _saved) Profile.Save(); else Save();
+        }
+
+        /// <summary>Nobody is looking (the page is hidden behind another one): the village waits, and is silent.</summary>
+        public bool Away
+        {
+            get => _away;
+            set { if (_away == value) return; _away = value; if (value) Leaving(); PageBridge.Sound(!value); }
+        }
+        bool _away;
+
         public void Save()
         {
             Profile.Save();
             if (Timelines.Count == 0 || Busy) return;
             try
             {
-                var f = new SaveFile { active = ActiveIndex, savedAtUtc = DateTime.UtcNow.ToString("o") };
+                var f = new SaveFile
+                {
+                    active = ActiveIndex, savedAtUtc = DateTime.UtcNow.ToString("o"), people = Timeline.World.Population,
+                    over = Timeline.Scenario.isChallenge && Challenge.state == ChallengeState.Failed
+                };
                 var worlds = new List<byte[]>();
                 foreach (var t in Timelines) { f.timelines.Add(t.ToSave()); worlds.Add(t.Now().Data); }
-                Store.Write(f, worlds, _saveGeneration);
+                Shelf.At(_place).Write(f, worlds, _saveGeneration);
                 _saveGeneration = f.generation;
+                _saved = Now;
+                _autosave = SaveEvery;
+                Shelf.Changed();
                 Services.Analytics.Flush();
             }
             catch (Exception ex) { Debug.LogWarning("[GOA] save failed: " + ex.Message); Toast("Could not save: " + ex.Message); }
@@ -746,9 +805,12 @@ namespace GOA.Game
         /// Bring back the saved game. Normally a moment's work (each world is on disk); a save from an older version has
         /// to live its history again once, which is then saved the quick way.
         /// </summary>
-        public IEnumerable<Progress> LoadSteps()
+        /// <param name="place">Which one (see <see cref="WorldShelf"/>); by itself the village lived in last.</param>
+        public IEnumerable<Progress> LoadSteps(string place = null)
         {
-            var f = Store.Read();
+            place ??= Shelf.Latest?.place ?? "";
+            var store = Shelf.At(place);
+            var f = store.Read();
             if (f == null) { Toast("The saved history could not be read."); yield break; }
             var loaded = new List<Timeline>();
             bool same = true;
@@ -756,7 +818,7 @@ namespace GOA.Game
             for (int k = 0; k < n; k++)
             {
                 Timeline t = null;
-                foreach (var p in Timeline.FromSaveSteps(f.timelines[k], Store.ReadWorld(f.timelines[k].worldFile), x => t = x))
+                foreach (var p in Timeline.FromSaveSteps(f.timelines[k], store.ReadWorld(f.timelines[k].worldFile), x => t = x))
                     yield return new Progress((k + p.part) / n, p.time);
                 if (!t.VerifyHash(f.timelines[k])) same = false;
                 loaded.Add(t);
@@ -764,19 +826,18 @@ namespace GOA.Game
             // nothing changes until everything is back, so stopping early or a damaged file leaves the menu as it was
             Timelines.Clear();
             Timelines.AddRange(loaded);
-            foreach (var t in Timelines) t.Modernise();   // toys and miracles come to villages from before they existed
-            Score.End();
-            Director.Stop();
-            Wishes.Clear();
-            _nightUntil = 0;
-            FirstPrank = -1;
-            Photo.Clear();
+            _place = place;
+            foreach (var t in Timelines)
+            {
+                t.Modernise();   // toys and miracles come to villages from before they existed
+                t.ResultSeen = t.Scenario.isChallenge && Challenges.Evaluate(t.World).state == ChallengeState.Won;
+            }
+            ForgetWorld();
             _saveGeneration = f.generation;
             _autosave = 0; // write it back the quick way at once
             ActiveIndex = Mathf.Clamp(f.active, 0, Timelines.Count - 1);
             BranchAllowance = Math.Max(2, Timelines.Count - 1);
             Mode = SessionMode.Playing;
-            _replayWorld = null;
             DisplayTime = Timeline.World.Time;
             _paperDay = Gazette.DayOf(Timeline.World.Time);
             SpeedIndex = 1;   // back to a living village, not a frozen one
@@ -792,7 +853,7 @@ namespace GOA.Game
             OnWelcomeBack?.Invoke(away);
         }
 
-        void OnApplicationPause(bool paused) { if (paused && Mode == SessionMode.Playing) Save(); }
-        void OnApplicationQuit() { if (Mode == SessionMode.Playing) Save(); Services?.Shutdown(); }
+        void OnApplicationPause(bool paused) { if (paused) Leaving(); }
+        void OnApplicationQuit() { Leaving(); Services?.Shutdown(); }
     }
 }

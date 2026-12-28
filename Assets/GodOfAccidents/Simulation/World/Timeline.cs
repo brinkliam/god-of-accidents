@@ -37,6 +37,9 @@ namespace GOA.Sim
         public int active;
         public List<TimelineSave> timelines = new List<TimelineSave>();
         public string savedAtUtc;
+        // to tell saved worlds apart in a list without waking them up (0 and false in older saves)
+        public int people;
+        public bool over;                  // a challenge that has been lost
     }
 
     /// <summary>How far a long job has got: the share done, and the moment of history it has reached.</summary>
@@ -162,6 +165,8 @@ namespace GOA.Sim
         public readonly List<Bookmark> Bookmarks = new List<Bookmark>();
         public World World { get; private set; }
         public string Name = "Prime Timeline";
+        /// <summary>The player has been told how the challenge ended here: it is not announced a second time.</summary>
+        public bool ResultSeen;
 
         public Timeline(ulong seed, ScenarioDef scenario, int rules = World.LatestRules)
         {

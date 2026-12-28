@@ -124,10 +124,17 @@ namespace GOA.Game
             _veilProgress.style.visibility = Visibility.Hidden; // a quick job never flashes a bar
             _veil.Add(_veilProgress);
             _adLayer.Add(_veil);
+            UnderVeil(0);
             _veilSteps = steps.GetEnumerator();
             _veilFrames = 2; // let the veil appear before the work begins
             _veilSince = Time.realtimeSinceStartup;
             S.Busy = true;
+        }
+
+        /// <summary>The words of whatever lies under the page would shine through its own while it comes and goes.</summary>
+        void UnderVeil(float seen)
+        {
+            foreach (var layer in new[] { _menu, _hud, _floating, _overlay, _bannerLayer, _toasts }) layer.style.opacity = seen;
         }
 
         void TickVeil()
@@ -135,7 +142,7 @@ namespace GOA.Game
             if (_veilLeaving > 0)
             {
                 // the world is drawn for the first time behind the page, where nobody sees it stutter; then the page fades
-                if (--_veilLeaving == 0) { _veil.pickingMode = PickingMode.Ignore; FadeOutAndRemove(_veil, 0, 350); _veil = null; }
+                if (--_veilLeaving == 0) { _veil.pickingMode = PickingMode.Ignore; _veil.Clear(); FadeOutAndRemove(_veil, 0, 350); _veil = null; UnderVeil(1); }
                 return;
             }
             if (_veilSteps == null || --_veilFrames > 0) return;
@@ -178,6 +185,7 @@ namespace GOA.Game
             if (Rig.Blind) { Rig.Blind = false; _veilLeaving = 4; return; }
             _veil?.RemoveFromHierarchy();
             _veil = null;
+            UnderVeil(1);
         }
 
         // ------------------------------------------------------------------ snapped-target label
@@ -308,6 +316,13 @@ namespace GOA.Game
         }
 
         void RefreshHudNow() => _hudTick = 0;
+
+        // An ad is only offered when there is one and when what it gives would be of use: nobody watches one for nothing.
+        // (In a challenge the acts are counted, so that more energy buys nothing there.)
+        bool EnergyAd => Playing && S.World.Scenario.maxInterventions == 0 && S.World.Energy < S.World.Scenario.maxEnergy - 0.5f
+                         && CanOffer(GOA.Services.Placements.ExtraEnergy);
+        bool GlimpseAd => Playing && !S.GlimpseArmed && (S.World.Scenario.maxInterventions == 0 || S.World.InterventionCount < S.World.Scenario.maxInterventions)
+                          && CanOffer(GOA.Services.Placements.GlimpseOfFuture);
 
         void AdEnergy()
         {

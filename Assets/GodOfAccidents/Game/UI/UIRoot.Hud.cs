@@ -222,7 +222,7 @@ namespace GOA.Game
             int acts = w.Scenario.maxInterventions - w.InterventionCount;
             string cap = w.Scenario.maxInterventions > 0 ? $"  ·  {acts} act{(acts == 1 ? "" : "s")} left" : "";
             _energyText.text = $"{Mathf.FloorToInt(w.Energy + 0.001f)}/{max:0}{cap}"; // rounded down: 1.6 cannot pay for a 2
-            Show(_energyAdBtn, w.Energy < 2f && S.Mode == SessionMode.Playing && Svc.Ads.CanShow(Placements.ExtraEnergy, out _));
+            Show(_energyAdBtn, w.Energy < 2f && EnergyAd);
             foreach (var kv in _powerButtons)
                 kv.Value.EnableInClassList("btn-disabled", w.Energy + 1e-3f < World.CostOf(kv.Key) || (w.Scenario.maxInterventions > 0 && w.InterventionCount >= w.Scenario.maxInterventions));
 
@@ -347,10 +347,11 @@ namespace GOA.Game
             LiftTitle();
         }
 
-        static string TraitList(Trait t)
+        static string TraitList(Trait t, bool grownUp)
         {
             var l = new List<string>();
-            foreach (Trait x in Enum.GetValues(typeof(Trait))) if (x != Trait.None && (t & x) != 0) l.Add(x.ToString());
+            // (whoever will be a romantic one day is simply a dreamer until then)
+            foreach (Trait x in Enum.GetValues(typeof(Trait))) if (x != Trait.None && (t & x) != 0) l.Add(x == Trait.Romantic && !grownUp ? "Dreamy" : x.ToString());
             return l.Count == 0 ? "Ordinary" : string.Join(", ", l);
         }
 
@@ -421,7 +422,7 @@ namespace GOA.Game
             if (c.offMapResident && c.cargo != "") b.Add(L($"Carrying today: {c.cargo}", "small"));
             if (!string.IsNullOrEmpty(c.goal)) b.Add(L($"Dreams of: {char.ToLowerInvariant(c.goal[0])}{c.goal.Substring(1)}", "small"));
             var tags = new VisualElement(); tags.AddToClassList("row"); tags.AddToClassList("wrap");
-            foreach (var part in TraitList(c.traits).Split(',')) tags.Add(L(part.Trim(), "tag"));
+            foreach (var part in TraitList(c.traits, age >= World.GrownUp).Split(',')) tags.Add(L(part.Trim(), "tag"));
             foreach (var m in c.marks.Keys) if (m.StartsWith("spark:")) tags.Add(L("Spark: " + m.Substring(6), "tag"));
             b.Add(tags);
             b.Add(L("NEEDS & SKILLS", "h2"));
@@ -582,7 +583,7 @@ namespace GOA.Game
             if (e.hasPos) actions.Add(Btn("Show me", () => Rig.FocusOn(TerrainBuilder.Ground(e.pos), 28, 1.4f), "btn-ghost"));
             if (S.Mode == SessionMode.Playing) actions.Add(Btn("Replay", () => Veil("Rewinding time", S.ReplaySteps(e)), "btn-ghost"));
             if (S.Mode == SessionMode.Playing) actions.Add(Btn("What if...", () => Veil("Splitting the timeline", S.BranchSteps(Math.Max(World.StartTime, e.time - SimTime.Hour))), "btn-ghost"));
-            if (fullAncestry > chain.Count - 1 || e.roots.Length > 0)
+            if ((fullAncestry > chain.Count - 1 || e.roots.Length > 0) && CanOffer(Placements.HistoricalInsight))
                 actions.Add(Btn("Historical Insight (ad)", () => Rewarded(Placements.HistoricalInsight, () => Insight(e)), "btn-ad"));
             b.Add(actions);
             LiftTitle();
@@ -621,9 +622,16 @@ namespace GOA.Game
 
         // ------------------------------------------------------------------ rewarded ads
 
+        /// <summary>
+        /// Is there an ad to offer here? A button that only answers "not right now" is not shown. Before "Your choice" has been
+        /// answered nothing is loaded yet: then the offer stands, and the question comes first.
+        /// </summary>
+        bool CanOffer(string placement) => !GameSettings.ConsentAsked || Svc.Ads.CanShow(placement, out _);
+
         void Rewarded(string placement, Action grant)
         {
             if (S.Timeline == null && placement != Placements.BonusWorld) return;
+            if (!GameSettings.ConsentAsked) { ShowConsent(() => Rewarded(placement, grant)); return; }
             Svc.Ads.ShowRewarded(placement, g => grant(), (res, why) =>
             {
                 if (res == AdResult.Unavailable) Toast("No ad is available right now - try again later. (" + why + ")");

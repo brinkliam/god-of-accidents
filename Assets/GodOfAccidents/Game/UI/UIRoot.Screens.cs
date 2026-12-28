@@ -24,15 +24,12 @@ namespace GOA.Game
             cont.name = "continue";
             col.Add(cont);
             // somebody's first game is one tap away: no seeds, no settings
-            var play = Btn("PLAY", () =>
-            {
-                Audio?.Ui("begin");
-                ulong any = (ulong)UnityEngine.Random.Range(1000, 99999);
-                BeginWorld(Profile.Data.guided ? any : Opening.PickSeed(any));   // the very first prank is one of the best there are
-            }, "btn-menu", "btn-primary");
+            var play = Btn("PLAY", PlayAny, "btn-menu", "btn-primary");
             play.name = "play";
             col.Add(play);
-            col.Add(Btn("NEW WORLD", ShowNewWorld, "btn-menu"));
+            var worlds = Btn("NEW WORLD", ShowNewWorld, "btn-menu");
+            worlds.name = "worlds";
+            col.Add(worlds);
             col.Add(Btn("CHALLENGES", ShowChallenges, "btn-menu"));
             col.Add(Btn("CODEX", ShowCodex, "btn-menu"));
             col.Add(Btn("SETTINGS", ShowSettings, "btn-menu"));
@@ -93,13 +90,63 @@ namespace GOA.Game
         {
             Show(_menu.Q("continue"), S.HasSave);
             Show(_menu.Q("play"), !S.HasSave);
+            _menu.Q<Button>("worlds").text = S.Shelf.All.Count > 0 ? "YOUR WORLDS" : "NEW WORLD";
             _menuRank.text = Profile.Data.points > 0 ? $"{Profile.Title(Profile.Rank)}  ·  {N(Profile.Data.points)} mischief" : "";
+        }
+
+        void PlayAny()
+        {
+            Audio?.Ui("begin");
+            ulong any = (ulong)UnityEngine.Random.Range(1000, 99999);
+            BeginWorld(Profile.Data.guided ? any : Opening.PickSeed(any));   // the very first prank is one of the best there are
         }
 
         void BeginWorld(ulong seed)
         {
+            if (S.Shelf.Full) { ShowMakeRoom(seed); return; }
             CloseAllModals();
             S.NewGame(ScenarioDef.Sandbox, seed, guided: !Profile.Data.guided);
+        }
+
+        void GoOnWith(string place)
+        {
+            CloseAllModals();
+            Audio?.Ui("begin");
+            Veil("Remembering your world", S.LoadSteps(place));
+        }
+
+        static string Lately(DateTime seen)
+        {
+            if (seen.Year < 2000) return "";
+            var day = seen.ToLocalTime().Date;
+            int ago = (int)(DateTime.Now.Date - day).TotalDays;
+            return ago <= 0 ? "played today" : ago == 1 ? "played yesterday" : ago < 14 ? $"played {ago} days ago" : "played " + day.ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>One saved world: how far it has got, who lives there, and what can be done with it.</summary>
+        VisualElement WorldCard(WorldShelf.Kept k, string button, Action go, bool main)
+        {
+            var facts = new List<string> { $"Year {SimTime.Year1(k.time)}, {SimTime.SeasonOf(k.time)} {SimTime.DayOfSeason(k.time)}" };
+            if (k.people > 0) facts.Add(k.people + (k.people == 1 ? " person" : " people"));
+            if (Lately(k.seen) is { Length: > 0 } lately) facts.Add(lately);
+            var words = Div("world-words");
+            words.Add(L(k.name, "world-name"));
+            words.Add(L(string.Join("  ·  ", facts), "tiny"));
+            var card = Div("card"); card.AddToClassList("world-card");
+            if (main) card.AddToClassList("world-last");
+            card.Add(words);
+            card.Add(Btn(button, go, main ? "btn-primary" : "btn-ghost"));
+            return card;
+        }
+
+        /// <summary>Nobody loses a village without having picked it.</summary>
+        void ShowMakeRoom(ulong seed)
+        {
+            var dim = Modal("Who makes room?", out var b);
+            b.Add(L("There is room for three villages of your own. The one you pick is gone for good. The other two stay as they are.", "small"));
+            foreach (var k in S.Shelf.All.Where(k => k.village))
+                b.Add(WorldCard(k, "Replace", () => { CloseAllModals(); Audio?.Ui("begin"); S.NewGame(ScenarioDef.Sandbox, seed, !Profile.Data.guided, k.place); }, false));
+            b.Add(Btn("Keep all three", () => CloseModal(dim), "btn-primary"));
         }
 
         VisualElement Modal(string title, out VisualElement body, Action onClose = null, float width = 620)
@@ -111,7 +158,9 @@ namespace GOA.Game
             var dim = new VisualElement(); dim.AddToClassList("screen"); dim.AddToClassList("dim");
             var m = Panel("modal");
             m.style.width = width;
-            var head = Row(L(title, "h1"), Spacer(), IconBtn("close", () => { CloseModal(dim); onClose?.Invoke(); }, "Close", 14, "btn-ghost"));
+            Action shut = () => { CloseModal(dim); onClose?.Invoke(); };
+            dim.userData = shut;    // for GoBack
+            var head = Row(L(title, "h1"), Spacer(), IconBtn("close", shut, "Close", 14, "btn-ghost"));
             head.AddToClassList("modal-head");
             m.Add(head);
             var scroll = Scroll();
@@ -130,6 +179,28 @@ namespace GOA.Game
             if (_modal.childCount == 0) { S.SetModal(false); RestoreHud(); }
         }
 
+        /// <summary>Escape, or the back button of a phone: closes whatever lies on top, one thing at a time.</summary>
+        public void GoBack()
+        {
+            if (S.Busy || _veil != null || _adLayer.childCount > 0) return;    // those have buttons of their own, or end by themselves
+            if (_modal.childCount > 0) { Audio?.Ui("select"); (_modal[_modal.childCount - 1].userData as Action)?.Invoke(); }
+            else if (S.Mode == SessionMode.Menu) ToBackground();
+            else if (PC.Active.HasValue) PC.Select(null);
+            else if (_pick != null) ClosePick();
+            else if (_timelineOpen) CloseTimeline();
+            else if (_inspector.style.display == DisplayStyle.Flex) CloseInspector();
+            else ShowPause();
+        }
+
+        /// <summary>Back on the title does what it does in every other app: the game waits in the background.</summary>
+        static void ToBackground()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            using var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+            player.GetStatic<AndroidJavaObject>("currentActivity")?.Call<bool>("moveTaskToBack", true);
+#endif
+        }
+
         void CloseAllModals()
         {
             _modal.Clear();
@@ -139,7 +210,10 @@ namespace GOA.Game
 
         void ShowNewWorld()
         {
-            var dim = Modal("A New World", out var b);
+            var kept = S.Shelf.All;
+            var dim = Modal(kept.Count > 0 ? "Your Worlds" : "A New World", out var b);
+            foreach (var k in kept.Where(k => !k.over)) b.Add(WorldCard(k, "Go on", () => GoOnWith(k.place), k == S.Shelf.Latest));
+            if (kept.Count > 0) b.Add(L("A NEW WORLD", "h2"));
             b.Add(L("Every seed grows a different valley of people: different names, temperaments, families and futures. The founding families of Thistlewick are always there.", "small"));
             var seed = new TextField("Seed") { value = UnityEngine.Random.Range(1000, 99999).ToString() };
             seed.AddToClassList("textfield");
@@ -151,10 +225,10 @@ namespace GOA.Game
                 if (s == 0) s = (ulong)Mathf.Abs(seed.value.GetHashCode()) + 1;
                 BeginWorld(s);
                 Audio?.Ui("begin");
-            }, "btn-primary"));
+            }, kept.Count > 0 ? "btn-ghost" : "btn-primary"));
             if (S.BonusUnlocked) // unlocked for this session only, by design
-                b.Add(Btn("Play the Bonus World", () => { CloseAllModals(); S.NewGame(ScenarioDef.BonusFestival, 0); }, "btn-ghost"));
-            else
+                b.Add(Btn(S.Shelf.Of(ScenarioDef.BonusFestival) != null ? "Start the Bonus World over" : "Play the Bonus World", () => { CloseAllModals(); S.NewGame(ScenarioDef.BonusFestival, 0); }, "btn-ghost"));
+            else if (CanOffer(Placements.BonusWorld))
                 b.Add(Btn("Unlock a Bonus World (ad)", () => Rewarded(Placements.BonusWorld, () => { S.BonusUnlocked = true; CloseModal(dim); ShowNewWorld(); Toast("Bonus World unlocked for this session."); }), "btn-ad"));
         }
 
@@ -171,7 +245,10 @@ namespace GOA.Game
                 card.Add(L(sc.subtitle, "gold"));
                 card.Add(L(sc.briefing, "small"));
                 var s2 = sc;
-                card.Add(Btn("Begin", () => { CloseAllModals(); S.NewGame(s2, 0); Audio?.Ui("begin"); ShowBriefing(s2); }, "btn-primary"));
+                var k = S.Shelf.Of(sc);
+                bool half = k != null && !k.over;   // somebody was in the middle of it, or stayed on after winning
+                if (half) card.Add(Btn($"Go on in year {SimTime.Year1(k.time)}", () => GoOnWith(k.place), "btn-primary"));
+                card.Add(Btn(half ? "Start over" : "Begin", () => { CloseAllModals(); S.NewGame(s2, 0); Audio?.Ui("begin"); ShowBriefing(s2); }, half ? "btn-ghost" : "btn-primary"));
                 b.Add(card);
             }
         }
@@ -211,7 +288,7 @@ namespace GOA.Game
                 q.Add(btn);
             }
             b.Add(q);
-            b.Add(L("Low turns off the grass and some effects, for older phones.", "tiny"));
+            b.Add(L("Low leaves out the standing grass and some effects, for older phones.", "tiny"));
             b.Add(L("ACCESSIBILITY", "h2"));
             b.Add(ToggleRow("Camera follows the action", GameSettings.Cinematics, v => GameSettings.Cinematics = v));
             b.Add(ToggleRow("Reduce motion", GameSettings.ReduceMotion, v => GameSettings.ReduceMotion = v));
@@ -262,40 +339,39 @@ namespace GOA.Game
             return row;
         }
 
-        void ShowConsent()
+        /// <summary>Comes on the title after the first game, or before the first ad somebody asks for. <paramref name="then"/>: what they were about to do.</summary>
+        public void ShowConsent(Action then = null)
         {
-            var dim = Modal("Before you begin", out var b, () => GameSettings.ConsentAsked = true, 560);
+            // however the page is closed, what the switches say is the answer
+            void Answer() { GameSettings.ConsentAsked = true; Svc.Analytics.SetConsent(GameSettings.AnalyticsConsent); Svc.Ads.Initialize(); }
+            var dim = Modal("Your choice", out var b, Answer, 560);
             b.Add(L("God of Accidents can record anonymous gameplay statistics (which powers are used, how challenges go) to help improve the game. Nothing that identifies you is collected.", "small"));
             b.Add(L("On phones the game is supported by optional ads. You can choose whether those ads may be personalised.", "small"));
-            var a = ToggleRow("Share anonymous analytics", false, v => GameSettings.AnalyticsConsent = v);
-            var p = ToggleRow("Allow personalised ads (mobile)", false, v => GameSettings.PersonalizedAds = v);
+            var a = ToggleRow("Share anonymous analytics", GameSettings.AnalyticsConsent, v => GameSettings.AnalyticsConsent = v);
+            var p = ToggleRow("Allow personalised ads (mobile)", GameSettings.PersonalizedAds, v => GameSettings.PersonalizedAds = v);
             b.Add(a); b.Add(p);
-            b.Add(Btn("Continue", () =>
-            {
-                GameSettings.ConsentAsked = true;
-                Svc.Analytics.SetConsent(GameSettings.AnalyticsConsent);
-                CloseModal(dim);
-            }, "btn-primary"));
+            b.Add(Btn("Continue", () => { Answer(); CloseModal(dim); then?.Invoke(); }, "btn-primary"));
             b.Add(L("You can change these any time in Settings.", "tiny"));
         }
 
         void ShowPause()
         {
-            var dim = Modal("Paused", out var b, null, 420);
+            bool lying = _root.ClassListContains("compact") && !_root.ClassListContains("portrait");
+            var dim = Modal("Paused", out var b, null, lying ? 640 : 420);
+            b.AddToClassList("pause-grid");
+            S.SaveSoon();
             b.Add(Btn("Resume", () => CloseModal(dim), "btn-primary"));
-            if (S.Mode == SessionMode.Playing)
-            {
-                // optional rewarded ads live here too (on phones they are not in the HUD); they never gate play
-                b.Add(Btn("+3 divine energy  (watch ad)", () => { CloseModal(dim); AdEnergy(); }, "btn-ad"));
-                b.Add(Btn("Glimpse the future  (watch ad)", () => { CloseModal(dim); AdGlimpse(); }, "btn-ad"));
-            }
-            b.Add(Btn("Save history", () => { S.Save(); Toast("History saved."); }, "btn-ghost"));
+            // optional rewarded ads live here too (on phones they are not in the HUD); they never gate play
+            if (EnergyAd) b.Add(Btn("+3 divine energy  (watch ad)", () => { CloseModal(dim); AdEnergy(); }, "btn-ad"));
+            if (GlimpseAd) b.Add(Btn("Glimpse the future  (watch ad)", () => { CloseModal(dim); AdGlimpse(); }, "btn-ad"));
             b.Add(Btn("Timelines", () => { CloseModal(dim); OpenTimeline(); }, "btn-ghost"));
             b.Add(Btn("Codex", () => { CloseModal(dim); ShowCodex(); }, "btn-ghost"));
             b.Add(Btn("Settings", () => { CloseModal(dim); ShowSettings(); }, "btn-ghost"));
             b.Add(Btn("Main menu", () => { CloseAllModals(); S.ReturnToMenu(); }, "btn-ghost"));
-            b.Add(L(_fingers ? "Drag to look around · pinch to zoom · turn with two fingers · tap a gold number to push it · tap somebody to meet them"
-                : "Drag to look around · right-drag to turn · wheel to zoom · 1-5 powers · 6 miracle · Space pause · F1-F6 speed · T history", "tiny"));
+            bool toys = S.World != null && S.World.Mischief;
+            b.Add(L("Your world saves itself.", "small"));
+            b.Add(L(_fingers ? $"Drag to look around · pinch to zoom · turn with two fingers · {(toys ? "tap a gold number to push it" : "tap a glowing marker to use a power")} · tap somebody to meet them"
+                : $"Drag to look around · right-drag to turn · wheel to zoom · 1-5 powers{(toys ? " · 6 miracle" : "")} · Space pause · F1-F6 speed · T history", "tiny"));
         }
 
         void ShowCodex()
@@ -368,7 +444,10 @@ namespace GOA.Game
         {
             bool won = c.state == ChallengeState.Won;
             Audio?.TurningPoint(won);
-            var dim = Modal(won ? "History, Rewritten" : "History Holds", out var b, null, 640);
+            void LookAround() { S.ContinueAfterResults(); LookHome(1.4f); }
+            // on to another world: the place for a break, if one is due
+            void Leave(Action next) { if (!Svc.Ads.TryShowInterstitial(Placements.AfterChallengeResults, _ => next())) next(); }
+            var dim = Modal(won ? "History, Rewritten" : "History Holds", out var b, LookAround, 640);
             var stars = Row();
             if (won) for (int i = 0; i < 3; i++) stars.Add(new UIIcon(i < c.stars ? "star" : "starEmpty", 34) { Tint = new Color(1f, 0.82f, 0.4f) });
             b.Add(stars);
@@ -387,12 +466,16 @@ namespace GOA.Game
             }
             var row = Row();
             row.AddToClassList("wrap");
-            if (won) row.Add(Btn("Keep living in this world", () => { CloseModal(dim); S.ContinueAfterResults(); }, "btn-primary"));
+            if (won)
+            {
+                row.Add(Btn(S.HasSave ? "Back to my village" : "Start my own village", () => Leave(() => { if (S.HasSave) GoOnWith(null); else PlayAny(); }), "btn-primary"));
+                row.Add(Btn("Look around", () => { CloseModal(dim); LookAround(); }, "btn-ghost"));
+            }
             else
             {
-                if (S.Timeline.World.InterventionCount > 0)
+                if (S.Timeline.World.InterventionCount > 0 && CanOffer(Placements.SecondChance))
                     row.Add(Btn("Second Chance (ad)", () => Rewarded(Placements.SecondChance, () => { CloseModal(dim); Veil("Folding time back", S.SecondChanceSteps(), canStop: false); }), "btn-ad"));
-                row.Add(Btn("Try again", () => { CloseModal(dim); S.Retry(); }, "btn-primary"));
+                row.Add(Btn("Try again", () => Leave(() => { CloseModal(dim); S.Retry(); }), "btn-primary"));
             }
             row.Add(Btn("Open the timeline", () => { CloseModal(dim); S.ContinueAfterResults(); S.SetSpeed(0); OpenTimeline(); }, "btn-ghost"));
             row.Add(Btn("Main menu", () => { CloseAllModals(); S.ReturnToMenu(); }, "btn-ghost"));
@@ -438,7 +521,7 @@ namespace GOA.Game
                 int idx = i;
                 head.Add(Btn(S.Timelines[i].Name, () => { S.SwitchTimeline(idx); OpenTimeline(); }, i == S.ActiveIndex ? "btn-on" : "btn-ghost"));
             }
-            if (!S.CanBranch) head.Add(Btn("+ timeline (ad)", () => Rewarded(Placements.TimelineExperiment, () => { S.BranchAllowance++; Toast("A new alternate timeline is available."); OpenTimeline(); }), "btn-ad"));
+            if (!S.CanBranch && CanOffer(Placements.TimelineExperiment)) head.Add(Btn("+ timeline (ad)", () => Rewarded(Placements.TimelineExperiment, () => { S.BranchAllowance++; Toast("A new alternate timeline is available."); OpenTimeline(); }), "btn-ad"));
             // the close button is pinned in its own corner (inside the safe area), never pushed off a narrow screen
             scr.Add(head);
             _graph = new TimelineGraph();

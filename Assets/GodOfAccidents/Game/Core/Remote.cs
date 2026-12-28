@@ -137,18 +137,51 @@ namespace GOA.Game
                     return $"{p.x:0} {_size.y - p.y:0}";
                 case "fps":
                     string r = $"{_frames / Mathf.Max(0.001f, _frameTime):0.0} frames a second over {_frameTime:0.0} s"; _frames = _frameTime = 0; return r;
-                case "newplayer": Profile.Pretend(new ProfileData()); Codex.Pretend(); return "never been here before";
+                case "newplayer": Profile.Pretend(new ProfileData()); Codex.Pretend(); GameSettings.ConsentAsked = false; return "never been here before";
                 case "tune": return Tune(a[1], a.Length > 2 ? a[2] : "");   // tune Palette.GrassA #557722, tune VillageMap.LampPower 2, tune Atmosphere.NightSky .2,.24,.4
                 case "repaint": B.View.Repaint(); return "ok";               // after tuning the colours of the ground
                 case "reimport": return Reimport(a);                          // reimport Resources/UI/GOA.uss
                 case "paper": return B.UI.LastPaper();                         // the morning paper, however long ago it came
                 case "sounds": return FindAnyObjectByType<AudioDirector>().Report();
+                case "genius": return Genius();                                // the Forgotten Genius, up to the day before it is won
+                case "away": B.PutAway(); return "nobody is looking";          // the page is hidden, and
+                case "again": B.TakenUp(); return "here they are";             // seen again
+                case "consent": B.UI.ShowConsent(); return "ok";
+                case "back": B.UI.GoBack(); return "ok";                       // the back button of a phone
                 case "quit": UnityEditor.EditorApplication.ExitPlaymode(); return "bye";
                 default: return DevTools.Run(line);
             }
         }
 
         // ------------------------------------------------------------------ trying things out
+
+        /// <summary>The Forgotten Genius played well: the tinkerer is distracted beside Wren, and years go by until she is about to build something.</summary>
+        string Genius()
+        {
+            var sc = ScenarioDef.ForgottenGenius;
+            for (int day = 0; day < 40; day++)
+            {
+                if (SimTime.IsHolyDay(day * SimTime.Day)) continue;
+                var probe = new World(sc.fixedSeed, sc);
+                Citizen ambrose = probe.FindCitizen("Ambrose Pell"), wren = probe.FindCitizen("Wren Ashdown");
+                for (double h = 14.9; h < 16; h += 1 / 60.0)
+                {
+                    probe.AdvanceTo(day * SimTime.Day + (long)(h * SimTime.Hour));
+                    if (!probe.IsAwakeOutside(ambrose) || !probe.IsAwakeOutside(wren) || wren.activity.kind != ActivityKind.Play) continue;
+                    if (Vec2.Distance(probe.PositionNow(ambrose), probe.PositionNow(wren)) > 9.5f) continue;
+                    var t = new Timeline(sc.fixedSeed, sc);
+                    t.AdvanceTo(probe.Time);
+                    if (!t.Act(PlayerInput.DistractCitizen(ambrose.id)).ok || !System.Linq.Enumerable.Any(t.World.Ledger.Events, e => e.type == SimEventType.Apprenticeship)) continue;
+                    while (Challenges.Evaluate(t.World).state == ChallengeState.InProgress) t.AdvanceTo(t.World.Time + SimTime.Day);
+                    DevTools.Start(sc.id);
+                    var s = B.Session;
+                    DevTools.Skip((probe.Time - s.DisplayTime) / SimTime.Hour);
+                    s.Timeline.Act(PlayerInput.DistractCitizen(ambrose.id));
+                    return DevTools.Skip((t.World.Time - SimTime.Day - s.DisplayTime) / SimTime.Hour) + " " + Challenges.Evaluate(s.World).state;
+                }
+            }
+            return "no such moment";
+        }
 
         /// <summary>Change a number or a colour of the game's while it runs. Without a value it only tells what it is.</summary>
         static string Tune(string name, string value)
@@ -176,6 +209,7 @@ namespace GOA.Game
                 if (Newer.Length > 0 && File.Exists(Path.Combine(Newer, files[i]))) File.Copy(Path.Combine(Newer, files[i]), to, true);
                 UnityEditor.AssetDatabase.ImportAsset(to, UnityEditor.ImportAssetOptions.ForceUpdate | UnityEditor.ImportAssetOptions.ForceSynchronousImport);
                 if (to.EndsWith(".uss")) B.UI.Restyle();
+                if (to.EndsWith(".png")) Mats.BindGround();
                 var shader = UnityEditor.AssetDatabase.LoadAssetAtPath<Shader>(to);
                 if (shader != null) foreach (var m in UnityEditor.ShaderUtil.GetShaderMessages(shader)) if (m.severity == UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error) return files[i] + " line " + m.line + ": " + m.message;
             }

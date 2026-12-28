@@ -127,7 +127,7 @@ namespace GOA.Game
             page.Add(sum);
 
             var buttons = Div("paper-buttons");
-            if (!again && !p.doubled && p.points >= 100 && Svc.Ads.CanShow(Placements.DoublePaper, out _))
+            if (!again && !p.doubled && p.points >= 100 && CanOffer(Placements.DoublePaper))
             {
                 Button twice = null;
                 twice = Btn($"Double it: +{N(p.points)}  (watch ad)", () => Rewarded(Placements.DoublePaper, () =>
@@ -141,13 +141,15 @@ namespace GOA.Game
                 }), "btn-ad", "paper-ad");
                 buttons.Add(twice);
             }
-            buttons.Add(Btn("Good morning", () =>
+            System.Action shut = () =>
             {
                 CloseModal(dim);
                 if (again) return;
                 if (Rig.Follow == null) LookHome(1.8f);   // a new day
                 if (_modal.childCount == 0 && !p.doubled && Profile.Data.papers >= 3) Svc.Ads.TryShowInterstitial(Placements.MorningPaper);
-            }, "btn-primary", "paper-go"));
+            };
+            dim.userData = shut;    // for GoBack
+            buttons.Add(Btn("Good morning", shut, "btn-primary", "paper-go"));
             page.Add(buttons);
             dim.Add(page);
             _modal.Add(dim);

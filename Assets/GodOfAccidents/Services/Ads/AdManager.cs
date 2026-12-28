@@ -45,8 +45,13 @@ namespace GOA.Services
             _config = config; _provider = provider; _clock = clock; _entitlements = entitlements; _analytics = analytics; _gate = gate;
         }
 
+        /// <summary>
+        /// Wakes the provider and loads the first ads. The game calls this once "Your choice" has been answered: until then
+        /// nothing is asked for and nothing is shown.
+        /// </summary>
         public void Initialize(Action<bool> done = null)
         {
+            if (Initialized) { done?.Invoke(true); return; }
             _provider.Initialize(ok =>
             {
                 Initialized = ok;

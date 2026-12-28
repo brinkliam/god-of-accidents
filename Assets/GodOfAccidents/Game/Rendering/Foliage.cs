@@ -458,7 +458,6 @@ namespace GOA.Game
             int drawn = 0;
             foreach (var s in _sets)
             {
-                if (!DrawGrass && s.maxDistance < 200) continue;
                 var rp = new RenderParams(s.mat)
                 {
                     shadowCastingMode = s.shadows ? ShadowCastingMode.On : ShadowCastingMode.Off,

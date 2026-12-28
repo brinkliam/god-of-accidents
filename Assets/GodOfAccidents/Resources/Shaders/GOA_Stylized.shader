@@ -48,7 +48,8 @@ Shader "GOA/Stylized"
         half4 _GOA_AmbientSky;
         half4 _GOA_AmbientGround;
         half4 _GOA_RimColor;
-        // greyscale detail from CC0 photo scans (Poly Haven): R = grass, G = dry earth; 0.5 = no change
+        // greyscale detail; 0.5 = no change. From CC0 photo scans (Poly Haven): R = grass, G = dry earth.
+        // B = blades of grass seen from above, painted by tools/art/grass_blades.py
         TEXTURE2D(_GOA_GroundDetail); SAMPLER(sampler_GOA_GroundDetail);
         half _GOA_GroundDetailOn;
 
@@ -63,11 +64,12 @@ Shader "GOA/Stylized"
         }
 
         // how white this spot is: even in the depth of winter, in patches while the snow comes and goes
-        half GoaSnow(float3 p)
+        // poke: more than 0 where something looks out of the first snow, less than 0 where it settles first
+        half GoaSnow(float3 p, half poke)
         {
             if (_GOA_Snow < 0.01) return 0;
             half m = GoaNoise(p.xz * 0.21) * 0.62 + GoaNoise(p.xz * 0.93) * 0.38;
-            return max(_GOA_Snow, 0.7) * smoothstep(0.0, 0.3, _GOA_Snow * 1.86 - m);
+            return max(_GOA_Snow, 0.7) * smoothstep(0.0, 0.3, _GOA_Snow * 1.86 - m - poke);
         }
 
         half GoaDetail(half mode, float3 p, half3 n, half3 albedo, float dist)
@@ -158,7 +160,8 @@ Shader "GOA/Stylized"
         // Everything about the ground that is drawn finer than its corners: the frayed edges of lanes, the paving round the
         // well, the furrows of the fields, and the shade at the foot of the houses. Snow lies where nobody treads.
         // field: across the furrows (one per row of crops), metres to the field's edge (inside is more than 0), how far across
-        half3 GoaGround(half3 albedo, float3 p, float3 field, float dist, inout half snowy)
+        // grassy: how much of a meadow it is, whatever the season has made of its colour
+        half3 GoaGround(half3 albedo, float3 p, float3 field, float dist, half grassy, inout half snowy, out half poke)
         {
             half nearK = saturate(1.0 - (dist - 35.0) / 160.0);
             float2 uv = GoaVillageUV(p);
@@ -167,7 +170,20 @@ Shader "GOA/Stylized"
             half n1 = GoaNoise(p.xz * 1.3), n2 = GoaNoise(p.xz * 4.7);
             half fray = n1 * 0.6 + n2 * 0.3;                                          // 0..0.9
 
-            half ploughed = smoothstep(0.0, 0.35, field.y + fray * 0.5 - 0.3);
+            // The meadow is painted blade by blade: light tips over dark roots. Small ones for somebody who looks closely and
+            // large ones for the view from above, turned against each other. Whatever ends in the grass ends between its blades.
+            half over = 0;
+            if (_GOA_GroundDetailOn > 0.5)
+            {
+                half small = SAMPLE_TEXTURE2D(_GOA_GroundDetail, sampler_GOA_GroundDetail, p.xz * 0.25).b - 0.5;
+                half large = SAMPLE_TEXTURE2D(_GOA_GroundDetail, sampler_GOA_GroundDetail, float2(p.x * 0.8 - p.z * 0.6, p.x * 0.6 + p.z * 0.8) * 0.1).b - 0.5;
+                half b = (small * 0.6 + large * 0.85) * nearK;
+                albedo *= 1.0 + b * grassy * half3(1.25, 1.05, 0.5);
+                over = b;
+            }
+            poke = over * grassy;
+
+            half ploughed = smoothstep(0.0, 0.35, field.y + fray * 0.5 - 0.3 - over * 0.9);
             float w = fwidth(field.x);                                                // (measured out here: not allowed inside a branch)
             if (ploughed > 0.002)
             {
@@ -180,10 +196,11 @@ Shader "GOA/Stylized"
                 // on turned earth the snow lies in the furrows and the ridges are bare
                 half lies = lerp(0.9, smoothstep(0.8, 0.25, ridge + (n2 - 0.5) * 0.5) * 0.85, turned);
                 snowy = lerp(snowy, lies, ploughed);
+                poke *= 1.0 - ploughed;
             }
 
             float d = 4.0 - 4.0 * vil.b;                                              // metres to the middle of the lane
-            half lane = smoothstep(1.45, 1.05, d + fray * 0.8 - 0.35) * cover;
+            half lane = smoothstep(1.45, 1.05, d + fray * 0.8 - 0.35 + over * 1.5) * cover;
             if (lane > 0.002)
             {
                 half3 earth = lerp(_GOA_EarthDark.rgb, _GOA_Earth.rgb, saturate(n1 * 0.9 + n2 * 0.35 - 0.1));
@@ -193,10 +210,11 @@ Shader "GOA/Stylized"
                 earth *= lerp(1.0, pebble > 0.95 ? 1.32 : 1.0, nearK * 0.8);
                 albedo = lerp(albedo, earth, lane);
                 snowy = lerp(snowy, 0.3 + 0.35 * n1, lane);
+                poke *= 1.0 - lane;
             }
 
             float r = length(p.xz);
-            half paved = smoothstep(7.2, 6.8, r + fray * 1.1 - 0.4);
+            half paved = smoothstep(7.2, 6.8, r + fray * 1.1 - 0.4 + over * 1.5);
             if (paved > 0.002)
             {
                 // stones set in rings round the well
@@ -212,6 +230,7 @@ Shader "GOA/Stylized"
                 rock *= lerp(1.0, lerp(0.52, 1.0, joint), saturate(nearK * 1.2 - 0.1));
                 albedo = lerp(albedo, rock, paved);
                 snowy = lerp(snowy, 0.32 + 0.3 * n1 + 0.25 * (1.0 - joint) * nearK, paved);
+                poke *= 1.0 - paved;
             }
             // nothing stands on the ground without darkening it a little
             albedo *= 1.0 - 0.46 * vil.g;
@@ -307,9 +326,10 @@ Shader "GOA/Stylized"
                 }
                 float dist = length(_WorldSpaceCameraPos - i.positionWS);
                 half snowy = lerp(1.0, saturate(i.mask + 0.35), _UVMask);
-                if (_Detail > 2.5 && _Detail < 3.5) albedo = GoaGround(albedo, i.positionWS, i.field, dist, snowy);
+                half poke = 0;
+                if (_Detail > 2.5 && _Detail < 3.5) albedo = GoaGround(albedo, i.positionWS, i.field, dist, saturate((i.color.g - i.color.r) * 7.0), snowy, poke);
                 albedo *= GoaDetail(_Detail, i.positionWS, n, albedo, dist);
-                half white = GoaSnow(i.positionWS);
+                half white = GoaSnow(i.positionWS, poke);
                 half snow = saturate((n.y - 0.45) * 2.5) * white * _SnowAmount * snowy;
                 snow = max(snow, _Frost * white * saturate(0.25 + i.color.a));   // blades stand upright: they whiten from the tip
                 albedo = lerp(albedo, half3(0.93, 0.95, 1.0), snow);

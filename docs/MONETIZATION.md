@@ -28,11 +28,13 @@ Gameplay code only ever names a **placement** (`Placements.*`); it never calls a
 | `rw_fill_miracle` | fills the miracle bar once | 150 s, 4 per session, 10 per day |
 | `rw_double_paper` | the points in the morning paper, counted twice | 60 s, 4 per session, 10 per day |
 
+A rewarded ad is offered **only** when one is available and its reward would be of use (`EnergyAd`, `GlimpseAd`): more energy buys nothing in a challenge where the acts are counted, or when the bar is full. `CanOffer` decides that for every button.
+
 A reward is granted **only** on `Completed` with `rewardEarned`, and only once per show token. Duplicate SDK callbacks, skips, failures, no-fill and offline are all handled and covered by tests.
 
 ### Interstitials (natural breaks only)
 
-These fire after closing a challenge results card, when returning to the main menu, and after the morning paper has been read (from the third paper on, not after one that was doubled with a rewarded ad, 300 s apart, 3 per session). They are blocked during critical moments: an active fire, a rolling cart, a crow in flight, a recent player-caused chain, a cinematic, a replay, or a power gesture in progress. They are also blocked in the first 180 s of a session, back-to-back without gameplay in between, beyond 3 per session, within 240 s of each other, and for anyone who owns `goa_remove_ads`. All values live in `AdConfig.Default()`. Tune them with real retention data.
+These fire when somebody leaves a challenge results card (whichever way they go on), when they return to the main menu, and after the morning paper has been read (from the third paper on, not after one that was doubled with a rewarded ad, 300 s apart, 3 per session). They are blocked during critical moments: an active fire, a rolling cart, a crow in flight, a recent player-caused chain, a cinematic, a replay, or a power gesture in progress. The results card and the menu are breaks by themselves, so nothing counts as critical there. They are also blocked in the first 180 s of a session, back-to-back without gameplay in between, beyond 3 per session, within 240 s of each other, and for anyone who owns `goa_remove_ads`. All values live in `AdConfig.Default()`. Tune them with real retention data.
 
 ### Ad-free purchase
 
@@ -40,7 +42,7 @@ The product is `goa_remove_ads`, non-consumable. Entitlements can only come from
 
 ### Analytics
 
-Nothing is recorded without consent, and the consent dialog appears on first launch. Each launch gets a random session id and no personal data is collected.
+Nothing is recorded without consent, and both switches start as "no". That is why the question can wait: it comes on the title after somebody's first game, not in front of it. If they ask for a rewarded ad before that, the question comes first and the ad right after it. **Until it has been answered the ad provider is not even started** (`AdManager.Initialize`), so nothing is loaded and no interstitial can appear. Each launch gets a random session id and no personal data is collected.
 
 Events tracked:
 - session start and end, and daily active
@@ -62,7 +64,7 @@ Events are written to `goa_analytics.jsonl` in the persistent data path. An inte
    - use **Google's test ad unit ids** until release;
    - grant rewards only from `OnUserEarnedReward`;
    - forward paid events into `AnalyticsService.TrackRevenue` for impression-level revenue.
-4. **Consent:** use Google UMP (User Messaging Platform) for GDPR/US states, and pass the result plus `GameSettings.PersonalizedAds`. On iOS, request ATT before personalised ads.
+4. **Consent:** use Google UMP (User Messaging Platform) for GDPR/US states, and pass the result plus `GameSettings.PersonalizedAds`. Ask it where "Your choice" is asked now (`UIRoot.ShowConsent`) and call `Ads.Initialize()` only once UMP says that ads may be requested. On iOS, request ATT before personalised ads.
 5. **Audience:** the game is family-friendly but not child-directed. If you target under-13s or Google Play Families, set `tagForChildDirectedTreatment` / max ad content rating G and use certified networks only.
 6. **Purchases:** implement `UnityIapProvider : IPurchaseProvider` with Unity IAP. Validate receipts (Unity's local validator at minimum; a server is better) and set `EntitlementStore(testMode: false)` in release builds.
 7. **Store compliance:** privacy policy URL, the Play Data safety form, Apple privacy nutrition labels, and age ratings (IARC).

@@ -11,6 +11,7 @@ namespace GOA.Game
         public static string CloseModals()
         {
             GameSettings.ConsentAsked = true;
+            B.Services.Ads.Initialize();
             GameSettings.TutorialDone = true;
             var m = typeof(UIRoot).GetMethod("CloseAllModals", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
             m?.Invoke(B.UI, null);
@@ -104,8 +105,26 @@ namespace GOA.Game
             return r.ok ? "worked: " + power : r.message;
         }
 
+        /// <summary>Keep everything now, and how long that took.</summary>
+        static string SaveNow()
+        {
+            var c = System.Diagnostics.Stopwatch.StartNew();
+            B.Session.Save();
+            return $"saved in {c.Elapsed.TotalMilliseconds:0.0} ms";
+        }
+
+        /// <summary>What is on the shelf of saved worlds.</summary>
+        static string Worlds()
+        {
+            var sb = new System.Text.StringBuilder(B.Session.Shelf.All.Count + " kept");
+            foreach (var k in B.Session.Shelf.All) sb.Append($" [{(k.place.Length == 0 ? "village1" : k.place)}: {k.scenario.id} {SimTime.Format(k.time)} people={k.people}{(k.over ? " over" : "")}]");
+            return sb.ToString();
+        }
+
         static string Charge() { B.Session.Score.Charge(1); return "charged"; }
         static string Points(int n) { B.Session.Score.Give(n); return $"{Profile.Data.points} points, {Profile.Title(Profile.Rank)}"; }
+        /// <summary>As if the game had been left open since some other day.</summary>
+        static string Overnight() { Profile.Data.day = "2000-01-01"; return "good morning"; }
         static string NewDay() { Profile.Data.day = ""; Today.Roll(); Profile.Touch(); return "day " + Profile.Data.daysPlayed; }
         static string Quality(int q) { GameSettings.Quality = q; Bootstrap.ApplyQuality(); return "quality " + q; }
 
@@ -144,8 +163,11 @@ namespace GOA.Game
                 "points" => Points(int.Parse(a[1])),
                 "crowd" => B.View.CrowdDebug(),
                 "newday" => NewDay(),
+                "overnight" => Overnight(),
                 "guide" => Guide(a.Length > 1 ? ulong.Parse(a[1]) : 2026),
                 "quality" => Quality(int.Parse(a[1])),
+                "save" => SaveNow(),
+                "worlds" => Worlds(),
                 _ => State(),
             };
             Debug.Log("[GOA dev] " + cmd + " -> " + r);

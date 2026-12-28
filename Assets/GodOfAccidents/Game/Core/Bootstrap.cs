@@ -206,6 +206,11 @@ namespace GOA.Game
         /// <summary>Entry point for page-side test commands (see DevTools.Run).</summary>
         public void Dev(string cmd) => DevTools.Run(cmd);
 
+        /// <summary>The web page is being closed, reloaded or put away. (Apps are told by the system itself.)</summary>
+        public void Leaving() { if (Session != null) Session.Leaving(); }
+        public void PutAway() { if (Session != null) Session.Away = true; }
+        public void TakenUp() { if (Session != null) Session.Away = false; }
+
         /// <summary>Safe-area insets from the web page ("left,top,right,bottom" in canvas pixels): notches, rounded corners.</summary>
         public void SafeArea(string csv)
         {

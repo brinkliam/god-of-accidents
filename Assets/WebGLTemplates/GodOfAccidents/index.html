@@ -21,6 +21,9 @@
     #loading h1 i { display: inline-block; font-style: normal; transform-origin: 80% 90%; animation: oops 3.6s ease-in-out infinite; }
     @keyframes oops { 0%, 55% { transform: none; } 63% { transform: translateY(.12em) rotate(26deg); } 68%, 84% { transform: translateY(.1em) rotate(21deg); } 92%, 100% { transform: none; } }
     #loading p { margin: .5em 0 3.4em; font-size: clamp(15px, 4vw, 21px); text-align: center; padding: 0 16px; opacity: .92; }
+    /* the words go first: the title of the game stands right behind them */
+    #loading.done { opacity: 0; transition: opacity .5s .15s; }
+    #loading.done > * { opacity: 0; transition: opacity .15s; }
     #lane { position: relative; width: min(340px, 74vw); height: 46px; }
     #bar { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; border-radius: 4px; background: rgba(255,255,255,.14); overflow: hidden; }
     #fill { width: 0; height: 100%; background: linear-gradient(90deg, #c98d3a, #ffd56b); transition: width .35s linear; }
@@ -120,9 +123,25 @@
     document.addEventListener("fullscreenchange", () => setTimeout(fit, 50));
     document.addEventListener("webkitfullscreenchange", () => setTimeout(fit, 50));
 
+    // Closing the page, reloading it or switching to another app: the game keeps everything it has at once.
+    // Phones only promise the last of these events; on a computer the first one leaves the most time to write.
+    const tell = (what) => { if (window.unityInstance) window.unityInstance.SendMessage("GOA", what); };
+    window.addEventListener("beforeunload", () => tell("Leaving"));
+    window.addEventListener("pagehide", () => tell("Leaving"));
+    // Hidden, the village waits in silence until somebody looks again. (Unity would let it go on, music and all.)
+    document.addEventListener("visibilitychange", () => tell(document.hidden ? "PutAway" : "TakenUp"));
+
     // Fullscreen on the first click: call the browser API directly inside the click handler.
     const fsBtn = document.getElementById("fs");
-    window.goaOverlay = (open) => document.body.classList.toggle("overlay", open);
+    // The game calls this for the first time when its interface is there, seconds after the file has loaded. Whatever it was
+    // told before that went unheard, so it is told now.
+    let awake = false;
+    window.goaOverlay = (open) => {
+      document.body.classList.toggle("overlay", open);
+      if (awake) return;
+      awake = true;
+      setTimeout(() => { sendSafeArea(); if (document.hidden) tell("PutAway"); }, 0);
+    };
     const canFs = document.fullscreenEnabled || document.webkitFullscreenEnabled;
     fsBtn.onclick = (e) => {
       e.preventDefault();
@@ -150,7 +169,7 @@
           window.unityInstance = instance;
           const l = document.getElementById("loading");
           setTimeout(() => lane.classList.add("hit"), 340);   // the barrel has a last bit to go
-          setTimeout(() => { l.style.opacity = 0; }, 900); setTimeout(() => l.remove(), 1500);
+          setTimeout(() => l.classList.add("done"), 900); setTimeout(() => l.remove(), 1700);
           if (canFs) fsBtn.style.display = "block";
           fit();
           canvas.focus();

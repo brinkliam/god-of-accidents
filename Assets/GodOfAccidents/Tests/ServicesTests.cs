@@ -86,6 +86,22 @@ namespace GOA.Tests
             Assert.AreEqual(AdResult.Unavailable, res);
         }
 
+        /// <summary>The game wakes the ads only once "Your choice" has been answered.</summary>
+        [Test]
+        public void NothingIsLoadedOrShownBeforeTheStart()
+        {
+            var ads = new MockAdProvider();
+            var m = new AdManager(AdConfig.Default(), ads, _clock, _ent, _an, _gate);
+            Assert.IsFalse(m.CanShow(Placements.DoubleGift, out _));
+            Assert.IsFalse(m.TryShowInterstitial(Placements.ReturnToWorldSelect));
+            m.ShowRewarded(Placements.DoubleGift, _ => Assert.Fail("no reward without an ad"));
+            Assert.AreEqual(0, ads.ShowCount);
+            Assert.IsFalse(ads.IsReady(Placements.DoubleGift, AdFormat.Rewarded));
+            m.Initialize();
+            m.Initialize();     // a second time does no harm
+            Assert.IsTrue(m.CanShow(Placements.DoubleGift, out _));
+        }
+
         [Test]
         public void InterstitialNeverDuringCriticalMoments()
         {

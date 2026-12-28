@@ -46,6 +46,9 @@ Each `SimEvent` lists the earlier events whose resulting state was read when it 
 A world is exactly `(seed, scenario, starting rules, ordered inputs)`.
 
 - **Save:** writes the whole world as a snapshot (`World.Snapshot.cs`, about 90 KB for a village two weeks old, a few milliseconds) next to the inputs. Continue reads the snapshot, however old the village is. A save from before snapshots, or with an older snapshot format, is lived again from its inputs, a slice a frame behind a progress bar, and saved whole the next time.
+- **Places:** `WorldShelf` keeps three villages and one place for each challenge and bonus world, each a `SaveStore` folder of its own, so that starting one never writes over another. A fourth village asks which one makes room.
+- **When:** every 20 seconds if anything changed and nothing exciting is going on, and at once at the morning paper, in the pause menu and when the page or the app is left. A browser tells the game nothing about that, so the web page calls `Leaving` itself. While the page is hidden the village waits in silence (`GameSession.Away`).
+- **Moving between worlds:** every way in (new, continue, another timeline, a second chance, the title) goes through `GameSession.ForgetWorld`, which drops what belonged to the world before.
 - **Rules versions:** a world remembers which rules it lives by. New rules only apply to new worlds; an old one gets them through a recorded `Upgrade` input, so its past never changes. Version 2 added the pranks. The challenges keep the odds they were designed with.
 - **Replay:** rebuilds the world just before an event and plays it back, applying later inputs at their recorded times.
 - **Branch:** keeps the inputs before time T and diverges from there.
@@ -98,6 +101,21 @@ Post-processing is ACES, bloom, grading, vignette, and a tilt-shift-style depth 
 ## Performance notes
 
 - The simulation is event-driven. A simulated year takes one to two seconds headless on the development laptop; `SimBench` measures it and prints a fingerprint of each world to compare before and after a change.
-- Foliage is instanced and culled per cell, and grass is skipped on Low quality.
+- Foliage is instanced and culled per cell. A phone starts on Low, which has no standing grass (`Grass`): there the meadow is only painted.
+- The painted meadow costs two texture reads. `tools/art/grass_blades.py` draws the blades into the blue channel of `GroundDetail.png`; the ground shader lays them in two sizes, and lanes, paving, fields and thin snow end between them.
 - Quality presets change shadow distance and cascades, MSAA, render scale and DOF.
 - Windows player, Ryzen 3 3250U with integrated graphics at 1280×720: about 79 fps average, 66 fps for the worst 1% (`-goaBenchmark`; see DEVLOG). In the Editor, about 35–45 fps with Game view overhead.
+
+## Playing it without a window
+
+`GOA.EditorTools.PlayRemote.Run` starts the real game in an editor without a window and lets a text file hold the controls (`Game/Core/Remote.cs`):
+
+```
+Unity -batchmode -projectPath . -executeMethod GOA.EditorTools.PlayRemote.Run -goaRemote Logs/remote
+```
+
+Every line added to `Logs/remote/commands.txt` is one command; answers go to `answers.txt`, pictures next to it, and saves into the same folder, never to a player's own.
+
+- On the screen: `size 412 915 1.25` (any phone size), `shot name`, `film name 6 0.4`, `tap x y`, `press Play`, `list`, `lint` (finds words that are cut off or lie on each other), `back`, `away` and `again`, `wait 2`, `quit`.
+- In the village: `start sandbox 159`, `skip 24`, `speed 0`, `cam x z distance yaw pitch`, `weather Snow`, `toy Barrels`, `miracle FrogRain x z`, `newday`, `quality 0`; see `DevTools.Run`. The same commands work in the browser with `?dev=1`: `unityInstance.SendMessage("GOA", "Dev", "skip 24")`.
+- `reimport <file>` takes in a changed style sheet, shader or ground texture while the game runs.
