@@ -66,13 +66,7 @@ namespace GOA.Game
             {
                 if (!layer.ClassListContains("layer")) continue;
                 layer.style.left = l * k; layer.style.right = r * k; layer.style.top = t * k; layer.style.bottom = b * k;
-                // toasts sit under the top bar (two rows in portrait)
-                if (layer == _toasts)
-                {
-                    // landscape: under the run meter; portrait: on top of the pop-ups at the bottom (see TickPlay)
-                    if (_root.ClassListContains("portrait")) layer.style.top = StyleKeyword.Auto;
-                    else { layer.style.top = t * k + 132; layer.style.bottom = StyleKeyword.Auto; }
-                }
+                if (layer == _toasts) layer.style.top = StyleKeyword.Auto;   // on top of the pop-ups at the bottom (see TickPlay)
             }
         }
 

@@ -125,6 +125,7 @@ namespace GOA.Game
                     return _size.ToString();
                 case "wait": _wait = Time.unscaledTime + F(a[1]); return "ok";
                 case "shot": Render(); Save(_rt, a[1]); return a[1] + ".png " + B.UI.PanelInfo();
+                case "bare": B.Rig.Cam.Render(); Save(_rt, a[1]); return a[1] + ".png, without anything on top";   // for a shop window or a link
                 case "film": // film <name> <pictures> <seconds between>
                     _film = a[1]; _filmAll = _filmLeft = int.Parse(a[2]); _filmEvery = F(a[3]); _filmNext = 0;
                     return "filming";

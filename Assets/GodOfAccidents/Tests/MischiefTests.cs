@@ -511,6 +511,12 @@ namespace GOA.Tests
                 Assert.AreEqual(p.fell, fell);
                 Assert.AreEqual(p.fell, Opening.Try(w, Opening.Barrels(w)), "village " + p.seed);
                 Assert.GreaterOrEqual(p.fell, 9, "village " + p.seed);
+                // and for the first miracle the whole village is at the fair soon after
+                w.Apply(PlayerInput.Nudge(Opening.Barrels(w).id, default));
+                w.AdvanceTo(at + 120 * SimTime.Minute);
+                var green = w.Nav.Node(w.Nav["Green"]).pos;
+                Assert.IsTrue(w.IsTownDay(TownKind.Fair), "village " + p.seed);
+                Assert.GreaterOrEqual(w.Citizens.Count(c => c.IsActive && w.IsAwakeOutside(c) && Vec2.Distance(w.PositionAt(c, w.Time), green) < 14f), 15, "village " + p.seed);
             }
             for (ulong any = 0; any < 60; any++) Assert.IsTrue(Opening.Picked.Any(p => p.seed == Opening.PickSeed(any)));
         }
@@ -583,6 +589,46 @@ namespace GOA.Tests
                 else { Assert.Greater(par, Gazette.Par(rank - 1)); Assert.Greater(Profile.Prize(200), 200); }
                 Assert.AreEqual(0, Profile.Prize(150) % 10, "round numbers");
             }
+        }
+
+        [Test]
+        public void TheIntroductionNeverCostsAVillage()
+        {
+            var first = Opening.Picked[0];
+            Timeline Village() { var v = new Timeline(first.seed, ScenarioDef.Sandbox); v.AdvanceTo(first.minute * SimTime.Minute); return v; }
+            var t = Village();
+            Assert.IsTrue(Opening.WorthBeginningAgain(t), "nothing has happened yet");
+            Assert.IsTrue(t.Act(PlayerInput.Nudge(Opening.Barrels(t.World).id, default)).ok);
+            t.AdvanceTo(t.World.Time + 30 * SimTime.Minute);
+            Assert.IsTrue(Opening.WorthBeginningAgain(t), "they left after the first prank");
+            for (int i = 0; i < 4; i++)
+            {
+                t.Act(PlayerInput.Grant(8));
+                var r = t.Act(PlayerInput.DropAt(new Vec2(i, 2)));
+                Assert.IsTrue(r.ok, r.message);
+                t.AdvanceTo(t.World.Time + 20 * SimTime.Minute);   // the crow has to come back first
+            }
+            Assert.IsFalse(Opening.WorthBeginningAgain(t), "somebody has been playing in it");
+            var idle = Village(); idle.AdvanceTo(World.StartTime + SimTime.Day);
+            Assert.IsFalse(Opening.WorthBeginningAgain(idle), "a day has gone by");
+            var old = new Timeline(2026, ScenarioDef.Sandbox, 1); old.Modernise();
+            Assert.IsFalse(Opening.WorthBeginningAgain(old), "a village from before there was anything to push");
+        }
+
+        [Test]
+        public void PigeonsAreAlwaysSomewhere()
+        {
+            // on foot, in the air, landing, asleep on the roof and back: a bird without a place used to hide the whole flock
+            int lost = Crowd.Lost;
+            var herd = new Herd(); var flock = new Pigeons(herd);
+            var people = new List<UnityEngine.Vector2> { new UnityEngine.Vector2(3, 3), new UnityEngine.Vector2(-4, 1), new UnityEngine.Vector2(0, -5) };
+            for (int i = 0; i < 6000; i++)
+            {
+                if (i % 500 == 0) flock.Scare(UnityEngine.Vector3.zero, 20);
+                herd.Begin();
+                flock.Tick(0.03f, i > 2000 && i < 3500, people);
+            }
+            Assert.AreEqual(lost, Crowd.Lost);
         }
 
         [Test]

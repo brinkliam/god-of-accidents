@@ -56,25 +56,31 @@ namespace GOA.Game
             return Mathf.Max(WaterLevel, RiverBedHeight(z) + 0.9f);
         }
 
-        /// <summary>Terrain height at a world position (x, z). Pure and deterministic.</summary>
+        /// <summary>
+        /// Terrain height at a world position (x, z). Pure and deterministic. The noise is what it costs, so each part of the
+        /// valley is only reckoned where it can count: that is half of the work, and the same height to the last digit.
+        /// </summary>
         public static float Height(float x, float z)
         {
             float h = Fbm(x * 0.011f, z * 0.011f) * 7f + Fbm(x * 0.045f + 11, z * 0.045f) * 1.1f;
 
             // mountain rim, highest to the north, with a low pass where the east road leaves
             float r = Mathf.Sqrt(x * x + z * z * 0.92f);
-            float rimNoise = Fbm(x * 0.017f + 5, z * 0.017f - 3, 5);
-            float rim = Smooth(118, 205, r) * (42 + rimNoise * 34);
-            rim += Smooth(100, 190, z) * (30 + rimNoise * 10);
-            float pass = Mathf.Exp(-Mathf.Pow((z - 5) / 22f, 2)) * Smooth(95, 150, x);
-            rim *= 1 - pass * 0.82f;
-            rim += Mathf.Max(0, r - 205) * (0.6f + rimNoise * 0.3f);
-            h += Mathf.Max(0, rim);
+            if (r > 118 || z > 100)
+            {
+                float rimNoise = Fbm(x * 0.017f + 5, z * 0.017f - 3, 5);
+                float rim = Smooth(118, 205, r) * (42 + rimNoise * 34);
+                rim += Smooth(100, 190, z) * (30 + rimNoise * 10);
+                float pass = Mathf.Exp(-Mathf.Pow((z - 5) / 22f, 2)) * Smooth(95, 150, x);
+                rim *= 1 - pass * 0.82f;
+                rim += Mathf.Max(0, r - 205) * (0.6f + rimNoise * 0.3f);
+                h += Mathf.Max(0, rim);
+            }
 
             // the village basin and its fields are gentle
             float dv = Mathf.Sqrt(x * x / (100f * 100f) + (z + 25) * (z + 25) / (88f * 88f));
             float basin = 1 - Smooth(0.55f, 1.25f, dv);
-            h = Mathf.Lerp(h, 0.35f + Fbm(x * 0.02f, z * 0.02f) * 0.7f, basin * 0.9f);
+            if (basin > 0) h = Mathf.Lerp(h, 0.35f + Fbm(x * 0.02f, z * 0.02f) * 0.7f, basin * 0.9f);
 
             // a gentle rise to the north of the chapel where the cart sits, and the windmill hill
             h += Mathf.Exp(-((x + 2) * (x + 2) + (z - 50) * (z - 50)) / 600f) * 3.2f;
@@ -91,8 +97,9 @@ namespace GOA.Game
             h = Mathf.Lerp(h, Mathf.Min(h, bedH + 0.8f), bank * 0.7f);
             h = Mathf.Lerp(h, bedH, channel);
 
-            // lake basin
+            // lake basin (the noise moves its shore by less than six metres)
             float dl = Vector2.Distance(new Vector2(x, z), new Vector2(VillageLayout.LakeCenter.x, VillageLayout.LakeCenter.z));
+            if (dl > VillageLayout.LakeRadius + 16) return h;
             float lake = Smooth(VillageLayout.LakeRadius + 10, VillageLayout.LakeRadius - 6, dl + Fbm(x * 0.05f, z * 0.05f) * 6);
             h = Mathf.Lerp(h, -2.8f, lake);
             return h;
@@ -114,6 +121,7 @@ namespace GOA.Game
         public struct Paint
         {
             public List<(Vec2 a, Vec2 b)> roads;
+            public Vec2 from, to;      // beyond this rectangle there is no road
             public List<FieldRect> fields;
         }
 
@@ -123,6 +131,12 @@ namespace GOA.Game
             foreach (var n in w.Nav.nodes)
                 foreach (var l in n.links)
                     if (l > n.id) p.roads.Add((n.pos, w.Nav.Node(l).pos));
+            p.from = new Vec2(float.MaxValue, float.MaxValue); p.to = new Vec2(float.MinValue, float.MinValue);
+            foreach (var (a, b) in p.roads)
+            {
+                p.from = new Vec2(Mathf.Min(p.from.x, Mathf.Min(a.x, b.x) - 4), Mathf.Min(p.from.z, Mathf.Min(a.z, b.z) - 4));
+                p.to = new Vec2(Mathf.Max(p.to.x, Mathf.Max(a.x, b.x) + 4), Mathf.Max(p.to.z, Mathf.Max(a.z, b.z) + 4));
+            }
             p.fields.Add(VillageLayout.Pasture);
             return p;
         }
@@ -131,6 +145,7 @@ namespace GOA.Game
         {
             var q = new Vec2(x, z);
             float best = 999;
+            if (x < paint.from.x || x > paint.to.x || z < paint.from.z || z > paint.to.z) return best;
             foreach (var (a, b) in paint.roads)
             {
                 // quick reject

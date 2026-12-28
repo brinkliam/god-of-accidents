@@ -63,7 +63,7 @@ Rules this project has already paid for. Each one came from a real bug; follow t
   reads like a misprint.
 - A thumb is wide and never holds quite still. Nothing counts as dragging before 11 units, and the nearest dot within 26 is
   the one that was meant.
-- Every camera move goes through `CameraRig.Clearest`. It wants a free line of sight and open ground: a picture that is half
+- Every camera move goes through `CameraRig.Clearest`. It wants a free line of sight (past houses and trees) and open ground: a picture that is half
   roof shows nothing. The first picture a new player sees and the one every morning begins with deserve the same care as the title.
 - Whatever floats (shouts, gold numbers) looks for a free seat, and looks again after moving: getting out of one's way can
   put it in another's.
@@ -74,6 +74,12 @@ Rules this project has already paid for. Each one came from a real bug; follow t
 - No ad of any kind before "Your choice" has been answered: the provider is not started until then.
 - Try every ad spot in the running game. "Never in a critical moment" sounded right, and had quietly closed the two best
   breaks there are: after a victory and on the way to the menu.
+- A moment that is staged (the first prank, the first miracle) is looked at in every village it can happen in, at the minute it
+  happens. In the one village on the screen the frogs fell on a crowd; in about half of the twenty they fell on a few
+  people out in the woods or the fields.
+- What only explains is done when it is shown, not when its button is pressed: people play on past the last card. And whatever
+  begins something again first asks what would be lost by it, not how far a flag says somebody got.
+- A page that opens closes what it would lie on (`StartLesson` and the page about a villager).
 - The X of a page does what its gentlest button does. On the results card it only closed the page, and the village behind it
   stood still for ever.
 - Words about people depend on their age: a child is "Dreamy", not "Romantic".
@@ -82,8 +88,22 @@ Rules this project has already paid for. Each one came from a real bug; follow t
 - What only makes sense in some worlds (gifts, news about toys) asks the world first (`World.Mischief`), and so does every
   hint that leads there: the red dot on the rank offered a gift in the middle of a challenge, where half of it was wasted.
 - The web page is there seconds before the game can hear it: `SendMessage` to something that does not exist yet is lost
-  without a word. The size of the notch went that way on every visit. The page tells the game when the game first calls
-  `goaOverlay`. A test command sent too early does harm: web builds have no null checks, so it reads garbage.
+  without a word. The size of the notch went that way on every visit. The first call of `goaOverlay` says that the game is
+  there: only then does the page tell it anything, and only then does the loading page make way. (Web
+  builds have no null checks. What comes too early reads garbage instead of failing.)
+- Count what a visitor waits for. Four seconds of it were a logo behind the loading page, which has been optional since Unity 6.
+- Time a first visit with an empty browser profile (`tools/web/phone.mjs`). A browser that has been there before has kept the
+  graphics programs and hides 5 to 10 seconds, and every new player is a first visit.
+- Every question to the graphics chip can stop whoever asks. Long preparations go into a worker, and "is it done?" comes
+  before "what came of it?".
+- Files that keep their names from one release to the next need a stamp in their address, or a returning visitor gets old and
+  new ones mixed for as long as the browser keeps them.
+- "Shown" is not "smooth". Look at the long tasks of the first half minute too: the music was computed one tune at a time and
+  froze the picture four times for a third of a second, just when a new player starts the first prank. Once the game can be
+  seen, nothing runs longer than a few milliseconds in one go. Hiding such freezes behind a longer loading page only moves them.
+- A rewrite that must not change anything is compared with what it replaces, number by number (every sound, sample by sample;
+  the ground at 320,000 places). Close is not the same.
+- Noise that is multiplied by nothing still costs. Ask first whether a part can count at this place (`TerrainBuilder.Height`).
 - When one page fades over another, words lie on words for a moment. The lower one goes at once (`UnderVeil`), and the upper
   one loses its words before it fades. The same goes for the web page's own loading screen.
 - A page about something that happened tells both halves: how it came to pass, and what came of it.
@@ -97,6 +117,9 @@ Rules this project has already paid for. Each one came from a real bug; follow t
 - What is only for the player (rings, targets) is on the layer `Fx.Signs`, so that other cameras can leave it out.
 - Nothing behind a page that fills the screen needs drawing (`Rig.Blind`): a long job gets the whole computer to itself.
 - A new world starts with its own weather and season. Whatever fades slowly must jump there first.
+- At the end of its half turn a sine is a hair below zero, and a power or a root of that is no number at all. Hold it above
+  zero first. Whatever has no place is left out and named in the log (`Crowd.Nowhere`): one landing pigeon used to hide the
+  whole flock for a picture.
 - Look at everything new with the settings a phone starts with, too. The new meadow was finished
   for a week before anybody noticed that phones did not draw it.
 
@@ -105,15 +128,21 @@ Rules this project has already paid for. Each one came from a real bug; follow t
   fields keep what they held. Anything static that holds a Unity object must notice when that object is gone.
 - Anything loaded on first use loads itself wherever it is first asked for. A `Ready` that somebody has to call first will
   one day not be called.
+- What runs in every picture never asks an object for its `name` and never turns an enum into text: both make a new string
+  each time, and a phone pays for it with stutter. Checks hand over the object itself and ask only when there is something to say.
 - The camera that plays the game without a window is not held back by anything: let it sleep (`Remote.cs`), or it takes the
   whole computer.
 
 ## Measuring
 - In the desktop app's browser pane `requestAnimationFrame` ticks at half speed or slower while the game runs at full speed.
-  Time the game's own loop: wrap `setTimeout` and look for `MainLoop_runner`.
+  Time the game's own loop: wrap `setTimeout` and `requestAnimationFrame` and count only the calls that draw something. The
+  game moves from the second to the first about 15 seconds after it has started. When the app's window does not show the
+  pane at all, everything slows down to a picture a second: such numbers say nothing.
 
 ## Building
 - Read the "Web build:" line in the log. The exit notice also says 0 when the build failed.
+- Go through the messages in the logs of the played games before a release, not only the errors. A warning nobody can explain
+  is a fault nobody has found yet.
 - If Windows' app protection blocks one of Unity's own tools (error 4551), its online check failed: wait and start the
   same build again. Leave the protection on, and never rename or copy a tool to get around it.
 - One Unity at a time, and only when there is room (`when_room.sh`); change no project files while it runs.

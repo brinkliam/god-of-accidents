@@ -25,6 +25,7 @@ namespace GOA.Game
         /// <summary>Whether the number keys pick a power.</summary>
         public bool Keys = true;
         public event Action<PickResult> OnSelect;
+        /// <summary>What to do next with the power in hand; null: there is nothing to do any more.</summary>
         public event Action<string> OnHint;
         /// <summary>A finger came down on the village itself, not on a button.</summary>
         public event Action OnPress;
@@ -81,7 +82,7 @@ namespace GOA.Game
             Active = Active == p ? null : p;
             _beckonFirst = -1;
             Cancel();
-            if (Active.HasValue) OnHint?.Invoke(HintFor(Active.Value));
+            OnHint?.Invoke(Active.HasValue ? HintFor(Active.Value) : null);
         }
 
         public static string HintFor(PowerType p) => p switch

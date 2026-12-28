@@ -28,9 +28,21 @@ namespace GOA.Game
         /// <summary>What the night adds to the picture: temperature, saturation, contrast, exposure.</summary>
         public static Vector4 NightGrade = new Vector4(-14, -10, 4, 0.05f);
 
+        static double _marked;
+        /// <summary>What the start spent its time on, in milliseconds ("startup" among the dev commands).</summary>
+        public static string Startup { get; private set; } = "";
+        public static void Mark(string what)
+        {
+            double now = Time.realtimeSinceStartupAsDouble;
+            Startup += $"{what} {(now - _marked) * 1000:0}  ";
+            _marked = now;
+        }
+        int _pictures;
+
         void Awake()
         {
             Instance = this;
+            Startup = ""; _marked = 0; Mark("engine");
             Application.targetFrameRate = Application.isMobilePlatform ? 60 : -1;
             QualitySettings.vSyncCount = Application.isMobilePlatform ? 0 : 1;
             Benchmark.MaybeStart(gameObject);
@@ -39,7 +51,9 @@ namespace GOA.Game
 
         void Start()
         {
+            Mark("scene");
             Services = new ServicesHub(GameSettings.AnalyticsConsent);
+            Mark("services");
 
             var es = new GameObject("EventSystem");
             es.AddComponent<EventSystem>();
@@ -54,6 +68,7 @@ namespace GOA.Game
             camData.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
             camData.antialiasingQuality = AntialiasingQuality.Medium;
             BuildPostFx();
+            Mark("camera");
 
             var worldGo = new GameObject("World");
             View = worldGo.AddComponent<WorldView>();
@@ -61,6 +76,7 @@ namespace GOA.Game
             _weatherAnchor = new GameObject("WeatherAnchor").transform;
             atmo.Init(_weatherAnchor);
             View.Atmosphere = atmo;
+            Mark("sky");
 
             var sessionGo = new GameObject("Session");
             Session = sessionGo.AddComponent<GameSession>();
@@ -69,11 +85,14 @@ namespace GOA.Game
             Session.Services = Services;
 
             var bootWorld = new GOA.Sim.World(2026, GOA.Sim.ScenarioDef.Sandbox);
+            Mark("a world");
             View.Init(bootWorld, GameSettings.QualityScale);
+            Mark("rest of the view");
 
             var audio = new GameObject("Audio").AddComponent<AudioDirector>();
             audio.Session = Session; audio.Rig = Rig;
             audio.Init();
+            Mark("sounds");
             View.OnFlutter += p => audio.At("flutter", p, 0.55f, 0.08f);
             atmo.OnThunder += p => audio.At("thunder", p == Vector3.zero ? Rig.Target + Vector3.up * 40 : p, p == Vector3.zero ? 0.5f : 1f);
 
@@ -94,7 +113,9 @@ namespace GOA.Game
                 ps.match = 0.5f;
             }
             ps = Instantiate(ps); // a copy: the layout changes its numbers while the game runs, and the asset should stay as it is
+            Mark("powers");
             Session.StartMenu();
+            Mark("title world");
             Session.OnDrama += _ => _dramaPulse = 1f;
             UI.Init(Session, pc, Rig, Services, audio, ps);
             Rig.IsOverUI = UI.IsOverUI;
@@ -104,7 +125,9 @@ namespace GOA.Game
             Rig.IsOverUI = p => UI.IsOverUI(p) || UI.PressBeganOnUI;
             Rig.CameraFloor = View.CameraFloor;
             Rig.RoofAt = View.RoofAt;
+            Rig.TreeAt = p => View.Foliage.CrownAt(p);
             ApplyQuality();
+            Mark("pages");
         }
 
         void BuildPostFx()
@@ -132,6 +155,7 @@ namespace GOA.Game
 
         void LateUpdate()
         {
+            if (_pictures < 4) Mark(_pictures++ == 0 ? "first look at everything" : "picture " + (_pictures - 1));
             if (Rig == null) return;
             if (_weatherAnchor) _weatherAnchor.position = Rig.Target;
             Grade();
@@ -204,7 +228,12 @@ namespace GOA.Game
         }
 
         /// <summary>Entry point for page-side test commands (see DevTools.Run).</summary>
-        public void Dev(string cmd) => DevTools.Run(cmd);
+        public void Dev(string cmd)
+        {
+            // (web builds have no null checks: a command that comes too early would read garbage instead of failing)
+            if (UI == null) { Debug.Log("[GOA dev] not there yet: " + cmd); return; }
+            DevTools.Run(cmd);
+        }
 
         /// <summary>The web page is being closed, reloaded or put away. (Apps are told by the system itself.)</summary>
         public void Leaving() { if (Session != null) Session.Leaving(); }

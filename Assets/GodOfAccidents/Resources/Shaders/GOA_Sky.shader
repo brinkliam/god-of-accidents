@@ -73,7 +73,8 @@ Shader "GOA/Sky"
                     float tw = 0.6 + 0.4 * sin(_Time.y * (2 + h * 5) + h * 40);
                     col += star * tw * _GOA_Night * saturate(y * 3) * (1 - _GOA_Storm) * 1.4;
                     // a faint milky band
-                    float band = exp(-pow(dot(d, normalize(float3(0.3, 0.6, 0.74))) * 4, 2));
+                    float off = dot(d, normalize(float3(0.3, 0.6, 0.74))) * 4;
+                    float band = exp(-off * off);
                     col += half3(0.12, 0.12, 0.2) * band * _GOA_Night * saturate(y * 2) * (1 - _GOA_Storm);
                 }
                 return half4(col, 1);

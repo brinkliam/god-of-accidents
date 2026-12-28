@@ -121,7 +121,8 @@ namespace GOA.Game
             {
                 float e = u * u * (3 - 2 * u);
                 var flat = Vector3.Lerp(Vector3.Lerp(b.from, b.over, e), Vector3.Lerp(b.over, b.to, e), e);
-                flat.y = Mathf.Lerp(b.from.y, b.to.y, e) + b.height * Mathf.Pow(Mathf.Sin(Mathf.PI * Mathf.Pow(u, 0.72f)), 0.85f);
+                // (at the very end the sine is a hair below nothing, and a power of that is no number at all)
+                flat.y = Mathf.Lerp(b.from.y, b.to.y, e) + b.height * Mathf.Pow(Mathf.Max(0, Mathf.Sin(Mathf.PI * Mathf.Pow(u, 0.72f))), 0.85f);
                 return flat;
             }
             var at = At(k);

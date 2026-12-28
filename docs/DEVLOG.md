@@ -84,7 +84,7 @@ That is a low-end 2019 laptop chip. A shorter 20 s run gave 179 fps average, so 
 - `web/vercel.json` sends `Content-Encoding: br`, and the loader's decompression fallback covers hosts that don't;
 - checked live: the right headers, Unity starts on WebGL 2, and the consent screen shows over the valley.
 
-To update the site, run `BuildWeb`, copy `Builds/Web` into `web/`, then commit and push.
+To update the site, run `BuildWeb`, then `node tools/web/finish.mjs` (since round 6), copy `Builds/Web` into `web/`, then commit and push.
 
 ## 2026-11-27 - Round 3b: a living village, a rebuilt portrait bar, more detail
 
@@ -363,6 +363,7 @@ Rain damps fires, which is why the six-link hint says a dry night.
 - Mishaps in quick succession are a run; runs multiply points, points raise the rank, ranks bring six miracles (frog rain, dance fever, coin shower, tremor, falling star, stampede).
 - Villagers have wishes. There are three tasks a day with a chest, a daily gift, and every village morning *The Thistlewick Gazette*, with a photograph, stars and yesterday's score. A button sleeps through the night.
 - A new player's first minute is a guided barrel run that is sure to work: the simulation is exact, so the opening is tried on a copy first.
+- The first miracle falls on the fair. It used to fall wherever most people stood at one o'clock, and in about half of the twenty starting villages that was three to five people out in the woods or the fields. Now an hour flies by while the camera goes to the green, and it rains frogs on 15 people or more.
 - The camera follows a prank and stays where the people are.
 - The codex is an album of 34 medals, dark outlines until they are found, with a hint for the next one.
 
@@ -377,6 +378,7 @@ Rain damps fires, which is why the six-link hint says a dry night.
 - The game saves every 20 seconds instead of every minute, and at once at the morning paper, in the pause menu and when the page or the app is left. Closing the page used to cost up to a minute of play.
 - Behind another tab or app the web version now waits in silence. It used to go on living, music and all.
 - A game left open overnight brings the new day's gift and tasks by itself. They used to come only after "Continue".
+- Whoever left on the last card of the introduction, or ignored it and simply played on, began everything again the next time, village and all. The introduction now counts as done when that card appears, steps aside as soon as somebody would rather play, and only begins again while there is nothing to lose (`Opening.WorthBeginningAgain`).
 - After a won challenge "Keep living in this world" brought the results back twice a second. Now it is "Back to my village" or "Look around".
 - The X on that page closed it and left the village standing still, with powers that no longer answered. It now means "Look around".
 
@@ -386,6 +388,10 @@ Rain damps fires, which is why the six-link hint says a dry night.
 - Leaving the introduction for a challenge crashed the challenge. Every way into another world now drops what belonged to the last one.
 - Escape and the back button of a phone close whatever lies on top.
 - The web page told the game about a phone's notch before the game could hear it, so that buttons lay under the notch until the phone was turned. Now it waits for the game to be there.
+- On the web the Unity logo is gone (optional since Unity 6). The loading page makes way as soon as the first picture is drawn. Sounds are made in portions of a few milliseconds: the music used to freeze the first ten seconds four times.
+- Whoever came for the first time also waited until the browser had built 23 to 41 graphics programs, one after another. The page now has them made while the game is loading: the title is there about two seconds sooner at phone size and one and a half at computer size (this computer, 30 Mbit/s, empty browser).
+- Somebody who came back within an hour of a release could get old and new files mixed. Their addresses now carry a stamp.
+- Whoever gets the link sent sees a picture of the village and one sentence (`web/preview.jpg`, made by `tools/art/make_preview.py`), and the browser's tab shows a barrel.
 - An ad is only offered when its reward would be of use. In a challenge, where a daily gift would be half wasted, it waits for the village.
 
 **Looks.** Villagers with real bodies and movements (CC0 sources), new grass, trees, bushes, flowers and river, pigeons, own lettering, calmer colours, bright nights, pale mornings and golden evenings. A new loading page: the barrel is the progress bar, and somebody stands at the end of it.
@@ -393,12 +399,15 @@ Rain damps fires, which is why the six-link hint says a dry night.
 **A meadow for phones.** Phones start on Low, and Low has no standing grass, so no phone showed the new meadow: only a flat green. Now the blades are painted on the ground itself, in two sizes, on every setting. At phone size in this computer's browser the game keeps its 60 pictures a second with it, at about 7 ms of work for each. Lanes, paving and fields end between the blades, and the first snow settles there. Letting each phone find out by itself whether it can draw standing grass was tried too and left out again: on top of the painted meadow it hardly shows.
 
 **Made readable.**
-- One pop-up at a time, in one place; each can be closed.
+- One pop-up at a time, in one place; each can be closed. Short messages sit at the bottom on every screen, clear of the words that rise from the people. The hint of a power goes when another one is picked.
+- Shouts and gold numbers never lie on top of each other. Two toys close together in the picture used to hide each other's number.
 - The full-screen button only shows on the title, where nothing lies under it. It used to cover the close button of the web of history.
 - The web of history shows a band for how much went on (gold is your doing) and dots only for what matters; more appear when you zoom in. After nine years it used to be a grey wall. The comparison under it scrolls instead of printing its rows on top of each other.
 - Tapping a dot in the web of history tells how it came to pass and what came of it. Dots are easier to hit with a thumb.
-- The camera looks for open ground as well as a free view, and every day begins at the square.
+- The camera looks for open ground as well as a free view, past houses and now past trees too, and every day begins at the square.
+- On a phone held sideways the card about the first miracle lay on the people it told you to tap. It stands at the side now. The biggest words no longer run into the counter of the run.
 - Windows with something to read are solid, and while a loading page comes and goes the words under it are gone.
+- Pigeons no longer blink when one of them lands: for one picture its height was not a number, which could hide the whole flock.
 - A page about a villager keeps them in view above it and tells how often they have been knocked over.
 - Finishing the first goals leads on to daily tasks and the next rank, so there is always something to aim for.
 
@@ -408,8 +417,8 @@ Rain damps fires, which is why the six-link hint says a dry night.
 - Nothing is loaded or shown before the question about ads has been answered. Somebody who asks for a rewarded ad earlier gets the question first and the ad right after it.
 - The general limits still hold: 4 minutes apart, none in the first 3 minutes, 3 per session.
 
-**Tools.** `Game/Core/Remote.cs` plays the real game without a window from a text file and takes pictures at any phone size. `SimBench` measures the simulation and prints fingerprints.
+**Tools.** `Game/Core/Remote.cs` plays the real game without a window from a text file and takes pictures at any phone size. `SimBench` measures the simulation and prints fingerprints. `tools/web/finish.mjs` plays through a finished web build on an invisible phone and an invisible computer, lists its graphics programs and times a first visit.
 
-**Checked.** 130 of 130 tests pass, in about six minutes. One of them lives through thirty years; its time limit went from 180 to 900 seconds, because it takes a minute and a half on a busy computer. The web build is 11 MB. It was played in a browser at 412 by 915, and briefly lying down: the first minute as a new player, a village saved by the version that was live before, Continue from the menu (at once) and after a reload (about a second), One Pebble lost and tried again, the bonus world, harvest and ploughing, with the test ads for the bonus world and after a challenge.
+**Checked.** 132 of 132 tests; one of them lives through thirty years, and its time limit went from 180 to 900 seconds. The web build (12 MB) was played by taps alone from an empty browser at 412×915: the first prank, leaving in the middle, the introduction again, the first miracle at the fair, leaving on the last card, the gift, Continue after a reload and from the menu. The introduction was also played at 760×360 and 1280×720. No errors in the browser's log. On this computer (Ryzen 3 3250U) that is 55 to 60 pictures a second at phone sizes and 56 at 1280×720. On a first visit (30 Mbit/s, empty browser) the title came after 11 seconds at phone size.
 
-**Not checked.** Nothing of this round has run on a real phone yet: not its speed, not how evenly the pictures come, not the back button putting the app away. No Android build of this round exists.
+**Not checked.** Nothing of this round has run on a real phone yet: not its speed, not how evenly the pictures come, not the back button putting the app away. No Android build of this round exists. The graphics programs made while the game is loading have only been tried in one browser (Edge) on this computer.

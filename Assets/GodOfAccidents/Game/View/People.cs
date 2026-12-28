@@ -160,6 +160,22 @@ namespace GOA.Game
 
         public void Begin() { foreach (var b in _all) b.n = 0; People = 0; }
 
+        static readonly HashSet<string> _nowhere = new HashSet<string>();
+        /// <summary>How often somebody had no place so far. It should stay at nothing.</summary>
+        public static int Lost { get; private set; }
+        /// <summary>
+        /// Somebody whose place is not a number. Left in, one of them hides everybody drawn with them, so they are left out,
+        /// and the log says who it was.
+        /// </summary>
+        internal static bool Nowhere(Vector3 p, UnityEngine.Object who)
+        {
+            float sum = p.x + p.y + p.z;
+            if (!float.IsNaN(sum) && !float.IsInfinity(sum)) return false;
+            Lost++;
+            if (_nowhere.Add(who.name)) Debug.LogWarning("[GOA] " + who.name + " is nowhere: " + p);   // (a name costs memory: only here)
+            return true;
+        }
+
         public void Person() => People++;
 
         public void Add(Mesh mesh, in Matrix4x4 at, in Vector4 a, in Vector4 b, in Vector4 c, bool shadow)
@@ -170,6 +186,7 @@ namespace GOA.Game
             foreach (var x in list) if (x.n < Room && (x.n == 0 || x.shadow == shadow)) { into = x; break; }
             if (into == null) { into = new Batch { mesh = mesh }; list.Add(into); _all.Add(into); }
             var p = (Vector3)at.GetColumn(3);
+            if (Nowhere(p, mesh)) return;
             if (into.n == 0) { into.bounds = new Bounds(p, Vector3.one * 8f); into.shadow = shadow; }
             else into.bounds.Encapsulate(new Bounds(p, Vector3.one * 8f));
             int i = into.n++;
@@ -240,6 +257,7 @@ namespace GOA.Game
         {
             if (l.n >= Room) return;
             var p = (Vector3)at.GetColumn(3);
+            if (Crowd.Nowhere(p, l.mat)) return;
             if (l.n == 0) l.bounds = new Bounds(p, Vector3.one * 6f); else l.bounds.Encapsulate(new Bounds(p, Vector3.one * 6f));
             l.at[l.n] = at; l.cell[l.n] = CellOf(f); l.tint[l.n] = tint; l.n++;
         }

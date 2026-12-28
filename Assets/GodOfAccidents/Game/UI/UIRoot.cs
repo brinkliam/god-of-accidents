@@ -69,7 +69,7 @@ namespace GOA.Game
             BuildChainCard();
             BuildPlay();
 
-            S.OnToast += Toast;
+            S.OnToast += m => Toast(m);
             S.RunLong = (message, steps) => Veil(message, steps);
             S.OnEvent += OnSimEvent;
             S.OnTurningPoint += e => Soon("turn", Weight.Turn, 3.2f, 25f, () => Banner(e));
@@ -81,7 +81,7 @@ namespace GOA.Game
             PC.OnSelect += Inspect;
             // a press on the village puts lists away: they were only in front of it
             PC.OnPress += () => { ClosePick(); if (_root.ClassListContains("compact") && !_hud.ClassListContains("drawer-closed")) SetDrawer("drawer-closed"); };
-            PC.OnHint += Toast;
+            PC.OnHint += m => Toast(m, true);
             svc.MockAds.Presenter = PresentMockAd;
             svc.Gate.Critical = () => S.IsCriticalMoment(PC);
 
@@ -189,6 +189,7 @@ namespace GOA.Game
                 for (int i = recent.Count - 1; i >= 0; i--) AddChronicle(recent[i]);
                 Show(_objective, S.Timeline.Scenario.isChallenge || S.Timeline.Scenario.id == "sandbox");
                 _goalsDone = -1; _goalsSeen.Clear(); _goalSig = 0; _todaySig = "";
+                _runOverUntil = 0;       // what a run came to belongs to the village it was in
                 _root.EnableInClassList("no-mischief", !w.Mischief);
                 LessonFor();
                 if (_lesson == Lesson.None && !GameSettings.TutorialDone && S.Mode == SessionMode.Playing && S.Timeline.Scenario.isChallenge) Tutorial();
@@ -252,12 +253,15 @@ namespace GOA.Game
 
         // ------------------------------------------------------------------ toasts & banners
 
-        public void Toast(string msg)
+        public void Toast(string msg, bool hint = false)
         {
+            // what to do next takes the place of what to do before
+            if (hint) for (int i = _toasts.childCount - 1; i >= 0; i--) if (_toasts[i].ClassListContains("hint")) _toasts.RemoveAt(i);
             if (string.IsNullOrEmpty(msg)) return;
             // the same words twice are one message
             if (_toasts.childCount > 0 && _toasts[_toasts.childCount - 1] is Label old && old.text == msg) old.RemoveFromHierarchy();
             var t = L(msg, "toast");
+            if (hint) t.AddToClassList("hint");
             t.pickingMode = PickingMode.Ignore; // a toast never swallows a tap meant for the world
             _toasts.Add(t);
             while (_toasts.childCount > 2) _toasts.RemoveAt(0);

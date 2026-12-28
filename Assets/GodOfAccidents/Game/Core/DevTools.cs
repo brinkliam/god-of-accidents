@@ -162,6 +162,7 @@ namespace GOA.Game
                 "charge" => Charge(),
                 "points" => Points(int.Parse(a[1])),
                 "crowd" => B.View.CrowdDebug(),
+                "startup" => Bootstrap.Startup,
                 "newday" => NewDay(),
                 "overnight" => Overnight(),
                 "guide" => Guide(a.Length > 1 ? ulong.Parse(a[1]) : 2026),

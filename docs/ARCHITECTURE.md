@@ -48,6 +48,11 @@ A world is exactly `(seed, scenario, starting rules, ordered inputs)`.
 - **Save:** writes the whole world as a snapshot (`World.Snapshot.cs`, about 90 KB for a village two weeks old, a few milliseconds) next to the inputs. Continue reads the snapshot, however old the village is. A save from before snapshots, or with an older snapshot format, is lived again from its inputs, a slice a frame behind a progress bar, and saved whole the next time.
 - **Places:** `WorldShelf` keeps three villages and one place for each challenge and bonus world, each a `SaveStore` folder of its own, so that starting one never writes over another. A fourth village asks which one makes room.
 - **When:** every 20 seconds if anything changed and nothing exciting is going on, and at once at the morning paper, in the pause menu and when the page or the app is left. A browser tells the game nothing about that, so the web page calls `Leaving` itself. While the page is hidden the village waits in silence (`GameSession.Away`).
+- **The web page and the game** (`Assets/WebGLTemplates`, `GOAPage.jslib`, `PageBridge`): the game calls `goaOverlay(open)` when something covers its title. The first of these calls also says that the game is there. From then on the page tells it about notches (`SafeArea`), leaving (`Leaving`) and being hidden (`PutAway`, `TakenUp`), and as soon as the game has drawn its first picture, the loading page makes way.
+- **Graphics programs before the game** (`tools/web/finish.mjs`, `Build/Web.programs.json`): a browser that has never seen the game would build its materials one after another during the first picture, for 5 to 10 seconds. The list holds them for the two settings a browser starts with (phones Low, computers Medium). The page makes them ready in a worker while the game is loading, and the browser has them at hand when the game asks. It only takes a program for the same if the same WebGL extensions are switched on, so the list names those too. It belongs to one build: run the tool after every web build. Without the list, or outside Chromium, the start is as it was.
+- **Stamped addresses:** the files of a build always have the same names, and `web/vercel.json` lets a browser keep them for an hour. The same tool puts `?v=` and a fingerprint of their contents behind the addresses in `index.html`, so that nobody who comes back right after a release gets old and new files mixed.
+- **Sounds** (`Synth`, `AudioDirector`): every sound is computed when the game starts, in the order somebody needs it. Where there is a second thread it all happens there. A browser has only one, so there a few milliseconds of every picture go into it; the long sounds come in portions for that.
+- **What the start costs** (`Bootstrap.Mark`, dev command `startup`): the milliseconds of each step up to the first pictures.
 - **Moving between worlds:** every way in (new, continue, another timeline, a second chance, the title) goes through `GameSession.ForgetWorld`, which drops what belonged to the world before.
 - **Rules versions:** a world remembers which rules it lives by. New rules only apply to new worlds; an old one gets them through a recorded `Upgrade` input, so its past never changes. Version 2 added the pranks. The challenges keep the odds they were designed with.
 - **Replay:** rebuilds the world just before an event and plays it back, applying later inputs at their recorded times.
@@ -63,7 +68,7 @@ The part that makes it a game. Three layers, each of which only knows the one be
 - **The score** (`Game/Fun`): `ScoreKeeper` listens to events that go back to the player, multiplies them while a run lasts and fills the miracle bar. `Profile` holds what outlives a world (points, rank, records). `Today` has the daily gift, tasks and chest, `WishBook` the villagers' wishes, `Gazette` writes the morning paper from the ledger alone. None of it can change what happens in the village.
 - **The show:** `ActionCam` follows what the last act set in motion, `Photographer` takes the picture for the paper, `UIRoot.Play.cs` has the comic words, the run meter and the badges.
 
-`Opening` finds a splendid first prank: the simulation is exact, so a push can be tried on a copy first. For a player's very first game it starts in one of twenty villages picked that way, at the right minute. Changing how people live means picking them again (`SimBench -goaScan 900`); a test notices.
+`Opening` finds a splendid first prank: the simulation is exact, so a push can be tried on a copy first. For a player's very first game it starts in one of twenty villages picked that way, at the right minute. Changing how people live means picking them again (`SimBench -goaScan 900`); a test notices. For the first miracle time flies until the village has gathered at the fair (`Lesson.Miracle`; the same test counts them). The introduction counts as done when its last card appears, and steps aside when somebody would rather play. It only begins again while there is nothing to lose (`Opening.WorthBeginningAgain`).
 
 ## Interface
 
@@ -108,6 +113,8 @@ Post-processing is ACES, bloom, grading, vignette, and a tilt-shift-style depth 
 
 ## Playing it without a window
 
+A finished web build is played without a window by `tools/web/phone.mjs`: an invisible browser at phone or computer size that taps, takes pictures and measures at full speed, on a first visit every time.
+
 `GOA.EditorTools.PlayRemote.Run` starts the real game in an editor without a window and lets a text file hold the controls (`Game/Core/Remote.cs`):
 
 ```
@@ -116,6 +123,6 @@ Unity -batchmode -projectPath . -executeMethod GOA.EditorTools.PlayRemote.Run -g
 
 Every line added to `Logs/remote/commands.txt` is one command; answers go to `answers.txt`, pictures next to it, and saves into the same folder, never to a player's own.
 
-- On the screen: `size 412 915 1.25` (any phone size), `shot name`, `film name 6 0.4`, `tap x y`, `press Play`, `list`, `lint` (finds words that are cut off or lie on each other), `back`, `away` and `again`, `wait 2`, `quit`.
+- On the screen: `size 412 915 1.25` (any phone size), `shot name`, `bare name` (without the interface), `film name 6 0.4`, `tap x y`, `press Play`, `list`, `lint` (finds words that are cut off or lie on each other), `back`, `away` and `again`, `wait 2`, `quit`.
 - In the village: `start sandbox 159`, `skip 24`, `speed 0`, `cam x z distance yaw pitch`, `weather Snow`, `toy Barrels`, `miracle FrogRain x z`, `newday`, `quality 0`; see `DevTools.Run`. The same commands work in the browser with `?dev=1`: `unityInstance.SendMessage("GOA", "Dev", "skip 24")`.
 - `reimport <file>` takes in a changed style sheet, shader or ground texture while the game runs.

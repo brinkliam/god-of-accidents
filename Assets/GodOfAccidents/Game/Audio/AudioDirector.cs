@@ -49,54 +49,120 @@ namespace GOA.Game
             return s;
         }
 
-        IEnumerator Generate()
+        // ------------------------------------------------------------------ making the sounds
+
+        sealed class Order { public string name; public IEnumerable<Sound> work; public System.Action<AudioClip> done; public double took; public AudioClip clip; }
+        readonly List<Order> _orders = new List<Order>();
+        volatile bool _gone;
+
+        void Want(string name, IEnumerable<Sound> work, System.Action<AudioClip> done) => _orders.Add(new Order { name = name, work = work, done = done });
+        void Want(string name, IEnumerable<Sound> work) => Want(name, work, c => _clips[name] = c);
+        void Want(string name, System.Func<Sound> make) => Want(name, Once(make));
+        static IEnumerable<Sound> Once(System.Func<Sound> make) { yield return make(); }
+
+        /// <summary>Everything there is to hear, in the order somebody needs it: the first prank, a village to listen to, the rest.</summary>
+        void OrderEverything()
         {
-            // UI sounds first so the menu responds immediately
-            _clips["click"] = Synth.Click(); _clips["hover"] = Synth.Hover(); _clips["select"] = Synth.Select(); _clips["error"] = Synth.Error();
-            yield return null;
-            _clips["begin"] = Synth.Arpeggio("begin", new[] { 293.66f, 369.99f, 440f, 587.33f, 739.99f }, 0.09f, 0.9f);
-            _clips["codex"] = Synth.Arpeggio("codex", new[] { 880f, 1108.73f, 1318.51f, 1760f }, 0.07f, 0.8f, 0.4f);
-            _clips["tp_yours"] = Synth.Arpeggio("tp_yours", new[] { 293.66f, 440f, 587.33f, 739.99f, 880f, 1174.66f }, 0.12f, 1.8f);
-            _clips["bell"] = Synth.Bell("bell", 392, 4.5f);
-            yield return null;
-            _clips["nudge"] = Synth.Tok(); _clips["gust"] = Synth.Whoosh(); _clips["distract"] = Synth.Sparkle(); _clips["drop"] = Synth.Caw();
-            _clips["thunder"] = Synth.Thunder(); _clips["crash"] = Synth.Crash();
-            yield return null;
-            // slapstick, a few clips a frame so the first seconds stay smooth
-            _clips["bonk"] = Synth.Bonk(); _clips["thud"] = Synth.Thud(); _clips["whee"] = Synth.Whee(); _clips["slip"] = Synth.Slip();
-            yield return null;
-            _clips["splat"] = Synth.Splat(); _clips["boing"] = Synth.Boing(); _clips["barrels"] = Synth.Barrels(); _clips["mallet"] = Synth.Mallet();
-            yield return null;
-            _clips["laugh0"] = Synth.Laugh(0); _clips["laugh1"] = Synth.Laugh(1); _clips["baa"] = Synth.Baa(); _clips["oink"] = Synth.Oink();
-            yield return null;
-            _clips["grumble"] = Synth.Grumble(); _clips["ghost"] = Synth.Ghost(); _clips["buzz"] = Synth.Buzz(); _clips["ribbit0"] = Synth.Ribbit(0); _clips["ribbit1"] = Synth.Ribbit(1);
-            yield return null;
-            _clips["coins"] = Synth.Coins(); _clips["rumble"] = Synth.Rumble(); _clips["falling"] = Synth.Falling(); _clips["boom"] = Synth.Boom(); _clips["hail"] = Synth.Hail();
-            yield return null;
-            _clips["pop"] = Synth.Pop(); _clips["tada"] = Synth.Tada(); _clips["paper"] = Synth.Paper(); _clips["flutter"] = Synth.Flutter();
-            _clips["charged"] = Synth.Arpeggio("charged", new[] { 659.25f, 987.77f, 1318.51f }, 0.07f, 0.7f, 0.4f);
-            _clips["rank"] = Synth.Arpeggio("rank", new[] { 392f, 523.25f, 659.25f, 783.99f, 1046.5f, 1318.51f }, 0.1f, 1.5f, 0.5f);
-            _jig.clip = Synth.Jig();
-            yield return null;
-            Loop(_wind, Synth.Wind()); yield return null;
-            Loop(_river, Synth.River()); yield return null;
-            Loop(_rain, Synth.Rain()); yield return null;
-            Loop(_fire, Synth.Fire()); yield return null;
-            Loop(_crickets, Synth.Crickets()); yield return null;
-            for (int i = 0; i < 4; i++) { _clips["bird" + i] = Synth.Bird(i); }
-            yield return null;
-            _ready = true;
-            for (int m = 0; m < 4; m++) { _music[m] = Synth.Music("music" + m, m, (uint)(m * 97 + 5)); yield return null; }
+            Want("begin", () => Synth.Arpeggio("begin", new[] { 293.66f, 369.99f, 440f, 587.33f, 739.99f }, 0.09f, 0.9f));
+            Want("barrels", Synth.Barrels); Want("whee", Synth.Whee); Want("bonk", Synth.Bonk); Want("thud", Synth.Thud); Want("slip", Synth.Slip);
+            Want("mallet", Synth.Mallet); Want("laugh0", () => Synth.Laugh(0)); Want("laugh1", () => Synth.Laugh(1)); Want("tada", Synth.Tada);
+            Want("pop", Synth.Pop); Want("gust", Synth.Whoosh); Want("hail", Synth.Hail); Want("nudge", Synth.Tok); Want("distract", Synth.Sparkle);
+            Want("codex", () => Synth.Arpeggio("codex", new[] { 880f, 1108.73f, 1318.51f, 1760f }, 0.07f, 0.8f, 0.4f));
+            Want("tp_yours", () => Synth.Arpeggio("tp_yours", new[] { 293.66f, 440f, 587.33f, 739.99f, 880f, 1174.66f }, 0.12f, 1.8f));
+            Want("boing", Synth.Boing); Want("splat", Synth.Splat); Want("grumble", Synth.Grumble); Want("crash", Synth.Crash); Want("drop", Synth.Caw);
+            Want("baa", Synth.Baa); Want("oink", Synth.Oink); Want("buzz", Synth.Buzz); Want("ghost", Synth.Ghost); Want("flutter", Synth.Flutter);
+            Want("bell", Synth.Bell("bell", 392, 4.5f));
+            Want("charged", () => Synth.Arpeggio("charged", new[] { 659.25f, 987.77f, 1318.51f }, 0.07f, 0.7f, 0.4f));
+            Want("rank", () => Synth.Arpeggio("rank", new[] { 392f, 523.25f, 659.25f, 783.99f, 1046.5f, 1318.51f }, 0.1f, 1.5f, 0.5f));
+            Want("paper", Synth.Paper); Want("ribbit0", () => Synth.Ribbit(0)); Want("ribbit1", () => Synth.Ribbit(1));
+            Want("coins", Synth.Coins); Want("rumble", Synth.Rumble); Want("falling", Synth.Falling); Want("boom", Synth.Boom); Want("thunder", Synth.Thunder);
+            _orders[_orders.Count - 1].done += _ => _ready = true;
+            Want("wind", Synth.Wind(), c => Loop(_wind, c));
+            for (int i = 0; i < 4; i++) { int k = i; Want("bird" + k, () => Synth.Bird(k)); }
+            Music(0);
+            Want("river", Synth.River(), c => Loop(_river, c));
+            Want("rain", Synth.Rain(), c => Loop(_rain, c));
+            Want("crickets", Synth.Crickets(), c => Loop(_crickets, c));
+            Want("fire", Synth.Fire(), c => Loop(_fire, c));
+            Want("jig", Once(Synth.Jig), c => _jig.clip = c);
+            Music(1); Music(3); Music(2);
         }
 
-        static void Loop(AudioSource s, AudioClip c) { s.clip = c; s.Play(); }
+        void Music(int m) => Want("music" + m, Synth.Music("music" + m, m, (uint)(m * 97 + 5)), c => _music[m] = c);
+
+        IEnumerator Generate()
+        {
+            // the menu answers from the first touch on
+            foreach (var s in new[] { Synth.Click(), Synth.Hover(), Synth.Select(), Synth.Error() }) _clips[s.name] = s.ToClip();
+            OrderEverything();
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return MakeInPortions();
+#else
+            return MakeElsewhere();
+#endif
+        }
+
+        /// <summary>A browser gives the game a single thread: a few milliseconds of every picture go into the sounds until all are there.</summary>
+        IEnumerator MakeInPortions()
+        {
+            const double Share = 0.004;
+            double until = Time.realtimeSinceStartupAsDouble + Share;
+            foreach (var o in _orders)
+            {
+                foreach (var s in o.work)
+                {
+                    if (s != null) o.done(s.ToClip());
+                    if (Time.realtimeSinceStartupAsDouble < until) continue;
+                    yield return null;
+                    until = Time.realtimeSinceStartupAsDouble + Share;
+                }
+                o.work = null;   // it still holds all its numbers, which the clip has by now: 3 MB for a tune
+            }
+        }
+
+        /// <summary>Everywhere else a second thread makes them. Only the finished ones pass through here, one a picture.</summary>
+        IEnumerator MakeElsewhere()
+        {
+            var finished = new Queue<(Order order, Sound sound)>();
+            new System.Threading.Thread(() =>
+            {
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                foreach (var o in _orders)
+                {
+                    Sound made = null; double from = clock.Elapsed.TotalMilliseconds;
+                    try { foreach (var s in o.work) { if (_gone) return; if (s != null) made = s; } }
+                    catch (System.Exception e) { Debug.LogException(e); }
+                    o.took = clock.Elapsed.TotalMilliseconds - from; o.work = null;
+                    lock (finished) finished.Enqueue((o, made));
+                }
+            }) { IsBackground = true, Priority = System.Threading.ThreadPriority.BelowNormal, Name = "Sounds" }.Start();
+            for (int left = _orders.Count; left > 0;)
+            {
+                yield return null;
+                (Order order, Sound sound) next = default;
+                lock (finished) if (finished.Count > 0) next = finished.Dequeue();
+                if (next.order == null) continue;
+                left--;
+                if (next.sound != null) next.order.done(next.order.clip = next.sound.ToClip());
+            }
+        }
+
+        void OnDestroy() => _gone = true;
+
+        /// <summary>It comes in from silence, whenever it is ready.</summary>
+        static void Loop(AudioSource s, AudioClip c) { s.clip = c; s.volume = 0; s.Play(); }
 
 #if UNITY_EDITOR
         /// <summary>Every sound by the numbers: length, peak, loudness, and anything that would click, clip or be silent.</summary>
         public string Report()
         {
-            var sb = new System.Text.StringBuilder($"{_clips.Count} sounds, ready {_ready}\n");
-            foreach (var kv in _clips)
+            var all = new Dictionary<string, AudioClip>(_clips); double took = 0;
+            foreach (var o in _orders) { took += o.took; if (o.clip) all[o.name] = o.clip; }
+            var sb = new System.Text.StringBuilder($"{all.Count} sounds of {_orders.Count + 4}, ready {_ready}, made in {took:0} ms, the slowest: ");
+            var slow = new List<Order>(_orders); slow.Sort((a, b) => b.took.CompareTo(a.took));
+            for (int i = 0; i < 8; i++) sb.Append($"{slow[i].name} {slow[i].took:0}  ");
+            sb.Append('\n');
+            foreach (var kv in all)
             {
                 var c = kv.Value; var d = new float[c.samples * c.channels]; c.GetData(d, 0);
                 float peak = 0, sum = 0; int bad = 0;
@@ -258,6 +324,7 @@ namespace GOA.Game
             if (night > 0.6f) mood = 1;
             if (w.FamineEventId >= 0 || fireNear > 0.2f || w.ScarcityEventId >= 0) mood = 2;
             else if (w.Prosperity > 0.78f && night < 0.5f) mood = 3;
+            if (_music[mood] == null) mood = 0;   // still being made: the tune of an ordinary day stands in
             _moodHold -= dt;
             if (mood != _mood && _moodHold <= 0 && _music[mood] != null)
             {

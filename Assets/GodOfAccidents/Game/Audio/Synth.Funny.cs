@@ -35,14 +35,14 @@ namespace GOA.Game
 
         static float Hump(float t, float len) => t < 0 || t > len ? 0 : Mathf.Sin(t / len * Mathf.PI);
 
-        public static AudioClip Boing()
+        public static Sound Boing()
         {
             var d = Tone(0.75f, t => 210 + 260 * t + Mathf.Sin(t * 2 * Mathf.PI * 15) * 95 * Mathf.Exp(-t * 3.2f), t => Mathf.Exp(-t * 5) * Mathf.Min(1, t * 300), 0.45f, 0.2f);
             Normalize(d, 0.5f); return Clip("boing", d);
         }
 
         /// <summary>A slide whistle: up they go, and down again.</summary>
-        public static AudioClip Whee()
+        public static Sound Whee()
         {
             var d = Tone(0.85f, t => (t < 0.38f ? Mathf.Lerp(520, 1650, Mathf.SmoothStep(0, 1, t / 0.38f)) : Mathf.Lerp(1650, 430, Mathf.SmoothStep(0, 1, (t - 0.38f) / 0.47f))) * (1 + Mathf.Sin(t * 2 * Mathf.PI * 11) * 0.012f),
                 t => Mathf.Min(1, t * 40) * Mathf.Clamp01((0.85f - t) * 9), 0.12f);
@@ -52,7 +52,7 @@ namespace GOA.Game
         }
 
         /// <summary>The morning paper: it spins in faster and faster, slaps down on the table, and one corner settles.</summary>
-        public static AudioClip Paper()
+        public static Sound Paper()
         {
             const float Slap = 0.6f;
             var d = Buffer(0.95f);
@@ -76,7 +76,7 @@ namespace GOA.Game
         }
 
         /// <summary>A dozen pigeons going up at once: many soft wings, each with its own beat.</summary>
-        public static AudioClip Flutter()
+        public static Sound Flutter()
         {
             var d = Buffer(1.25f);
             var r = new Rng(55);
@@ -90,7 +90,7 @@ namespace GOA.Game
             Normalize(d, 0.4f); return Clip("flutter", d);
         }
 
-        public static AudioClip Bonk()
+        public static Sound Bonk()
         {
             var d = Tone(0.32f, t => 640 - t * 260, t => Mathf.Exp(-t * 26), 0.1f, 0.35f);
             AddAt(d, Tone(0.2f, t => 1130, t => Mathf.Exp(-t * 45)), 0, 0.5f);
@@ -99,7 +99,7 @@ namespace GOA.Game
             Normalize(d, 0.62f); return Clip("bonk", d);
         }
 
-        public static AudioClip Thud()
+        public static Sound Thud()
         {
             var d = Tone(0.34f, t => 128 - t * 170, t => Mathf.Exp(-t * 15) * Mathf.Min(1, t * 400), 0.3f);
             var n = Noise(0.34f, 33); LowPass(n, 700);
@@ -107,7 +107,7 @@ namespace GOA.Game
             Normalize(d, 0.62f); return Clip("thud", d);
         }
 
-        public static AudioClip Slip()
+        public static Sound Slip()
         {
             var d = Buffer(0.62f);
             AddAt(d, Tone(0.3f, t => Mathf.Lerp(700, 2100, t / 0.3f), t => Mathf.Min(1, t * 60) * Mathf.Clamp01((0.3f - t) * 20), 0.1f), 0, 0.5f);
@@ -118,7 +118,7 @@ namespace GOA.Game
             Normalize(d, 0.5f); return Clip("slip", d);
         }
 
-        public static AudioClip Splat()
+        public static Sound Splat()
         {
             var d = Noise(0.42f, 35);
             float y = 0;
@@ -131,13 +131,13 @@ namespace GOA.Game
             Normalize(d, 0.55f); return Clip("splat", d);
         }
 
-        public static AudioClip Baa()
+        public static Sound Baa()
         {
             var d = Voice(0.85f, t => 330 - t * 45 + Mathf.Sin(t * 2 * Mathf.PI * 19) * 14, t => Hump(t, 0.85f) * (0.62f + 0.38f * Mathf.Sin(t * 2 * Mathf.PI * 19)), 760, 1750, 0.12f, 36);
             Normalize(d, 0.42f); return Clip("baa", d);
         }
 
-        public static AudioClip Oink()
+        public static Sound Oink()
         {
             var d = Buffer(0.5f);
             for (int k = 0; k < 2; k++)
@@ -145,7 +145,7 @@ namespace GOA.Game
             Normalize(d, 0.45f); return Clip("oink", d);
         }
 
-        public static AudioClip Buzz()
+        public static Sound Buzz()
         {
             var d = Buffer(1.7f); float a = 0, b = 0, c = 0;
             for (int i = 0; i < d.Length; i++)
@@ -158,7 +158,7 @@ namespace GOA.Game
             Normalize(d, 0.32f); return Clip("buzz", d);
         }
 
-        public static AudioClip Ribbit(int kind)
+        public static Sound Ribbit(int kind)
         {
             float k = 1 + kind * 0.22f;
             var d = Buffer(0.42f);
@@ -169,7 +169,7 @@ namespace GOA.Game
         }
 
         /// <summary>A few people laughing, each at their own pitch and a little out of step.</summary>
-        public static AudioClip Laugh(int kind)
+        public static Sound Laugh(int kind)
         {
             var d = Buffer(1.35f);
             float[] low = kind == 0 ? new[] { 165f, 245f, 310f } : new[] { 215f, 285f, 140f };
@@ -186,7 +186,7 @@ namespace GOA.Game
             Normalize(d, 0.4f); return Clip("laugh" + kind, d);
         }
 
-        public static AudioClip Grumble()
+        public static Sound Grumble()
         {
             var d = Buffer(0.8f);
             for (int k = 0; k < 3; k++)
@@ -197,7 +197,7 @@ namespace GOA.Game
             Normalize(d, 0.4f); return Clip("grumble", d);
         }
 
-        public static AudioClip Ghost()
+        public static Sound Ghost()
         {
             var d = Tone(1.6f, t => 330 + 190 * Mathf.Sin(t / 1.6f * Mathf.PI) + Mathf.Sin(t * 2 * Mathf.PI * 5.5f) * 14, t => Hump(t, 1.6f), 0.16f);
             var n = Noise(1.6f, 90); LowPass(n, 900);
@@ -206,7 +206,7 @@ namespace GOA.Game
         }
 
         /// <summary>Two brass chords, the second one held: something was knocked over properly.</summary>
-        public static AudioClip Tada()
+        public static Sound Tada()
         {
             var d = Buffer(1.5f);
             void Chord(float at, float len, float[] fs)
@@ -228,14 +228,14 @@ namespace GOA.Game
         }
 
         /// <summary>One wooden note; a run plays it higher and higher.</summary>
-        public static AudioClip Mallet()
+        public static Sound Mallet()
         {
             var d = Tone(0.36f, t => 523.25f, t => Mathf.Exp(-t * 13) * Mathf.Min(1, t * 900), 0.08f, 0.02f);
             AddAt(d, Tone(0.1f, t => 523.25f * 3.93f, t => Mathf.Exp(-t * 60)), 0, 0.4f);
             Normalize(d, 0.42f); return Clip("mallet", d);
         }
 
-        public static AudioClip Coins()
+        public static Sound Coins()
         {
             var d = Buffer(1.1f); var r = new Rng(95);
             for (int k = 0; k < 15; k++)
@@ -247,7 +247,7 @@ namespace GOA.Game
             Normalize(d, 0.34f); return Clip("coins", d);
         }
 
-        public static AudioClip Rumble()
+        public static Sound Rumble()
         {
             var d = Noise(2.2f, 96); LowPass(d, 95); LowPass(d, 130);
             for (int i = 0; i < d.Length; i++) { float t = i / (float)Rate; d[i] *= Mathf.Min(1, t * 9) * Mathf.Exp(-Mathf.Max(0, t - 0.7f) * 2.1f) * (1 + 0.45f * Mathf.Sin(t * 2 * Mathf.PI * 11)); }
@@ -255,7 +255,7 @@ namespace GOA.Game
         }
 
         /// <summary>Barrels: a hollow roll that knocks as it goes.</summary>
-        public static AudioClip Barrels()
+        public static Sound Barrels()
         {
             var d = Noise(1.9f, 97); LowPass(d, 240);
             for (int i = 0; i < d.Length; i++) { float t = i / (float)Rate; d[i] *= Mathf.Min(1, t * 8) * Mathf.Clamp01((1.9f - t) * 1.4f) * (0.6f + 0.4f * Mathf.Sin(t * 2 * Mathf.PI * 8.5f)); }
@@ -265,13 +265,13 @@ namespace GOA.Game
         }
 
         /// <summary>Something coming down from very high up.</summary>
-        public static AudioClip Falling()
+        public static Sound Falling()
         {
             var d = Tone(1.5f, t => Mathf.Lerp(2300, 330, Mathf.Pow(t / 1.5f, 0.8f)) * (1 + Mathf.Sin(t * 60) * 0.01f), t => Mathf.Min(1, t * 5) * Mathf.Clamp01((1.5f - t) * 14) * (0.4f + 0.6f * t / 1.5f), 0.1f);
             Normalize(d, 0.28f); return Clip("falling", d);
         }
 
-        public static AudioClip Boom()
+        public static Sound Boom()
         {
             var d = Noise(1.6f, 99); LowPass(d, 260);
             for (int i = 0; i < d.Length; i++) d[i] *= Mathf.Exp(-i / (float)Rate * 3.6f);
@@ -279,14 +279,14 @@ namespace GOA.Game
             Normalize(d, 0.85f); return Clip("boom", d);
         }
 
-        public static AudioClip Pop()
+        public static Sound Pop()
         {
             var d = Tone(0.1f, t => 420 + t * 5200, t => Mathf.Exp(-t * 42) * Mathf.Min(1, t * 900));
             Normalize(d, 0.32f); return Clip("pop", d);
         }
 
         /// <summary>"Yoo-hoo": how one person calls another over.</summary>
-        public static AudioClip Hail()
+        public static Sound Hail()
         {
             var d = Buffer(0.75f);
             AddAt(d, Tone(0.24f, t => 1046 + Mathf.Sin(t * 40) * 9, t => Hump(t, 0.24f), 0.1f), 0);
@@ -295,7 +295,7 @@ namespace GOA.Game
         }
 
         /// <summary>A jig nobody can stand still to: a fiddle line over a drum, two rounds.</summary>
-        public static AudioClip Jig()
+        public static Sound Jig()
         {
             const float Beat = 0.142f;
             // degrees of a D major scale, 6/8, sixteen bars of three quavers

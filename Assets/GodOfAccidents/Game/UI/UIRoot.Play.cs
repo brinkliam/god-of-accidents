@@ -264,12 +264,13 @@ namespace GOA.Game
             foreach (var b in _night) { Show(b, night || S.SkippingNight); b.EnableInClassList("btn-on", S.SkippingNight); }
             TickBedtime(night && mischief);
 
-            // pop-ups at the bottom are one column that never overlaps itself; short messages go on top of it
-            if (_root.ClassListContains("portrait"))
-            {
-                float h = Reading ? _inspector.layout.height + 14 : _stack.layout.height;   // an open card hides the pop-ups
-                _toasts.style.bottom = _safeBottom + 176 + (float.IsNaN(h) ? 0 : h);
-            }
+            // Pop-ups at the bottom are one column that never overlaps itself; short messages go on top of it, where the words
+            // that rise from the people don't run into them.
+            bool upright = _root.ClassListContains("portrait");
+            float h = upright && Reading ? _inspector.layout.height + 14 : _stack.layout.height;   // an open card hides the pop-ups
+            float from = (upright ? 176 : _root.ClassListContains("compact") ? 104 : 124) + (float.IsNaN(h) ? 0 : h);
+            if (_lessonCard != null && _lessonCard.layout.y > _bannerLayer.layout.height * 0.4f) from = Mathf.Max(from, _bannerLayer.layout.height - _lessonCard.layout.y + 6);
+            _toasts.style.bottom = _safeBottom + from;
         }
 
         float _ticketTick;
@@ -282,6 +283,7 @@ namespace GOA.Game
 
         float _dayLook;
         bool _giftDue;
+        float _giftFrom;
 
         /// <summary>The parts that need no more than a few looks a second.</summary>
         void RefreshPlay()
@@ -291,7 +293,7 @@ namespace GOA.Game
             var d = Profile.Data;
             // A phone keeps a game open for days: the new day comes with its gift and its tasks all the same, once nothing is going on.
             if (Time.unscaledTime > _dayLook) { _dayLook = Time.unscaledTime + 2; if (Today.Roll()) _giftDue = d.guided; }
-            if (_giftDue && S.World.Mischief && _lesson == Lesson.None && _modal.childCount == 0 && !_timelineOpen && S.Score.Combo == 0 && !S.Busy)
+            if (_giftDue && S.World.Mischief && Calm && S.Score.Combo == 0 && Time.unscaledTime > _giftFrom && _inspector.style.display != DisplayStyle.Flex)
             {
                 _giftDue = false;
                 if (!d.giftTaken) ShowGift();
@@ -385,6 +387,8 @@ namespace GOA.Game
             var area = _floating.layout;
             bool upright = _root.ClassListContains("portrait");
             float top = upright ? 118 : 104, bottom = area.height - (upright ? 176 : 112);
+            // the counter of the run has its place to itself
+            var counter = _run.style.display == DisplayStyle.Flex && !float.IsNaN(_run.layout.width) ? _hud.ChangeCoordinatesTo(_floating, _run.layout) : default;
             for (int i = _words.Count - 1; i >= 0; i--)   // the newest has its place first
             {
                 var w = _words[i];
@@ -398,7 +402,9 @@ namespace GOA.Game
                 float rise = GameSettings.ReduceMotion ? 0 : 46f * (1 - Mathf.Pow(1 - u, 2.2f));
                 float pop = GameSettings.ReduceMotion ? 1 : t < 0.11f ? Mathf.Lerp(0.35f, 1.24f, t / 0.11f) : 1 + 0.24f * Mathf.Exp(-(t - 0.11f) * 14f);
                 // whole words only, between the bars at the top and the bottom
-                var at = new Rect(Mathf.Clamp(p.Value.x - size.x * 0.5f, 6, Mathf.Max(6, area.width - size.x - 6)), Mathf.Clamp(p.Value.y - size.y - rise, top, Mathf.Max(top, bottom - size.y)), size.x, size.y);
+                float x = Mathf.Clamp(p.Value.x - size.x * 0.5f, 6, Mathf.Max(6, area.width - size.x - 6));
+                float roof = counter.width > 0 && x < counter.xMax + 4 && x + size.x > counter.xMin - 4 ? Mathf.Max(top, counter.yMax + 2) : top;
+                var at = new Rect(x, Mathf.Clamp(p.Value.y - size.y - rise, roof, Mathf.Max(roof, bottom - size.y)), size.x, size.y);
                 // and one above the other, never through each other: moving out of one's way can put it in another's, so look again
                 float lift = 0;
                 for (int k = i + 1, looks = 0; k < _words.Count && looks < 40; k++, looks++)
@@ -411,7 +417,7 @@ namespace GOA.Game
                 w.lift = t < 0.02f ? lift : Mathf.Lerp(w.lift, lift, 1 - Mathf.Exp(-Time.unscaledDeltaTime * 16f));
                 at.y -= w.lift;
                 w.place = at;
-                w.e.style.opacity = at.y < top - 30 ? 0 : Mathf.Clamp01((1 - u) * 3.2f);
+                w.e.style.opacity = at.y < top - 30 || at.y < roof - 10 && roof > top ? 0 : Mathf.Clamp01((1 - u) * 3.2f);
                 w.e.style.translate = new Translate(at.x, at.y);
                 w.e.style.scale = new Scale(new Vector3(pop, pop, 1));
             }
@@ -449,7 +455,7 @@ namespace GOA.Game
 
         // ------------------------------------------------------------------ gold numbers over the toys
 
-        sealed class Badge { public VisualElement e; public Label n; public UIIcon tip; public Prop prop; public bool away; public int reach, slot; }
+        sealed class Badge { public VisualElement e; public Label n; public UIIcon tip; public Prop prop; public bool away; public int reach, slot; public Vector2 aside; }
         readonly Dictionary<int, Badge> _badges = new Dictionary<int, Badge>();
 
         Badge NewBadge(Prop p)
@@ -507,7 +513,13 @@ namespace GOA.Game
                 if (n <= (crowd ? 3 : 0)) { Show(b.e, false); continue; }
                 var at = OnLayer(_floating, TerrainBuilder.Ground(p.pos) + Vector3.up * (ToyView.Lift(p.type) + 1.5f));
                 b.away = !Inside(at, area);
-                if (!b.away) { _seats.Add(at.Value); PutBadge(b, at.Value); }
+                if (!b.away)
+                {
+                    var spot = Beside(at.Value, area);
+                    _seats.Add(spot);
+                    b.aside = Vector2.Lerp(b.aside, spot - at.Value, 1 - Mathf.Exp(-Time.unscaledDeltaTime * 12f));
+                    PutBadge(b, at.Value + b.aside);
+                }
                 else if (p.id == first || p.id == second) _away.Add(b);   // when all the others sit where they belong
                 else Show(b.e, false);
             }
@@ -541,6 +553,25 @@ namespace GOA.Game
             float beat = hot && !GameSettings.ReduceMotion ? 1.08f + Mathf.Abs(Mathf.Sin(Time.unscaledTime * 4.5f)) * 0.16f : 1;
             b.e.style.translate = new Translate(at.x - 23, at.y - 23);
             b.e.style.scale = new Scale(new Vector3(beat, beat, 1));
+        }
+
+        /// <summary>Two toys can stand close together in the picture: the second number moves just far enough to leave the first readable.</summary>
+        Vector2 Beside(Vector2 at, Rect area)
+        {
+            const float room = 50;
+            for (int look = 0; look < 4; look++)
+            {
+                bool moved = false;
+                foreach (var s in _seats)
+                {
+                    var d = at - s;
+                    if (d.sqrMagnitude >= room * room - 1) continue;
+                    at = s + (d.sqrMagnitude < 1 ? Vector2.up : d.normalized) * room;
+                    moved = true;
+                }
+                if (!moved) break;
+            }
+            return new Vector2(Mathf.Clamp(at.x, 24, Mathf.Max(24, area.width - 24)), at.y);
         }
 
         /// <summary>
@@ -838,18 +869,16 @@ namespace GOA.Game
             Today.Roll();
             if (!S.World.Mischief) return;   // in a challenge there is nothing to push and nothing to be given
             var d = Profile.Data;
-            if (!d.guided && S.Timeline.Scenario.id == "sandbox" && S.Timelines.Count == 1 && S.World.Time < World.StartTime + SimTime.Day)
+            if (!d.guided && S.Timelines.Count == 1 && Opening.WorthBeginningAgain(S.Timeline))
             {
-                // they left in the middle of their very first prank: it is worth beginning again
+                // they left in the middle of their very first prank
                 S.NewGame(S.Timeline.Scenario, S.Timeline.Seed, true, S.Place);
                 return;
             }
-            if (!d.guided)
+            bool news = !d.guided && Opening.FromBefore(S.Timeline);
+            if (!d.guided) LessonLearned();
+            if (news)
             {
-                // somebody who knows the village from before there was anything to push
-                d.guided = true;
-                Profile.Touch();
-                GameSettings.TutorialDone = true;
                 Modal("New in Thistlewick", out var b, () => { if (!Profile.Data.giftTaken) ShowGift(); }, 480);
                 void Item(string icon, string title, string text)
                 {
@@ -879,6 +908,7 @@ namespace GOA.Game
         Label _lessonText;
         UIIcon _arrow;
         bool _lessonRunSeen;
+        int _lessonOther;       // how often they did something else than what the card asks for
 
         /// <summary>
         /// Somebody's first game starts with their first prank: the village stands still at a moment when pushing the
@@ -896,8 +926,11 @@ namespace GOA.Game
             _lesson = l;
             _lessonAt = Time.unscaledTime;
             _lessonRunSeen = false;
+            _lessonOther = 0;
+            _fairBy = 0;
             _lessonCard?.RemoveFromHierarchy(); _lessonCard = null; _lessonText = null;
             ClosePick();
+            if (_inspector.style.display == DisplayStyle.Flex) CloseInspector();   // one thing at a time
             _hud.EnableInClassList("lesson", l == Lesson.Barrels || l == Lesson.Watching || l == Lesson.Numbers || l == Lesson.Trying);
             switch (l)
             {
@@ -923,14 +956,18 @@ namespace GOA.Game
                 case Lesson.Miracle:
                 {
                     S.Score.Charge(1);
-                    S.SetSpeed(0);                     // nobody has to hurry, and the crowd doesn't wander off behind a roof
                     _favourite = PowerType.FrogRain;   // whatever a good first prank may have opened already
+                    // The first day is fair day, and after lunch the whole village goes to the green. Time flies until they are
+                    // there; then it stands still: nobody has to hurry, and the crowd doesn't wander off behind a roof.
+                    _fairBy = FairIsOn && !AtTheFair ? S.World.Time + 100 * SimTime.Minute : 0;
+                    S.SetSpeed(_fairBy > 0 ? 3 : 0);
                     LookAt(CrowdPlace(), 40, 1.3f, 0);
                     Rig.Follow = CrowdPlace;           // people walk on while somebody is reading
                     Card("Trouble makes miracles.", "Every mishap fills the bar. This one is on the house: tap the frog.", null, -1);
                     break;
                 }
                 case Lesson.Last:
+                    LessonLearned();     // nothing is left to learn: from here on this is their village, whether or not they press the button
                     LookHome(1.6f);
                     Card("You have a gift for this.", "People will ask you for things. Goals and tasks are at the top left. And there is a present for you every day.", "Play", 214, FinishLesson);
                     break;
@@ -952,10 +989,25 @@ namespace GOA.Game
 
         Vector3 _crowdAt;
         float _crowdNext;
+        long _fairBy;           // time flies until everybody is at the fair, but not beyond this
 
-        /// <summary>Where most people are together right now.</summary>
+        bool FairIsOn => S.World.IsTownDay(TownKind.Fair) && SimTime.HourOfDay(S.World.Time) < 16.4;
+        Vec2 FairGround => S.World.Nav.Node(S.World.Nav["Green"]).pos;
+
+        bool AtTheFair
+        {
+            get
+            {
+                int n = 0;
+                foreach (var c in S.World.Citizens) if (c.IsActive && S.World.IsAwakeOutside(c) && Vec2.Distance(S.World.PositionAt(c, S.DisplayTime), FairGround) < 14f) n++;
+                return n >= 15;
+            }
+        }
+
+        /// <summary>Where most people are together right now, rather in the village than out in the woods.</summary>
         Vector3 CrowdPlace()
         {
+            if (_fairBy > 0) return _crowdAt = TerrainBuilder.Ground(FairGround);
             if (Time.unscaledTime < _crowdNext) return _crowdAt;
             _crowdNext = Time.unscaledTime + 1.2f;
             var w = S.World;
@@ -967,6 +1019,7 @@ namespace GOA.Game
                 float n = 0, x = 0, z = 0;
                 foreach (var b in all) if (Vec2.Distance(a, b) < 9f) { n++; x += b.x; z += b.z; }
                 var mid = TerrainBuilder.Ground(new Vec2(x / n, z / n));
+                if (mid.x * mid.x + mid.z * mid.z > 48 * 48) n *= 0.4f;
                 if ((mid - old).sqrMagnitude < 150f) n += 1.5f;   // no hopping about between two that are as good
                 if (n > best) { best = n; _crowdAt = mid; }
             }
@@ -992,12 +1045,12 @@ namespace GOA.Game
         {
             var c = Panel("lesson-card");
             bool upright = _root.ClassListContains("portrait");
-            if (bottom < 0) c.style.top = upright ? 122 : 78; else c.style.bottom = upright ? bottom : Mathf.Min(bottom, 118);
+            if (bottom < 0) { c.style.top = upright ? 122 : 78; c.AddToClassList("lesson-top"); } else c.style.bottom = upright ? bottom : Mathf.Min(bottom, 118);
             c.Add(L(title, "h1"));
             _lessonText = L(text, "lesson-text");
             c.Add(_lessonText);
             var row = Row(Spacer());
-            if (_lesson != Lesson.Last) row.Insert(0, Btn("Skip", () => { Profile.Data.guided = true; Profile.Touch(); GameSettings.TutorialDone = true; EndLesson(); if (S.SpeedIndex == 0) S.SetSpeed(1); }, "btn-ghost"));
+            if (_lesson != Lesson.Last) row.Insert(0, Btn("Skip", () => { LessonLearned(); EndLesson(); if (S.SpeedIndex == 0) S.SetSpeed(1); }, "btn-ghost"));
             if (button != null) row.Add(Btn(button, then, "btn-primary"));
             c.Add(row);
             _bannerLayer.Add(c);
@@ -1006,17 +1059,33 @@ namespace GOA.Game
             PopIn(c, 0.4f);
         }
 
-        void FinishLesson()
+        void LessonLearned()
         {
             Profile.Data.guided = true;
             Profile.Touch(); Profile.Save();
             GameSettings.TutorialDone = true;
+        }
+
+        void FinishLesson()
+        {
             EndLesson();
             if (!Profile.Data.giftTaken) ShowGift();
         }
 
+        /// <summary>They would rather play than read on. The introduction steps aside, and the gift comes once nothing is going on.</summary>
+        void LeaveLesson()
+        {
+            LessonLearned();
+            EndLesson();
+            if (S.SpeedIndex == 0) S.SetSpeed(1);
+            _giftDue = true;
+            _giftFrom = Time.unscaledTime + 6;
+        }
+
         void EndLesson()
         {
+            if (_fairBy > 0 && S.SpeedIndex == 3) S.SetSpeed(1);
+            _fairBy = 0;
             _lesson = Lesson.None;
             _lessonCard?.RemoveFromHierarchy(); _lessonCard = null; _lessonText = null;
             _hud.RemoveFromClassList("lesson");
@@ -1029,6 +1098,8 @@ namespace GOA.Game
             if (_lesson == Lesson.Barrels) { StartLesson(Lesson.Watching); S.SetSpeed(1); }
             else if (_lesson == Lesson.Numbers) StartLesson(Lesson.Trying);   // even better than reading about it
             else if (_lesson == Lesson.Miracle && World.IsMiracle(i.power)) { StartLesson(Lesson.MiracleWatching); S.SetSpeed(1); }
+            else if (_lesson == Lesson.Miracle) { _fairBy = 0; S.SetSpeed(1); if (++_lessonOther > 1) LeaveLesson(); }   // time stood still for the card, not for them
+            else if (_lesson == Lesson.Last) LeaveLesson();
         }
 
         void TickLesson()
@@ -1054,10 +1125,11 @@ namespace GOA.Game
             }
             else if (_lesson == Lesson.Miracle)
             {
+                if (_fairBy > 0 && (S.World.Time >= _fairBy || t > 6f || AtTheFair)) { _fairBy = 0; S.SetSpeed(0); }
                 bool aiming = PC.Active == PowerType.FrogRain;
-                if (_lessonText != null) _lessonText.text = aiming ? "Now tap right where the people are." : "Every mishap fills the bar. This one is on the house: tap the frog.";
+                if (_lessonText != null) _lessonText.text = aiming ? FairIsOn ? "The whole village is at the fair. Tap right in the middle of them." : "Now tap right where the people are." : "Every mishap fills the bar. This one is on the house: tap the frog.";
                 if (aiming) tip = OnLayer(_bannerLayer, CrowdPlace() + Vector3.up * 2.4f);
-                else { var r = _miracle.worldBound; if (r.width > 1) tip = new Vector2(r.center.x, r.yMin) - _bannerLayer.worldBound.position; }
+                else if (!PC.Active.HasValue) { var r = _miracle.worldBound; if (r.width > 1) tip = new Vector2(r.center.x, r.yMin) - _bannerLayer.worldBound.position; }
             }
             Show(_arrow, tip.HasValue);
             if (tip.HasValue) _arrow.style.translate = new Translate(tip.Value.x - 32, tip.Value.y - 70 - (GameSettings.ReduceMotion ? 0 : Mathf.Abs(Mathf.Sin(Time.unscaledTime * 4f)) * 16f));

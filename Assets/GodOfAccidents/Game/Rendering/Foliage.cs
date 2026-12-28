@@ -30,8 +30,30 @@ namespace GOA.Game
         readonly Plane[] _planes = new Plane[6];
         public int DrawnInstances { get; private set; }
         Grass _grass;
-        readonly List<(Vector3 pos, float h)> _treeSpots = new List<(Vector3, float)>();
-        public IReadOnlyList<(Vector3 pos, float h)> TreeSpots => _treeSpots;
+        // every crown that can stand between somebody and the camera, by squares of eight metres
+        const float CrownCell = 8f;
+        readonly Dictionary<long, List<(float x, float z, float r, float top)>> _crowns = new Dictionary<long, List<(float, float, float, float)>>();
+
+        static long CrownKey(int gx, int gz) => ((long)gx << 32) ^ (uint)gz;
+
+        void Crown(Vector3 at, float radius, float height)
+        {
+            for (int gx = Mathf.FloorToInt((at.x - radius) / CrownCell); gx <= Mathf.FloorToInt((at.x + radius) / CrownCell); gx++)
+                for (int gz = Mathf.FloorToInt((at.z - radius) / CrownCell); gz <= Mathf.FloorToInt((at.z + radius) / CrownCell); gz++)
+                {
+                    if (!_crowns.TryGetValue(CrownKey(gx, gz), out var here)) _crowns[CrownKey(gx, gz)] = here = new List<(float, float, float, float)>();
+                    here.Add((at.x, at.z, radius, at.y + height));
+                }
+        }
+
+        /// <summary>The top of the tree whose crown is over this spot, or the lowest number there is where none is.</summary>
+        public float CrownAt(Vector3 p)
+        {
+            float top = float.MinValue;
+            if (_crowns.TryGetValue(CrownKey(Mathf.FloorToInt(p.x / CrownCell), Mathf.FloorToInt(p.z / CrownCell)), out var here))
+                foreach (var c in here) if ((p.x - c.x) * (p.x - c.x) + (p.z - c.z) * (p.z - c.z) < c.r * c.r) top = Mathf.Max(top, c.top);
+            return top;
+        }
 
         Set NewSet(Mesh mesh, Material mat, bool shadows, float maxDist)
         {
@@ -345,7 +367,7 @@ namespace GOA.Game
             var oak = NewSet(BroadleafMesh(99, 1.9f, Palette.Leaf * 0.9f, Palette.Bark), foliageMat, true, 1200);
             var oakPos = TerrainBuilder.Ground(VillageLayout.OakPos) - Vector3.up * 0.2f;
             Add(oak, Matrix4x4.TRS(oakPos, Quaternion.Euler(0, 37, 0), Vector3.one));
-            _treeSpots.Add((oakPos, 14f));
+            Crown(oakPos, 5.2f, 12.5f);
 
             // forests
             float step = 4.6f / Mathf.Sqrt(Mathf.Max(0.3f, quality));
@@ -376,7 +398,7 @@ namespace GOA.Game
                     if (high || pick < 0.35f) set = pines[(int)(H01(gx, gz, 6) * 3) % 3];
                     else set = broad[(int)(H01(gx, gz, 6) * 3) % 3];
                     Add(set, m);
-                    if (!far) _treeSpots.Add((new Vector3(x, h, z), 8 * scale));
+                    if (!far) Crown(new Vector3(x, h, z), 2.8f * scale, 6.6f * scale);
                     if (!far && H01(gx, gz, 7) < 0.25f)
                     {
                         float bx = x + 2.5f, bz = z - 1.5f;
@@ -397,6 +419,7 @@ namespace GOA.Game
                 float x = -40 + (i % 6 - 2.5f) * 4.2f + H01(i, 3, 22) * 1.5f, z = 22 + (i / 6 - 2f) * 4.2f;
                 if (Blocked(w, paint, x, z, 1.6f)) continue;
                 Add(broad[i % 2], Matrix4x4.TRS(TerrainBuilder.Ground(x, z), Quaternion.Euler(0, i * 47, 0), Vector3.one * 0.55f));
+                Crown(TerrainBuilder.Ground(x, z), 1.6f, 3.7f);
             }
 
             // rocks

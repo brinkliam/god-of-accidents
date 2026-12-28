@@ -25,6 +25,8 @@ namespace GOA.Game
         public Func<Vector3, float> CameraFloor = _ => float.MinValue;
         /// <summary>How high whatever stands on this spot reaches (a roof, a tower). Supplied by the world view.</summary>
         public Func<Vector3, float> RoofAt = _ => float.MinValue;
+        /// <summary>The same for trees: see <see cref="Foliage.CrownAt"/>.</summary>
+        public Func<Vector3, float> TreeAt = _ => float.MinValue;
         /// <summary>True while time is paused: the camera holds still unless the player moves it.</summary>
         public bool Frozen;
         float _shake, _shakeAmp;
@@ -146,7 +148,7 @@ namespace GOA.Game
             return roofs / 15f;
         }
 
-        /// <summary>How much of the way from here to the camera runs through buildings, 0..1: straight, and a few steps to either side.</summary>
+        /// <summary>How much of the way from here to the camera runs through buildings and trees, 0..1: straight, and a few steps to either side.</summary>
         public float Hidden(Vector3 at, float distance, float yaw, float pitch)
         {
             var rot = Quaternion.Euler(pitch, yaw, 0);
@@ -160,7 +162,7 @@ namespace GOA.Game
                 {
                     var p = from + back * d;
                     if (p.y > at.y + 26) break;
-                    if (p.y < RoofAt(p)) { hidden += weight; break; }
+                    if (p.y < RoofAt(p) || p.y < TreeAt(p)) { hidden += weight; break; }
                 }
             }
             return hidden;

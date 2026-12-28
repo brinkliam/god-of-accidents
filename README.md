@@ -8,7 +8,7 @@ A 3D god game built in Unity 6 (URP). You are an invisible force watching a livi
 
 - **Editor:** open the project with Unity **6000.6.9f1**. Open `Assets/Scenes/Main.unity` and press Play.
   - First time only: run **God of Accidents ▸ Setup Project** from the menu. It creates the scene, the UI panel settings and the renderer settings.
-- **Web build:** **God of Accidents ▸ Build Web** writes to `Builds/Web`. Serve that folder over HTTP.
+- **Web build:** **God of Accidents ▸ Build Web** writes to `Builds/Web`. Then run `node tools/web/finish.mjs` (Node 22 or newer, and Edge): it lists the graphics programs the page makes ready during the download, stamps the addresses of the files and times a first visit. Serve that folder over HTTP.
 - **Windows build and benchmark:** **God of Accidents ▸ Build Windows** writes `Builds/Windows/GodOfAccidents.exe`. Run it with `-goaBenchmark` to write frame-time stats and screenshots to the persistent data folder.
 - **Tests:** `unity test . --mode EditMode`. More than a hundred tests cover determinism, causality, pranks, goals, challenges, save/load, ads, purchases and analytics.
 - **Play it from a text file:** `Unity -batchmode -projectPath . -executeMethod GOA.EditorTools.PlayRemote.Run -goaRemote <folder>` runs the real game without a window; write commands to `<folder>/commands.txt` (tap, wait, take a picture at any phone size) and read `answers.txt`. The commands are in `Game/Core/Remote.cs`.

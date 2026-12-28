@@ -66,6 +66,7 @@ namespace GOA.EditorTools
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, AndroidPackage);
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.iOS, AndroidPackage);
             PlayerSettings.runInBackground = true;
+            PlayerSettings.SplashScreen.show = true;    // (not on the web, see BuildWeb)
 
             Directory.CreateDirectory("Assets/Scenes");
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -88,8 +89,10 @@ namespace GOA.EditorTools
             // JavaScript if a host or proxy ever drops that header, so the game still starts, just a little slower.
             PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Brotli;
             PlayerSettings.WebGL.decompressionFallback = true;
-            // full-window, resizable page with a themed loader (Assets/WebGLTemplates/GodOfAccidents)
+            // full-window, resizable page with a themed loader (Assets/WebGLTemplates/GodOfAccidents), which stays until the
+            // game is there: a second screen with a logo behind it would only be more waiting (optional since Unity 6)
             PlayerSettings.WebGL.template = "PROJECT:GodOfAccidents";
+            PlayerSettings.SplashScreen.show = false;
             // URP needs more than the 96 MB default: start at 256 MB and let the heap grow
             SetWebGLProp("initialMemorySize", 256);
             SetWebGLProp("maximumMemorySize", 2048);

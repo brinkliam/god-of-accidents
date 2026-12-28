@@ -30,6 +30,21 @@ namespace GOA.Game
             return null;
         }
 
+        /// <summary>A village from before there was anything to push.</summary>
+        public static bool FromBefore(Timeline t) => t.Inputs.Exists(i => i.kind == InputKind.Upgrade);
+
+        /// <summary>
+        /// Whether somebody who left in the middle of the introduction begins it again. Only while there is nothing to lose: on
+        /// the first day of a free village, with no more done in it than the introduction asks for.
+        /// </summary>
+        public static bool WorthBeginningAgain(Timeline t)
+        {
+            if (t.Scenario.id != "sandbox" || t.World.Time >= World.StartTime + SimTime.Day || FromBefore(t)) return false;
+            int done = 0;
+            foreach (var i in t.Inputs) if (i.kind == InputKind.Power) done++;
+            return done < 5;
+        }
+
         /// <summary>
         /// Walks the world through its morning. Without `careful` it stops as soon as anybody is near the barrels; with it, it
         /// stops at the first moment that topples enough people, or walks on to noon and names the best moment it saw.

@@ -105,18 +105,22 @@ namespace GOA.Game
             return top;
         }
 
+        /// <summary>The valley itself. Who lives in it comes with the first <see cref="Bind"/>.</summary>
         public void Init(World w, float quality)
         {
             Quality = quality;
             _static = new GameObject("Static").transform; _static.SetParent(transform, false);
             var terrainMat = Mats.Stylized("terrain", foliage: 1f, rim: 0.03f, wrap: 0.3f, uvMask: true, detail: 3);
             TerrainBuilder.Build(w, _static, terrainMat, quality >= 0.75f ? 1f : 0.7f);
+            Bootstrap.Mark("ground");
             WaterBuilder.Build(_static);
             Foliage = new Foliage();
             Foliage.Build(w, quality);
+            Bootstrap.Mark("river and trees");
             BuildFences(w);
             _map = new VillageMap(_static);
             BuildCrops(w);
+            Bootstrap.Mark("fields");
             BuildAnimals();
             _waterfallMist = Fx.Make(_static, "WaterfallMist", Fx.MistCfg, TerrainBuilder.Ground(VillageLayout.RiverX(TerrainBuilder.WaterfallZ - 4), TerrainBuilder.WaterfallZ - 4) + Vector3.up);
             _dust = Fx.Make(transform, "Dust", Fx.DustCfg); Fx.SetRate(_dust, 0);
@@ -136,7 +140,6 @@ namespace GOA.Game
             _crowd = new Crowd(); _sprites = new Sprites(); _herd = new Herd(); _herd.Settle();
             _pigeons = new Pigeons(_herd) { OnFlutter = p => OnFlutter?.Invoke(p) };
             CitizenView.Crowd = _crowd; CitizenView.Sprites = _sprites; CitizenView.Herd = _herd;
-            Bind(w);
         }
 
         /// <summary>Attach to a (possibly different) world - used for replays and branches.</summary>
@@ -1155,7 +1158,7 @@ namespace GOA.Game
             readonly GameObject _go;
             readonly MeshFilter _mf;
             readonly MeshRenderer _mr;
-            Transform _spinner;
+            Transform _spinner; Vector3 _spinAxis;
             GameObject _scaffold, _ruin;
             ParticleSystem _smoke;
             Vector3 _chimney;
@@ -1209,7 +1212,7 @@ namespace GOA.Game
                         sg.AddComponent<MeshFilter>().sharedMesh = r.spinner;
                         sg.AddComponent<MeshRenderer>().sharedMaterial = _mats[0];
                         _spinner = sg.transform;
-                        _spinner.gameObject.name = r.spinnerAxis == Vector3.right ? "WheelX" : "SailsZ";
+                        _spinAxis = r.spinnerAxis == Vector3.right ? Vector3.right : Vector3.forward;   // a water wheel, or sails
                     }
                     if (_smoke == null && r.chimney != Vector3.zero)
                     {
@@ -1246,7 +1249,7 @@ namespace GOA.Game
                 if (_spinner)
                 {
                     float speed = b.type == BuildingType.Mill ? 40 : 25 * (0.4f + w.WindStrength);
-                    _spinner.Rotate(_spinner.gameObject.name == "WheelX" ? Vector3.right : Vector3.forward, speed * dt, Space.Self);
+                    _spinner.Rotate(_spinAxis, speed * dt, Space.Self);
                 }
                 if (_smoke)
                 {

@@ -5,6 +5,14 @@
   <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#1d1628">
   <meta name="description" content="Give the barrels a push and see how many villagers you can catch. A cheerful game about small accidents and what becomes of them.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='18.5' fill='%238a5426' stroke='%234a2a12' stroke-width='3'/%3E%3Ccircle cx='20' cy='20' r='13.6' fill='%23c98d3a'/%3E%3Cpath d='M12 9.2v21.6M20 6.6v26.8M28 9.2v21.6' stroke='%238a5426' stroke-width='2'/%3E%3Ccircle cx='25' cy='20' r='2.2' fill='%234a2a12'/%3E%3C/svg%3E">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="God of Accidents">
+  <meta property="og:description" content="Give the barrels a push and see how many villagers you can catch.">
+  <meta property="og:image" content="https://god-of-accidents.vercel.app/preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
   <title>{{{ PRODUCT_NAME }}}</title>
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #1d1628; touch-action: none; overscroll-behavior: none; }
@@ -73,6 +81,8 @@
   <script>
     const stage = document.getElementById("stage");
     const canvas = document.getElementById("unity-canvas");
+    const lane = document.getElementById("lane"), barrel = document.getElementById("barrel"), loading = document.getElementById("loading");
+    let awake = false;      // is the game itself there? (a moment after its file has loaded: whatever it is told before goes unheard)
     const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
 
     function showBanner(msg, type) {
@@ -105,7 +115,7 @@
     // (a grey screen); nudging its size on every resize and fullscreen change forces Unity to resync.
     // Notches and rounded corners: measure env(safe-area-inset-*) and tell the game, in canvas pixels.
     function sendSafeArea() {
-      if (!window.unityInstance) return;
+      if (!awake || !window.unityInstance) return;
       const s = getComputedStyle(document.getElementById("safe"));
       const dpr = config.devicePixelRatio || window.devicePixelRatio || 1;
       const v = [s.paddingLeft, s.paddingTop, s.paddingRight, s.paddingBottom].map(x => Math.round((parseFloat(x) || 0) * dpr));
@@ -125,7 +135,7 @@
 
     // Closing the page, reloading it or switching to another app: the game keeps everything it has at once.
     // Phones only promise the last of these events; on a computer the first one leaves the most time to write.
-    const tell = (what) => { if (window.unityInstance) window.unityInstance.SendMessage("GOA", what); };
+    const tell = (what) => { if (awake && window.unityInstance) window.unityInstance.SendMessage("GOA", what); };
     window.addEventListener("beforeunload", () => tell("Leaving"));
     window.addEventListener("pagehide", () => tell("Leaving"));
     // Hidden, the village waits in silence until somebody looks again. (Unity would let it go on, music and all.)
@@ -133,16 +143,29 @@
 
     // Fullscreen on the first click: call the browser API directly inside the click handler.
     const fsBtn = document.getElementById("fs");
-    // The game calls this for the first time when its interface is there, seconds after the file has loaded. Whatever it was
-    // told before that went unheard, so it is told now.
-    let awake = false;
-    window.goaOverlay = (open) => {
-      document.body.classList.toggle("overlay", open);
-      if (awake) return;
+    const canFs = document.fullscreenEnabled || document.webkitFullscreenEnabled;
+
+    // the barrel is the progress: it rolls as far as the game has got, and somebody stands at the other end
+    function roll(p) {
+      document.getElementById("fill").style.width = (100 * p) + "%";
+      barrel.style.left = (94 * p) + "%";
+      barrel.style.transform = "rotate(" + Math.round(lane.clientWidth * 0.94 * p / 17 * 57.3) + "deg)";
+      lane.setAttribute("aria-valuenow", Math.round(100 * p));
+    }
+    function arrive() {
+      roll(1);
+      setTimeout(() => lane.classList.add("hit"), 300);   // the barrel has a last bit to go
+      setTimeout(() => loading.classList.add("done"), 720); setTimeout(() => loading.remove(), 1520);
+      if (canFs) fsBtn.style.display = "block";
+    }
+    // The game calls goaOverlay for the first time in the middle of its first picture, which is by far its slowest: every
+    // material is made ready when it is first seen. The page makes way as soon as that picture is there.
+    function wake() {
       awake = true;
       setTimeout(() => { sendSafeArea(); if (document.hidden) tell("PutAway"); }, 0);
-    };
-    const canFs = document.fullscreenEnabled || document.webkitFullscreenEnabled;
+      requestAnimationFrame(() => requestAnimationFrame(arrive));
+    }
+    window.goaOverlay = (open) => { document.body.classList.toggle("overlay", open); if (!awake) wake(); };
     fsBtn.onclick = (e) => {
       e.preventDefault();
       const el = stage;
@@ -154,25 +177,52 @@
       canvas.focus();
     };
 
+    // Every material is a small program for the graphics chip. The game asks for them one after the other when it draws its
+    // first picture, and a browser that has never seen them needs five to ten seconds for that. So they are listed in a file
+    // beside the game (tools/web/finish.mjs writes it after every build) and made ready here, a few at once, while the game is
+    // still on its way. The browser remembers them and has them at hand when the game asks. It happens in a worker, so that the
+    // page itself never waits for the graphics chip. Without the file, in a browser where this has not been tried, or if
+    // anything at all goes wrong, everything goes the old way.
+    const prepare = async (url, who) => {
+      const answer = await fetch(url);
+      if (!answer.ok) return;
+      const book = await answer.json(), todo = book.programs.filter((p) => p[3] & who), busy = [];
+      const atOnce = Math.min(Math.max(navigator.hardwareConcurrency || 2, 2), 4);
+      const gl = new OffscreenCanvas(4, 4).getContext("webgl2", { alpha: true, depth: true, stencil: true, antialias: false, premultipliedAlpha: false, powerPreference: "high-performance" });
+      if (!gl.getExtension("KHR_parallel_shader_compile")) return;
+      book.extensions.forEach((e) => gl.getExtension(e));          // made with others switched on, it counts as a different program
+      while (todo.length || busy.length) {
+        while (todo.length && busy.length < atOnce) {
+          const [vertex, fragment, places] = todo.shift(), program = gl.createProgram();
+          for (const [type, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+            const s = gl.createShader(type);
+            gl.shaderSource(s, book.texts[text]); gl.compileShader(s); gl.attachShader(program, s); gl.deleteShader(s);
+          }
+          places.forEach(([at, name]) => gl.bindAttribLocation(program, at, name));
+          gl.linkProgram(program); busy.push(program);
+        }
+        await new Promise((r) => setTimeout(r, 15));
+        // (0x91b1: is it done yet? Asking for the result right away would make the whole graphics process wait for it.)
+        for (const p of busy.slice()) if (gl.getProgramParameter(p, 0x91b1)) { gl.getProgramParameter(p, gl.LINK_STATUS); gl.deleteProgram(p); busy.splice(busy.indexOf(p), 1); }
+      }
+    };
+    try {
+      if (/Chrom(e|ium)\//.test(navigator.userAgent) && window.OffscreenCanvas) {
+        const book = new URL(config.dataUrl.replace(/\.data[^?]*/, ".programs.json"), location.href).href;
+        const text = `(${prepare})("${book}", ${isMobile ? 1 : 2}).catch(() => {}).finally(() => close())`;   // phones begin on Low, computers on Medium
+        new Worker(URL.createObjectURL(new Blob([text], { type: "text/javascript" })));
+      }
+    } catch (e) { }
+
     const script = document.createElement("script");
     script.src = "Build/{{{ LOADER_FILENAME }}}";
     script.onload = () => {
-      // the barrel is the progress: it rolls as far as the download has got, and somebody stands at the other end
-      const lane = document.getElementById("lane"), barrel = document.getElementById("barrel");
-      createUnityInstance(canvas, config, (p) => {
-        document.getElementById("fill").style.width = (100 * p) + "%";
-        barrel.style.left = (94 * p) + "%";
-        barrel.style.transform = "rotate(" + Math.round(lane.clientWidth * 0.94 * p / 17 * 57.3) + "deg)";
-        lane.setAttribute("aria-valuenow", Math.round(100 * p));
-      })
+      createUnityInstance(canvas, config, (p) => { if (!awake) roll(0.9 * p); })     // the last bit is the game building its village
         .then((instance) => {
           window.unityInstance = instance;
-          const l = document.getElementById("loading");
-          setTimeout(() => lane.classList.add("hit"), 340);   // the barrel has a last bit to go
-          setTimeout(() => l.classList.add("done"), 900); setTimeout(() => l.remove(), 1700);
-          if (canFs) fsBtn.style.display = "block";
           fit();
           canvas.focus();
+          setTimeout(() => { if (!awake) wake(); }, 30000);   // whatever may have gone wrong: never wait behind this page for ever
         })
         .catch((m) => showBanner(String(m), "error"));
     };
