@@ -196,6 +196,12 @@ Label { color: rgb(248, 242, 228); font-size: 15px; white-space: normal; }
 /* "folding time" veil while history is re-simulated */
 .veil { background-color: rgba(8, 8, 18, 0.55); }
 .veil-text { font-size: 22px; letter-spacing: 6px; color: rgb(255, 222, 160); -unity-text-align: middle-center; text-shadow: 0 0 18px rgba(255, 180, 80, 0.8); }
+.veil-progress { align-items: center; margin-top: 18px; }
+.veil-track { width: 280px; height: 10px; border-radius: 5px; background-color: rgba(255, 255, 255, 0.14); overflow: hidden; }
+.veil-fill { height: 10px; border-radius: 5px; background-color: rgb(255, 214, 140); }
+.veil-when { font-size: 15px; color: rgba(248, 242, 228, 0.92); -unity-text-align: middle-center; margin-top: 8px; }
+.veil-stop { margin-top: 14px; min-width: 120px; }
+.portrait .veil-text { font-size: 19px; letter-spacing: 3px; }
 .tutorial { position: absolute; bottom: 136px; left: 26%; right: 26%; }
 .compact .tutorial { left: 12%; right: 12%; }
 .portrait .tutorial { left: 4%; right: 4%; bottom: 250px; }

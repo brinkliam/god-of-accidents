@@ -319,7 +319,7 @@ namespace GOA.Tests
             Assert.Greater(working, w.Population * 0.5, "most people are out and about at mid-morning");
         }
 
-        [Test]
+        [Test, Timeout(900000)]   // checks what happens, not how fast: SimBench does the timing
         public void PopulationAndEconomyStayPlausibleOverDecades()
         {
             var w = new World(2468);

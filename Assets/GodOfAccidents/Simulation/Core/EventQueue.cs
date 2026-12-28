@@ -41,6 +41,16 @@ namespace GOA.Sim
 
         public ScheduledTask Peek() => _heap[0];
 
+        public void Sync(Archive a)
+        {
+            _seq = a.L(_seq);
+            a.List(_heap, t =>
+            {
+                t.time = a.L(t.time); t.seq = a.L(t.seq); t.kind = (TaskKind)a.I((int)t.kind); t.a = a.I(t.a); t.b = a.I(t.b); t.c = a.I(t.c);
+                return t;
+            });
+        }
+
         public ScheduledTask Pop()
         {
             var top = _heap[0];

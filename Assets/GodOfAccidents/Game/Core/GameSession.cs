@@ -28,7 +28,7 @@ namespace GOA.Game
         public World World => _replayWorld ?? Timeline?.World;
         public double DisplayTime { get; private set; }
         public int SpeedIndex { get; private set; } = 1;
-        public bool AcceptsInput => Mode == SessionMode.Playing && !_modal;
+        public bool AcceptsInput => Mode == SessionMode.Playing && !_modal && !Busy;
         public bool InReplay => Mode == SessionMode.Replay;
         public ChallengeStatus Challenge { get; private set; } = new ChallengeStatus();
         public int BranchAllowance = 2;
@@ -36,8 +36,13 @@ namespace GOA.Game
         public int InsightTokens;
         public bool BonusUnlocked;
         public SimEvent ReplayEvent { get; private set; }
-        /// <summary>Runs work that re-simulates history behind a short overlay (set by the UI).</summary>
-        public Action<string, Action> RunHeavy = (m, a) => a();
+        /// <summary>True while a long job (loading, branching, replaying) runs behind the veil: the village stands still.</summary>
+        public bool Busy;
+        /// <summary>
+        /// Runs a long job a slice per frame behind a progress bar (set by the UI). Anything that lives history again
+        /// must go through this; the ...Steps methods below change nothing until they have finished.
+        /// </summary>
+        public Action<string, IEnumerable<Progress>> RunLong = (m, steps) => { foreach (var _ in steps) { } };
 
         public event Action<SimEvent> OnEvent;
         public event Action<SimEvent> OnTurningPoint;
@@ -89,8 +94,10 @@ namespace GOA.Game
         int _speedBeforeModal = 1;
         World _subscribed;
 
-        string SavePath => Path.Combine(Application.persistentDataPath, "goa_save.json");
-        public bool HasSave => File.Exists(SavePath);
+        SaveStore _store;
+        SaveStore Store => _store ??= new SaveStore(Application.persistentDataPath);
+        int _saveGeneration;
+        public bool HasSave => Store.Exists;
 
         // ------------------------------------------------------------------ lifecycle
 
@@ -170,6 +177,13 @@ namespace GOA.Game
             float dt = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
             var w = MenuOrActive;
             if (w == null) return;
+            if (Busy)
+            {
+                // a long job has the simulation: keep drawing the village, but leave time alone
+                View.Tick(DisplayTime, dt, 0, Rig.Cam);
+                View.Atmosphere.Tick(w, DisplayTime, dt, GameSettings.Quality == 0);
+                return;
+            }
 
             float speed = Mode == SessionMode.Menu ? 240 : Speeds[SpeedIndex];
             if (Mode == SessionMode.Replay) speed = SpeedIndex == 0 ? 0 : 120 * Mathf.Max(1, SpeedIndex);
@@ -219,9 +233,11 @@ namespace GOA.Game
             _simClock.Restart();
             while (w.Time < target)
             {
-                w.AdvanceTo(Math.Min(target, w.Time + 6 * SimTime.Hour));
+                w.AdvanceTo(Math.Min(target, w.Time + 2 * SimTime.Hour));
                 if (_simClock.Elapsed.TotalMilliseconds > budgetMs && w.Time < target) { DisplayTime = w.Time; break; }
             }
+            // moments to come back to are kept according to how much work it took to get here
+            if (Mode == SessionMode.Playing && Timeline != null && w == Timeline.World) Timeline.Worked(_simClock.Elapsed.TotalSeconds);
         }
 
         /// <summary>
@@ -253,24 +269,39 @@ namespace GOA.Game
         /// Challenges: run history forward (at most maxYears) until the next goal is reached or the challenge resolves.
         /// For the long stretches (a sparked child growing up) that would otherwise take many minutes at top speed.
         /// </summary>
-        public string SkipToNextMilestone(int maxYears = 5)
+        public IEnumerable<Progress> SkipSteps(int maxYears = 5)
         {
-            if (Timeline == null || !Timeline.Scenario.isChallenge || Mode != SessionMode.Playing) return "";
+            if (Timeline == null || !Timeline.Scenario.isChallenge || Mode != SessionMode.Playing) yield break;
             var w = Timeline.World;
-            int Done() { int n = 0; foreach (var st in Challenges.Evaluate(w).steps) if (st.done) n++; return n; }
-            int before = Done();
-            long end = w.Time + maxYears * SimTime.Year;
-            while (w.Time < end)
+            int Done(ChallengeStatus c) { int n = 0; foreach (var st in c.steps) if (st.done) n++; return n; }
+            int before = Done(Challenges.Evaluate(w));
+            long from = w.Time, end = w.Time + maxYears * SimTime.Year, look = from;
+            try
             {
-                w.AdvanceTo(Math.Min(end, w.Time + 10 * SimTime.Day));
-                var c = Challenges.Evaluate(w);
-                if (c.state != ChallengeState.InProgress || Done() > before) break;
+                while (w.Time < end)
+                {
+                    _simClock.Restart();
+                    w.AdvanceTo(Math.Min(end, w.Time + 2 * SimTime.Hour));
+                    Timeline.Worked(_simClock.Elapsed.TotalSeconds);
+                    DisplayTime = w.Time; // the seasons go by behind the veil
+                    if (w.Time >= look)
+                    {
+                        look = w.Time + 2 * SimTime.Day;
+                        var c = Challenges.Evaluate(w);
+                        if (c.state != ChallengeState.InProgress || Done(c) > before) break;
+                    }
+                    yield return new Progress((w.Time - from) / (float)(end - from), w.Time);
+                }
             }
-            DisplayTime = w.Time;
-            SpeedIndex = 0;
-            Challenge = Challenges.Evaluate(w);
-            OnWorldChanged?.Invoke();
-            return $"{SimTime.Format(w.Time)}";
+            finally
+            {
+                // also when the player stops it early: they are simply somewhere along the way
+                DisplayTime = w.Time;
+                SpeedIndex = 0;
+                Challenge = Challenges.Evaluate(w);
+                OnWorldChanged?.Invoke();
+                Toast("Time folds forward to " + SimTime.Format(w.Time) + ".");
+            }
         }
 
         void ResolveChallenge()
@@ -292,9 +323,10 @@ namespace GOA.Game
             Services.Ads.TryShowInterstitial(Placements.AfterChallengeResults);
         }
 
-        public void SecondChance()
+        public IEnumerable<Progress> SecondChanceSteps()
         {
-            var rewound = Timeline.RewindLastIntervention();
+            Timeline rewound = null;
+            foreach (var p in Timeline.BranchSteps(Timeline.LastInterventionTime(), Timeline.Name, t => rewound = t)) yield return p;
             Timelines[ActiveIndex] = rewound;
             DisplayTime = rewound.World.Time;
             Mode = SessionMode.Playing;
@@ -321,15 +353,24 @@ namespace GOA.Game
                 var pre = Timeline.World.Validate(input);
                 if (!pre.ok) { Toast(pre.message); return pre; }
                 GlimpseArmed = false;
-                RunHeavy("Glimpsing two years ahead...", () =>
-                {
-                    var g = Counterfactual.Foresee(Timeline, input, 2 * SimTime.Year);
-                    SetModal(true);
-                    OnGlimpse?.Invoke(g, input, at);
-                });
+                RunLong("Glimpsing two years ahead", GlimpseSteps(input, at));
                 return new PowerResult { ok = true, message = "glimpse" };
             }
             return ActNow(input);
+        }
+
+        IEnumerable<Progress> GlimpseSteps(PlayerInput input, Vector3 at)
+        {
+            Counterfactual.Glimpse g = null;
+            bool shown = false;
+            try
+            {
+                foreach (var p in Counterfactual.ForeseeSteps(Timeline, input, 2 * SimTime.Year, x => g = x)) yield return p;
+                shown = true;
+                SetModal(true);
+                OnGlimpse?.Invoke(g, input, at);
+            }
+            finally { if (!shown) GlimpseArmed = true; } // stopped early: the glimpse they earned is still theirs
         }
 
         public PowerResult ActNow(PlayerInput input)
@@ -357,6 +398,13 @@ namespace GOA.Game
 
         void HandleEvent(SimEvent e)
         {
+            if (Busy)
+            {
+                // years going by behind the veil: discoveries still count, but no fanfare for every little thing
+                var found = Mode == SessionMode.Playing ? Codex.Consider(e) : null;
+                if (found.HasValue) OnCodex?.Invoke(found.Value);
+                return;
+            }
             OnEvent?.Invoke(e);
             if (View) View.OnSimEvent(e);
             if (Mode == SessionMode.Playing && (e.type == SimEventType.FireStarted || e.type == SimEventType.BuildingDestroyed || e.type == SimEventType.CartRoll) && e.hasPos && Vector3.Distance(Rig.Target, TerrainBuilder.Ground(e.pos)) < 90) Rig.Shake(1.1f, 0.5f);
@@ -421,10 +469,11 @@ namespace GOA.Game
 
         public bool CanBranch => Timelines.Count < BranchAllowance + 1;
 
-        public void Branch(long at)
+        public IEnumerable<Progress> BranchSteps(long at)
         {
-            if (!CanBranch) { Toast("No more alternate timelines available. A Timeline Experiment can open another."); return; }
-            var nb = Timeline.Branch(at, NumeralName(Timelines.Count + 1));
+            if (!CanBranch) { Toast("No more alternate timelines available. A Timeline Experiment can open another."); yield break; }
+            Timeline nb = null;
+            foreach (var p in Timeline.BranchSteps(at, NumeralName(Timelines.Count + 1), t => nb = t)) yield return p;
             Timelines.Add(nb);
             SwitchTimeline(Timelines.Count - 1);
             SpeedIndex = 0;
@@ -449,14 +498,15 @@ namespace GOA.Game
             OnWorldChanged?.Invoke();
         }
 
-        public void EnterReplay(SimEvent e)
+        public IEnumerable<Progress> ReplaySteps(SimEvent e)
         {
-            if (Timeline == null || e == null) return;
+            if (Timeline == null || e == null) yield break;
             long start = Math.Max(World.StartTime, e.time - 25 * SimTime.Minute);
-            var kept = new List<PlayerInput>();
+            var again = Timeline.Again(Timeline.InputsBefore(start), start);
+            while (!again.Done) { again.Step(); yield return again.Progress; }
             _replayPending.Clear();
-            foreach (var i in Timeline.Inputs) { if (i.time < start) kept.Add(i); else _replayPending.Add(i); }
-            _replayWorld = Timeline.Replay(Timeline.Seed, Timeline.Scenario, kept, start);
+            foreach (var i in Timeline.Inputs) if (i.time >= start) _replayPending.Add(i);
+            _replayWorld = again.World;
             _replayEnd = Math.Min(Timeline.World.Time, e.time + 3 * SimTime.Hour);
             ReplayEvent = e;
             Mode = SessionMode.Replay;
@@ -498,53 +548,56 @@ namespace GOA.Game
 
         public void Save()
         {
-            if (Timelines.Count == 0) return;
+            if (Timelines.Count == 0 || Busy) return;
             try
             {
                 var f = new SaveFile { active = ActiveIndex, savedAtUtc = DateTime.UtcNow.ToString("o") };
-                foreach (var t in Timelines) f.timelines.Add(t.ToSave());
-                File.WriteAllText(SavePath, JsonUtility.ToJson(f));
+                var worlds = new List<byte[]>();
+                foreach (var t in Timelines) { f.timelines.Add(t.ToSave()); worlds.Add(t.Now().Data); }
+                Store.Write(f, worlds, _saveGeneration);
+                _saveGeneration = f.generation;
                 Services.Analytics.Flush();
             }
             catch (Exception ex) { Debug.LogWarning("[GOA] save failed: " + ex.Message); Toast("Could not save: " + ex.Message); }
         }
 
-        public bool Load()
+        /// <summary>
+        /// Bring back the saved game. Normally a moment's work (each world is on disk); a save from an older version has
+        /// to live its history again once, which is then saved the quick way.
+        /// </summary>
+        public IEnumerable<Progress> LoadSteps()
         {
-            try
+            var f = Store.Read();
+            if (f == null) { Toast("The saved history could not be read."); yield break; }
+            var loaded = new List<Timeline>();
+            bool same = true;
+            int n = f.timelines.Count;
+            for (int k = 0; k < n; k++)
             {
-                if (!HasSave) return false;
-                var f = JsonUtility.FromJson<SaveFile>(File.ReadAllText(SavePath));
-                if (f == null || f.timelines == null || f.timelines.Count == 0) return false;
-                Timelines.Clear();
-                bool allValid = true;
-                foreach (var ts in f.timelines)
-                {
-                    var t = Timeline.FromSave(ts);
-                    if (!t.VerifyHash(ts)) allValid = false;
-                    Timelines.Add(t);
-                }
-                ActiveIndex = Mathf.Clamp(f.active, 0, Timelines.Count - 1);
-                BranchAllowance = Math.Max(2, Timelines.Count - 1);
-                Mode = SessionMode.Playing;
-                _replayWorld = null;
-                DisplayTime = Timeline.World.Time;
-                SpeedIndex = 0;
-                BindView(Timeline.World);
-                Challenge = Challenges.Evaluate(Timeline.World);
-                Rig.AutoOrbit = false;
-                Rig.FocusOn(new Vector3(10, 0, 0), 85, 1.5f);
-                if (!allValid) Toast("This save was made by a different version; history was re-simulated and may differ slightly.");
-                Services.Analytics.Track("world_load");
-                OnWorldChanged?.Invoke();
-                return true;
+                Timeline t = null;
+                foreach (var p in Timeline.FromSaveSteps(f.timelines[k], Store.ReadWorld(f.timelines[k].worldFile), x => t = x))
+                    yield return new Progress((k + p.part) / n, p.time);
+                if (!t.VerifyHash(f.timelines[k])) same = false;
+                loaded.Add(t);
             }
-            catch (Exception ex)
-            {
-                Debug.LogWarning("[GOA] load failed: " + ex);
-                Toast("The saved history could not be read.");
-                return false;
-            }
+            // nothing changes until everything is back, so stopping early or a damaged file leaves the menu as it was
+            Timelines.Clear();
+            Timelines.AddRange(loaded);
+            _saveGeneration = f.generation;
+            _autosave = 0; // write it back the quick way at once
+            ActiveIndex = Mathf.Clamp(f.active, 0, Timelines.Count - 1);
+            BranchAllowance = Math.Max(2, Timelines.Count - 1);
+            Mode = SessionMode.Playing;
+            _replayWorld = null;
+            DisplayTime = Timeline.World.Time;
+            SpeedIndex = 0;
+            BindView(Timeline.World);
+            Challenge = Challenges.Evaluate(Timeline.World);
+            Rig.AutoOrbit = false;
+            Rig.FocusOn(new Vector3(10, 0, 0), 85, 1.5f);
+            if (!same) Toast("This save was made by a different version, so a few details of its history may differ.");
+            Services.Analytics.Track("world_load");
+            OnWorldChanged?.Invoke();
         }
 
         void OnApplicationPause(bool paused) { if (paused && Mode == SessionMode.Playing) Save(); }

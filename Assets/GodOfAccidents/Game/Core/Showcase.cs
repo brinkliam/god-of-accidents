@@ -71,7 +71,8 @@ namespace GOA.Game
                 // the late goals: skip ahead twice
                 for (int k = 0; k < 3 && s.Challenge.state == ChallengeState.InProgress; k++)
                 {
-                    Note("skip ahead -> " + s.SkipToNextMilestone());
+                    foreach (var _ in s.SkipSteps()) { }
+                    Note("skip ahead -> " + GOA.Sim.SimTime.Format(s.World.Time));
                     yield return new WaitForSeconds(1.5f);
                 }
                 Note("challenge: " + s.Challenge.state + " " + s.Challenge.headline);

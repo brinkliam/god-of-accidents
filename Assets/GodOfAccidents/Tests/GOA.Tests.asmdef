@@ -4,6 +4,7 @@
     "references": [
         "GOA.Simulation",
         "GOA.Services",
+        "GOA.Game",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

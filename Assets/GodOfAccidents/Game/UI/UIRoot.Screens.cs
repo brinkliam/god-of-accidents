@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using GOA.Services;
 using GOA.Sim;
@@ -17,7 +18,7 @@ namespace GOA.Game
             screen.Add(L("GOD OF ACCIDENTS", "title-xl"));
             screen.Add(L("THE SMALLEST ACCIDENT CAN CHANGE THE FATE OF A CIVILISATION", "title-sub"));
             var col = new VisualElement(); col.AddToClassList("menu-col");
-            var cont = Btn("CONTINUE", () => Veil("Remembering your world...", () => { if (S.Load()) Audio?.Ui("begin"); }), "btn-menu", "btn-primary");
+            var cont = Btn("CONTINUE", () => { Audio?.Ui("begin"); Veil("Remembering your world", S.LoadSteps()); }, "btn-menu", "btn-primary");
             cont.name = "continue";
             col.Add(cont);
             col.Add(Btn("NEW WORLD", ShowNewWorld, "btn-menu"));
@@ -275,7 +276,7 @@ namespace GOA.Game
             else
             {
                 if (S.Timeline.World.InterventionCount > 0)
-                    row.Add(Btn("Second Chance (ad)", () => Rewarded(Placements.SecondChance, () => { CloseModal(dim); Veil("Folding time back...", S.SecondChance); }), "btn-ad"));
+                    row.Add(Btn("Second Chance (ad)", () => Rewarded(Placements.SecondChance, () => { CloseModal(dim); Veil("Folding time back", S.SecondChanceSteps(), canStop: false); }), "btn-ad"));
                 row.Add(Btn("Try again", () => { CloseModal(dim); S.Retry(); }, "btn-primary"));
             }
             row.Add(Btn("Open the timeline", () => { CloseModal(dim); S.ContinueAfterResults(); S.SetSpeed(0); OpenTimeline(); }, "btn-ghost"));
@@ -363,8 +364,8 @@ namespace GOA.Game
                 row.RegisterCallback<ClickEvent>(_ => { _graph.Select(cc.id); TimelineSelect(cc); });
                 _timelineSide.Add(row);
             }
-            _timelineSide.Add(Btn("Replay this moment", () => { CloseTimeline(); Veil("Rewinding time...", () => S.EnterReplay(e)); }, "btn-primary"));
-            _timelineSide.Add(Btn("Branch: what if...", () => { CloseTimeline(); Veil("Splitting the timeline...", () => S.Branch(Math.Max(World.StartTime, e.time - SimTime.Hour))); }, S.CanBranch ? "btn-ghost" : "btn-disabled"));
+            _timelineSide.Add(Btn("Replay this moment", () => { CloseTimeline(); Veil("Rewinding time", S.ReplaySteps(e)); }, "btn-primary"));
+            _timelineSide.Add(Btn("Branch: what if...", () => { CloseTimeline(); Veil("Splitting the timeline", S.BranchSteps(Math.Max(World.StartTime, e.time - SimTime.Hour))); }, S.CanBranch ? "btn-ghost" : "btn-disabled"));
             _timelineSide.Add(Btn("Show in the world", () => { CloseTimeline(); ShowEvent(e); if (e.hasPos) Rig.FocusOn(TerrainBuilder.Ground(e.pos), 30, 1.4f); }, "btn-ghost"));
         }
 
@@ -378,12 +379,14 @@ namespace GOA.Game
                 var other = S.Timelines[S.ActiveIndex == 0 ? 1 : 0];
                 CompareBlock(S.Timeline.World, other.World, S.Timeline.Name, other.Name);
             }
-            var btn = Btn("Compare with a world where you never acted", () => Veil("Imagining a world without you...", () =>
-            {
-                var baseline = Timeline.Replay(S.Timeline.Seed, S.Timeline.Scenario, new System.Collections.Generic.List<PlayerInput>(), S.World.Time);
-                CompareBlock(S.World, baseline, S.Timeline.Name, "Untouched");
-            }), "btn-ghost", "btn-wrap");
-            _timelineSide.Add(btn);
+            _timelineSide.Add(Btn("Compare with a world where you never acted", () => Veil("Imagining a world without you", NeverActedSteps()), "btn-ghost", "btn-wrap"));
+        }
+
+        IEnumerable<Progress> NeverActedSteps()
+        {
+            var again = S.Timeline.Again(new List<PlayerInput>(), S.World.Time);
+            while (!again.Done) { again.Step(); yield return again.Progress; }
+            CompareBlock(S.World, again.World, S.Timeline.Name, "Untouched");
         }
 
         void CompareBlock(World a, World bw, string an, string bn)

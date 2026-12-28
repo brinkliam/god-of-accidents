@@ -8,7 +8,8 @@ namespace GOA.Sim
     /// for a door point), and any leg that would cut through a building is replaced by the shortest way round:
     /// a small search over building corners (a metre clear of the walls, pushed further out where neighbours crowd in)
     /// in which every leg is clear. Routes between the same two points repeat all day, so results are cached for as long
-    /// as the set of standing buildings is unchanged. The cache is a pure function of that state, so replays match.
+    /// as the set of standing buildings is unchanged; so is which corner can see which. Every cache is a pure function of
+    /// that state, so replays match. This runs for every walk of every villager: re-time it (SimBench) when it changes.
     /// </summary>
     public partial class World
     {
@@ -60,12 +61,13 @@ namespace GOA.Sim
         /// <summary>Index (into the cached building info) of a standing building whose footprint holds p, or -1.</summary>
         int Containing(Vec2 p)
         {
-            var near = NearSegment(p, p);
-            for (int n = 0; n < near.Count; n++)
+            var boxes = _boxes;
+            for (int n = 0; n < _boxCount; n++)
             {
-                int i = near[n];
-                if (!_standing[i]) continue;
-                if (Inside(LocalOf(ref _bInfo[i], p), _bInfo[i].hx, _bInfo[i].hz)) return i;
+                ref var x = ref boxes[n];
+                float dx = p.x - x.x, dz = p.z - x.z;
+                if (dx > x.r || dx < -x.r || dz > x.r || dz < -x.r) continue;
+                if (Inside(new Vec2(dx * x.cs + dz * x.sn, -dx * x.sn + dz * x.cs), x.hx, x.hz)) return x.index;
             }
             return -1;
         }
@@ -102,13 +104,14 @@ namespace GOA.Sim
         /// <summary>Does a-b pass through a standing building (other than one it starts or ends in)?</summary>
         bool Blocked(Vec2 a, Vec2 b)
         {
-            var near = NearSegment(a, b);
-            for (int n = 0; n < near.Count; n++)
+            float minX = Math.Min(a.x, b.x), maxX = Math.Max(a.x, b.x), minZ = Math.Min(a.z, b.z), maxZ = Math.Max(a.z, b.z);
+            var boxes = _boxes;
+            for (int n = 0; n < _boxCount; n++)
             {
-                int i = near[n];
-                if (!_standing[i]) continue;
-                ref var bi = ref _bInfo[i];
-                if (SegDistSq(a, b, bi.b.pos) > bi.r2) continue;
+                ref var x = ref boxes[n];
+                if (x.x + x.r < minX || x.x - x.r > maxX || x.z + x.r < minZ || x.z - x.r > maxZ) continue;
+                if (SegDistSq(a, b, new Vec2(x.x, x.z)) > x.r2) continue;
+                ref var bi = ref _bInfo[x.index];
                 var la = LocalOf(ref bi, a); var lb = LocalOf(ref bi, b);
                 if (Inside(la, bi.hx, bi.hz) || Inside(lb, bi.hx, bi.hz)) continue;
                 if (SegmentHitsBox(la, lb, bi.hx, bi.hz, out _)) return true;
@@ -116,9 +119,14 @@ namespace GOA.Sim
             return false;
         }
 
-        readonly Dictionary<(int, int, int, int), Vec2[]> _detours = new Dictionary<(int, int, int, int), Vec2[]>();
-        readonly List<Vec2> _nodes = new List<Vec2>();
-        readonly List<int> _area = new List<int>();
+        [Cache] readonly Dictionary<(int, int, int, int), Vec2[]> _detours = new Dictionary<(int, int, int, int), Vec2[]>();
+        [Cache] readonly List<int> _area = new List<int>();
+
+        // scratch for the search, reused so a walk allocates only its own route
+        [Cache] Vec2[] _nPos = new Vec2[64];
+        [Cache] int[] _nCorner = new int[64], _nPrev = new int[64];
+        [Cache] float[] _nDist = new float[64], _nLeft = new float[64];
+        [Cache] byte[] _nState = new byte[64];
 
         /// <summary>The shortest way from a to b round the buildings in between (b included, a not).</summary>
         Vec2[] Detour(Vec2 a, Vec2 b)
@@ -126,107 +134,166 @@ namespace GOA.Sim
             var key = (BitConverter.SingleToInt32Bits(a.x), BitConverter.SingleToInt32Bits(a.z), BitConverter.SingleToInt32Bits(b.x), BitConverter.SingleToInt32Bits(b.z));
             if (_detours.TryGetValue(key, out var hit)) return hit;
             if (_detours.Count > 20000) _detours.Clear();
-
             // most walks have one building in the way: go round its nearer side if that is clear
-            var simple = AroundFirst(a, b);
-            if (simple != null) { _detours[key] = simple; return simple; }
-
-            // corners of every standing building around the walk, each pushed clear of any neighbour it lands in
-            _nodes.Clear(); _nodes.Add(a); _nodes.Add(b);
-            float pad = 8f;
-            var lo = new Vec2(Math.Min(a.x, b.x) - pad, Math.Min(a.z, b.z) - pad);
-            var hi = new Vec2(Math.Max(a.x, b.x) + pad, Math.Max(a.z, b.z) + pad);
-            _area.Clear(); _area.AddRange(NearSegment(lo, hi));
-            foreach (int i in _area)
-            {
-                if (!_standing[i]) continue;
-                float cx = _bInfo[i].hx - WallTest + WallClear, cz = _bInfo[i].hz - WallTest + WallClear;
-                for (int k = 0; k < 4; k++)
-                {
-                    float sx = k == 0 || k == 3 ? 1 : -1, sz = k < 2 ? 1 : -1;
-                    for (float extra = 0; extra <= 4f; extra += 1f)
-                    {
-                        var c = WorldOf(ref _bInfo[i], new Vec2(sx * (cx + extra), sz * (cz + extra)));
-                        if (Containing(c) < 0) { _nodes.Add(c); break; }
-                    }
-                }
-            }
-
-            // Dijkstra over the corners; a leg counts only if it is clear of every building
-            int N = _nodes.Count;
-            var dist = new float[N]; var prev = new int[N]; var done = new bool[N];
-            for (int i = 0; i < N; i++) { dist[i] = float.MaxValue; prev[i] = -1; }
-            dist[0] = 0;
-            for (int it = 0; it < N; it++)
-            {
-                int u = -1; float best = float.MaxValue;
-                for (int i = 0; i < N; i++) if (!done[i] && dist[i] < best) { best = dist[i]; u = i; }
-                if (u < 0 || u == 1) break;
-                done[u] = true;
-                for (int v = 0; v < N; v++)
-                {
-                    if (done[v]) continue;
-                    float d = dist[u] + Vec2.Distance(_nodes[u], _nodes[v]);
-                    if (d >= dist[v]) continue;
-                    if (Blocked(_nodes[u], _nodes[v])) continue;
-                    dist[v] = d; prev[v] = u;
-                }
-            }
-            Vec2[] route;
-            if (prev[1] < 0) route = new[] { b };   // boxed in: walk straight rather than stand still
-            else
-            {
-                var rev = new List<Vec2>();
-                for (int v = 1; v != 0; v = prev[v]) rev.Add(_nodes[v]);
-                rev.Reverse();
-                route = rev.ToArray();
-            }
+            var route = AroundFirst(a, b) ?? Search(a, b);
             _detours[key] = route;
             return route;
+        }
+
+        /// <summary>Shortest path over the corners of every standing building around the walk (A*, a straight line being the
+        /// least that can be left). A leg counts only if it is clear of every building; it is tested only when it could
+        /// still be part of the answer.</summary>
+        Vec2[] Search(Vec2 a, Vec2 b)
+        {
+            const float pad = 8f;
+            _area.Clear();
+            _area.AddRange(NearSegment(new Vec2(Math.Min(a.x, b.x) - pad, Math.Min(a.z, b.z) - pad), new Vec2(Math.Max(a.x, b.x) + pad, Math.Max(a.z, b.z) + pad)));
+            int N = 2, need = 2 + _area.Count * 4;
+            if (_nPos.Length < need)
+            {
+                int size = Math.Max(need, _nPos.Length * 2);
+                _nPos = new Vec2[size]; _nCorner = new int[size]; _nPrev = new int[size]; _nDist = new float[size]; _nLeft = new float[size]; _nState = new byte[size];
+            }
+            _nPos[0] = a; _nCorner[0] = -1; _nPos[1] = b; _nCorner[1] = -1;
+            for (int n = 0; n < _area.Count; n++)
+            {
+                int i = _area[n];
+                if (!_standing[i]) continue;
+                Corners(i);
+                for (int k = 0; k < 4; k++)
+                {
+                    int c = i * 4 + k;
+                    if (_cornerExtra[c] < 0) continue;
+                    _nPos[N] = _cornerPos[c]; _nCorner[N] = c; N++;
+                }
+            }
+            for (int i = 0; i < N; i++) { _nDist[i] = float.MaxValue; _nPrev[i] = -1; _nState[i] = 0; _nLeft[i] = Vec2.Distance(_nPos[i], b); }
+            _nDist[0] = 0; _nState[0] = 1;
+
+            while (true)
+            {
+                int u = -1; float best = float.MaxValue;
+                for (int i = 0; i < N; i++) if (_nState[i] == 1 && _nDist[i] + _nLeft[i] < best) { best = _nDist[i] + _nLeft[i]; u = i; }
+                if (u < 0 || u == 1) break;
+                _nState[u] = 2;
+                // the goal first: once there is a way through, longer legs need no testing
+                for (int step = 0; step < N; step++)
+                {
+                    int v = step == 0 ? 1 : step == 1 ? 0 : step;
+                    if (_nState[v] == 2) continue;
+                    float d = _nDist[u] + Vec2.Distance(_nPos[u], _nPos[v]);
+                    if (d > _nDist[v] || d + _nLeft[v] > _nDist[1] + 0.01f) continue;
+                    if (d == _nDist[v])
+                    {
+                        // equally short: keep the one reached through the nearer point, so the order of the search never matters
+                        int p = _nPrev[v];
+                        if (p < 0 || _nDist[u] > _nDist[p] || (_nDist[u] == _nDist[p] && u > p)) continue;
+                    }
+                    if (NodesBlocked(u, v)) continue;
+                    _nDist[v] = d; _nPrev[v] = u; _nState[v] = 1;
+                }
+            }
+
+            if (_nPrev[1] < 0) return new[] { b };   // boxed in: walk straight rather than stand still
+            int len = 0;
+            for (int v = 1; v != 0; v = _nPrev[v]) len++;
+            var route = new Vec2[len];
+            for (int v = 1; v != 0; v = _nPrev[v]) route[--len] = _nPos[v];
+            return route;
+        }
+
+        bool NodesBlocked(int u, int v)
+        {
+            int cu = _nCorner[u], cv = _nCorner[v];
+            return cu >= 0 && cv >= 0 ? CornersBlocked(cu, cv) : Blocked(_nPos[u], _nPos[v]);
+        }
+
+        // Every building's four corners (a metre clear of the walls, pushed further out where a neighbour crowds in), and
+        // whether each can see each other. Worked out the first time they are asked for, forgotten when a building goes up or down.
+        [Cache] Vec2[] _cornerPos = new Vec2[0];
+        [Cache] sbyte[] _cornerExtra = new sbyte[0];
+        [Cache] byte[] _cornersKnown = new byte[0];
+        [Cache] byte[] _sight = new byte[0];
+
+        void ForgetSight()
+        {
+            int c = Buildings.Count * 4;
+            if (_cornerPos.Length != c) { _cornerPos = new Vec2[c]; _cornerExtra = new sbyte[c]; _cornersKnown = new byte[Buildings.Count]; _sight = new byte[c * c]; }
+            else { Array.Clear(_cornersKnown, 0, _cornersKnown.Length); Array.Clear(_sight, 0, _sight.Length); }
+        }
+
+        /// <summary>Work out the corners of a building: how far out each is pushed (0-4 m), or -1 if there is no room for it.</summary>
+        void Corners(int i)
+        {
+            if (_cornersKnown[i] != 0) return;
+            _cornersKnown[i] = 1;
+            float cx = _bInfo[i].hx - WallTest + WallClear, cz = _bInfo[i].hz - WallTest + WallClear;
+            for (int k = 0; k < 4; k++)
+            {
+                float sx = k == 0 || k == 3 ? 1 : -1, sz = k < 2 ? 1 : -1;
+                _cornerExtra[i * 4 + k] = -1;
+                for (float extra = 0; extra <= 4f; extra += 1f)
+                {
+                    var c = WorldOf(ref _bInfo[i], new Vec2(sx * (cx + extra), sz * (cz + extra)));
+                    if (Containing(c) >= 0) continue;
+                    _cornerPos[i * 4 + k] = c; _cornerExtra[i * 4 + k] = (sbyte)extra;
+                    break;
+                }
+            }
+        }
+
+        bool CornersBlocked(int c, int d)
+        {
+            int i = c * _cornerPos.Length + d;
+            if (_sight[i] == 0) _sight[i] = Blocked(_cornerPos[c], _cornerPos[d]) ? (byte)2 : (byte)1;
+            return _sight[i] == 2;
         }
 
         Vec2[] AroundFirst(Vec2 a, Vec2 b)
         {
             int first = -1; float bestT = float.MaxValue;
-            var near = NearSegment(a, b);
-            for (int n = 0; n < near.Count; n++)
+            for (int n = 0; n < _boxCount; n++)
             {
-                int i = near[n];
-                if (!_standing[i]) continue;
-                ref var bi = ref _bInfo[i];
-                if (SegDistSq(a, b, bi.b.pos) > bi.r2) continue;
+                ref var x = ref _boxes[n];
+                if (SegDistSq(a, b, new Vec2(x.x, x.z)) > x.r2) continue;
+                ref var bi = ref _bInfo[x.index];
                 var la = LocalOf(ref bi, a); var lb = LocalOf(ref bi, b);
                 if (Inside(la, bi.hx, bi.hz) || Inside(lb, bi.hx, bi.hz)) continue;
-                if (SegmentHitsBox(la, lb, bi.hx, bi.hz, out float t) && t < bestT) { bestT = t; first = i; }
+                if (SegmentHitsBox(la, lb, bi.hx, bi.hz, out float t) && t < bestT) { bestT = t; first = x.index; }
             }
             if (first < 0) return null;
-            float cx = _bInfo[first].hx - WallTest + WallClear, cz = _bInfo[first].hz - WallTest + WallClear;
-            var c = new Vec2[4];
-            for (int k = 0; k < 4; k++)
+            Corners(first);
+            int f = first * 4;
+            for (int k = 0; k < 4; k++) if (_cornerExtra[f + k] != 0) return null;   // crowded: leave it to the full search
+            int ia = 0, ib = 0;
+            for (int k = 1; k < 4; k++)
             {
-                float sx = k == 0 || k == 3 ? 1 : -1, sz = k < 2 ? 1 : -1;
-                c[k] = WorldOf(ref _bInfo[first], new Vec2(sx * cx, sz * cz));
-                if (Containing(c[k]) >= 0) return null;   // crowded: leave it to the full search
+                if (Vec2.Distance(_cornerPos[f + k], a) < Vec2.Distance(_cornerPos[f + ia], a)) ia = k;
+                if (Vec2.Distance(_cornerPos[f + k], b) < Vec2.Distance(_cornerPos[f + ib], b)) ib = k;
             }
-            int ia = NearestOf(c, a), ib = NearestOf(c, b);
-            Vec2[] best = null; float bestLen = float.MaxValue;
+            int bestDir = 0; float bestLen = float.MaxValue;
             for (int dir = 1; dir <= 3; dir += 2)
             {
-                var way = new List<Vec2>();
-                for (int k = ia; ; k = (k + dir) % 4) { way.Add(c[k]); if (k == ib) break; }
-                way.Add(b);
-                float len = 0; var prev = a; bool ok = true;
-                foreach (var p in way) { len += Vec2.Distance(prev, p); if (Blocked(prev, p)) { ok = false; break; } prev = p; }
-                if (ok && len < bestLen) { bestLen = len; best = way.ToArray(); }
+                float len = Vec2.Distance(a, _cornerPos[f + ia]);
+                if (Blocked(a, _cornerPos[f + ia])) break;   // both ways round start with this leg
+                bool ok = true; int k = ia;
+                while (k != ib && ok)
+                {
+                    int next = (k + dir) % 4;
+                    len += Vec2.Distance(_cornerPos[f + k], _cornerPos[f + next]);
+                    ok = !CornersBlocked(f + k, f + next);
+                    k = next;
+                }
+                if (!ok) continue;
+                len += Vec2.Distance(_cornerPos[f + ib], b);
+                if (len < bestLen && !Blocked(_cornerPos[f + ib], b)) { bestLen = len; bestDir = dir; }
             }
-            return best;
-        }
-
-        static int NearestOf(Vec2[] c, Vec2 p)
-        {
-            int best = 0;
-            for (int i = 1; i < c.Length; i++) if (Vec2.Distance(c[i], p) < Vec2.Distance(c[best], p)) best = i;
-            return best;
+            if (bestDir == 0) return null;
+            int count = 2; for (int k = ia; k != ib; k = (k + bestDir) % 4) count++;
+            var way = new Vec2[count];
+            for (int n = 0, k = ia; n < count - 1; n++, k = (k + bestDir) % 4) way[n] = _cornerPos[f + k];
+            way[count - 1] = b;
+            return way;
         }
 
         // ------------------------------------------------------------------ building cache
@@ -234,13 +301,19 @@ namespace GOA.Sim
         // a coarse grid of buildings so a walk only looks at the few beside it, with each building's rotation
         // and size cached (they never change once placed); rebuilt when buildings are added
         struct BInfo { public Building b; public float cs, sn, hx, hz, r2; }
+        // the standing buildings alone, packed for the wall tests, in grid order (so the first match is always the same one)
+        struct Box { public float x, z, r, r2, cs, sn, hx, hz; public int index; }
+        [Cache] Box[] _boxes = new Box[0];
+        [Cache] int _boxCount;
+        [Cache] int[] _gridOrder = new int[0];
         const float GridCell = 12f;
-        readonly Dictionary<long, List<int>> _bGrid = new Dictionary<long, List<int>>();
-        readonly List<int> _near = new List<int>();
-        BInfo[] _bInfo = new BInfo[0];
-        bool[] _standing = new bool[0];
-        long _standingHash = -1;
-        int _bGridCount = -1; float _bGridReach;
+        [Cache] readonly Dictionary<long, List<int>> _bGrid = new Dictionary<long, List<int>>();
+        [Cache] readonly List<int> _near = new List<int>();
+        [Cache] BInfo[] _bInfo = new BInfo[0];
+        [Cache] bool[] _standing = new bool[0];
+        [Cache] long _standingHash = -1;
+        [Cache] int _bGridCount = -1;
+        [Cache] float _bGridReach;
 
         static long CellKey(int x, int z) => ((long)x << 32) ^ (uint)z;
 
@@ -257,7 +330,17 @@ namespace GOA.Sim
                 _standing[i] = s;
                 if (s) h = h * 31 + i + 1;
             }
-            if (h != _standingHash) { _standingHash = h; _detours.Clear(); }
+            if (h == _standingHash) return;
+            _standingHash = h;
+            _detours.Clear();
+            _boxCount = 0;
+            foreach (int i in _gridOrder)
+            {
+                if (!_standing[i]) continue;
+                ref var bi = ref _bInfo[i];
+                _boxes[_boxCount++] = new Box { x = bi.b.pos.x, z = bi.b.pos.z, r = (float)Math.Sqrt(bi.r2) + 0.01f, r2 = bi.r2, cs = bi.cs, sn = bi.sn, hx = bi.hx, hz = bi.hz, index = i };
+            }
+            ForgetSight();
         }
 
         void EnsureGrid()
@@ -279,6 +362,16 @@ namespace GOA.Sim
                 if (!_bGrid.TryGetValue(k, out var list)) _bGrid[k] = list = new List<int>();
                 list.Add(i);
             }
+            _boxes = new Box[Buildings.Count]; _boxCount = 0;
+            _gridOrder = new int[Buildings.Count];
+            for (int i = 0; i < _gridOrder.Length; i++) _gridOrder[i] = i;
+            int Cell(float v) => (int)Math.Floor(v / GridCell);
+            Array.Sort(_gridOrder, (i, j) =>
+            {
+                int c = Cell(Buildings[i].pos.x).CompareTo(Cell(Buildings[j].pos.x));
+                if (c == 0) c = Cell(Buildings[i].pos.z).CompareTo(Cell(Buildings[j].pos.z));
+                return c != 0 ? c : i.CompareTo(j);
+            });
         }
 
         List<int> NearSegment(Vec2 a, Vec2 b)

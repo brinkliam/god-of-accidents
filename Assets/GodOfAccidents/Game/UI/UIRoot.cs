@@ -69,7 +69,7 @@ namespace GOA.Game
             BuildChainCard();
 
             S.OnToast += Toast;
-            S.RunHeavy = Veil;
+            S.RunLong = (message, steps) => Veil(message, steps);
             S.OnEvent += OnSimEvent;
             S.OnTurningPoint += e => QueueBig(() => Banner(e), 3.6f);
             S.OnCodex += e => QueueBig(() => CodexReveal(e), 3.4f);
@@ -206,7 +206,7 @@ namespace GOA.Game
             if (_inspectorTick <= 0 && _inspector.style.display == DisplayStyle.Flex) { _inspectorTick = 0.6f; RefreshInspector(); }
             UpdateFloatingName();
             var kb = UnityEngine.InputSystem.Keyboard.current;
-            if (kb != null && S.Mode != SessionMode.Menu && _modal.childCount == 0)
+            if (kb != null && S.Mode != SessionMode.Menu && _modal.childCount == 0 && !S.Busy)
             {
                 if (kb.spaceKey.wasPressedThisFrame) S.TogglePause();
                 if (kb.tKey.wasPressedThisFrame) { if (_timelineOpen) CloseTimeline(); else OpenTimeline(); }

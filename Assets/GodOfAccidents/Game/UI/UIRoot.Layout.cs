@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using GOA.Sim;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -66,36 +67,75 @@ namespace GOA.Game
             }
         }
 
-        // ------------------------------------------------------------------ "folding time" veil for heavy work
+        // ------------------------------------------------------------------ "folding time" veil for long jobs
 
-        VisualElement _veil;
-        Action _veilWork;
+        VisualElement _veil, _veilProgress, _veilFill;
+        Label _veilWhen;
+        Button _veilStop;
+        IEnumerator<Progress> _veilSteps;
         int _veilFrames;
+        float _veilSince;
 
         /// <summary>
-        /// Show a short "folding time" overlay, let it render, then run work that re-simulates history (load, branch,
-        /// replay, glimpse). On the web that work can take a moment; the player sees why instead of a frozen frame.
+        /// Run a job that lives history again (load, branch, replay, glimpse) a slice per frame. The village keeps
+        /// drawing, the bar keeps moving and says which year it has reached, and the player can change their mind:
+        /// however long it takes, it never looks stuck.
         /// </summary>
-        public void Veil(string message, Action work)
+        public void Veil(string message, IEnumerable<Progress> steps, bool canStop = true)
         {
-            if (_veilWork != null) { work(); return; }
-            _veil?.RemoveFromHierarchy();
+            if (_veilSteps != null) return; // one at a time: a second tap on the same button
             _veil = new VisualElement { pickingMode = PickingMode.Position };
             _veil.AddToClassList("screen"); _veil.AddToClassList("veil");
-            var l = L(message, "veil-text");
-            _veil.Add(l);
+            _veil.Add(L(message, "veil-text"));
+            _veilProgress = new VisualElement(); _veilProgress.AddToClassList("veil-progress");
+            var track = new VisualElement(); track.AddToClassList("veil-track");
+            _veilFill = new VisualElement(); _veilFill.AddToClassList("veil-fill");
+            track.Add(_veilFill);
+            _veilProgress.Add(track);
+            _veilWhen = L("", "veil-when");
+            _veilProgress.Add(_veilWhen);
+            _veilStop = canStop ? Btn("Stop", EndVeil, "btn-ghost", "veil-stop") : null;
+            if (canStop) { _veilProgress.Add(_veilStop); _veilStop.style.visibility = Visibility.Hidden; }
+            _veilProgress.style.visibility = Visibility.Hidden; // a quick job never flashes a bar
+            _veil.Add(_veilProgress);
             _adLayer.Add(_veil);
-            _veilWork = work;
-            _veilFrames = 2;
+            _veilSteps = steps.GetEnumerator();
+            _veilFrames = 2; // let the veil appear before the work begins
+            _veilSince = Time.realtimeSinceStartup;
+            S.Busy = true;
         }
 
         void TickVeil()
         {
-            if (_veilWork == null || --_veilFrames > 0) return;
-            var w = _veilWork;
-            _veilWork = null;
-            try { w(); }
-            finally { _veil?.RemoveFromHierarchy(); _veil = null; }
+            if (_veilSteps == null || --_veilFrames > 0) return;
+            float until = Time.realtimeSinceStartup + 0.03f;
+            bool more = true;
+            try { while (more && Time.realtimeSinceStartup < until) more = _veilSteps.MoveNext(); }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[GOA] a long job failed: " + ex);
+                EndVeil();
+                Toast("That could not be finished. Nothing was changed.");
+                return;
+            }
+            if (!more) { EndVeil(); return; }
+            float waited = Time.realtimeSinceStartup - _veilSince;
+            if (waited < 0.35f) return;
+            var p = _veilSteps.Current;
+            _veilProgress.style.visibility = Visibility.Visible;
+            _veilFill.style.width = new Length(Mathf.Clamp01(p.part) * 100, LengthUnit.Percent);
+            _veilWhen.text = $"{Mathf.FloorToInt(Mathf.Clamp01(p.part) * 100)}%  ·  Year {SimTime.Year1(p.time)}, {SimTime.SeasonOf(p.time)}";
+            if (_veilStop != null && waited > 2f) _veilStop.style.visibility = Visibility.Visible;
+        }
+
+        void EndVeil()
+        {
+            var steps = _veilSteps;
+            _veilSteps = null;
+            S.Busy = false;
+            steps?.Dispose();
+            _veil?.RemoveFromHierarchy();
+            _veil = null;
         }
 
         // ------------------------------------------------------------------ snapped-target label

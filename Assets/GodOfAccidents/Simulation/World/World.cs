@@ -75,7 +75,9 @@ namespace GOA.Sim
 
         public event Action<SimEvent> OnEvent;
 
-        public World(ulong seed, ScenarioDef scenario = null)
+        public World(ulong seed, ScenarioDef scenario = null) : this(seed, scenario, true) { }
+
+        World(ulong seed, ScenarioDef scenario, bool generate)
         {
             Seed = seed;
             Scenario = scenario ?? ScenarioDef.Sandbox;
@@ -87,7 +89,7 @@ namespace GOA.Sim
                 if (e.magnitude >= 2 || e.IsIntervention) Chronicle.Add(e.id);
                 OnEvent?.Invoke(e);
             };
-            Generate();
+            if (generate) Generate();
         }
 
         // ------------------------------------------------------------------ queries

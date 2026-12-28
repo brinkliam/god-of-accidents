@@ -20,9 +20,9 @@ namespace GOA.Sim
     {
         public readonly List<NavNode> nodes = new List<NavNode>();
         readonly Dictionary<string, int> _byName = new Dictionary<string, int>();
-        int[,] _next;
-        float[,] _dist;
-        bool _dirty = true;
+        [Cache] int[,] _next;
+        [Cache] float[,] _dist;
+        [Cache] bool _dirty = true;
 
         public int Add(string name, float x, float z, NodeKind kind = NodeKind.Junction, float area = 2f)
         {
@@ -56,6 +56,21 @@ namespace GOA.Sim
                 if (d < bd) { bd = d; best = n.id; }
             }
             return best;
+        }
+
+        public void Sync(Archive a)
+        {
+            a.List(nodes, n =>
+            {
+                n ??= new NavNode();
+                n.id = a.I(n.id); n.name = a.S(n.name); n.pos = a.V(n.pos); n.kind = (NodeKind)a.I((int)n.kind); n.areaRadius = a.F(n.areaRadius);
+                a.List(n.links, a.I);
+                return n;
+            });
+            if (a.Writing) return;
+            _byName.Clear();
+            foreach (var n in nodes) _byName[n.name] = n.id;
+            _dirty = true;
         }
 
         void Rebuild()

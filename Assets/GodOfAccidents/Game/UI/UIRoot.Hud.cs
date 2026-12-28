@@ -87,7 +87,7 @@ namespace GOA.Game
             _objective.Add(objTitle);
             _objective.Add(_objHead);
             _objective.Add(_objSteps);
-            _skipBtn = Btn("Skip ahead to the next milestone", () => Veil("Years pass in the vale...", () => { var at = S.SkipToNextMilestone(); if (at != "") Toast("Time folds forward to " + at + "."); }), "btn-ghost", "btn-wrap");
+            _skipBtn = Btn("Skip ahead to the next milestone", () => Veil("Years pass in the vale", S.SkipSteps()), "btn-ghost", "btn-wrap");
             _skipBtn.style.marginTop = 6;
             Show(_skipBtn, false);
             _objective.Add(_skipBtn);
@@ -499,8 +499,8 @@ namespace GOA.Game
             int fullAncestry = w.Ledger.Ancestry(e.id).Count;
             var actions = new VisualElement(); actions.AddToClassList("row"); actions.AddToClassList("wrap");
             if (e.hasPos) actions.Add(Btn("Show me", () => Rig.FocusOn(TerrainBuilder.Ground(e.pos), 28, 1.4f), "btn-ghost"));
-            if (S.Mode == SessionMode.Playing) actions.Add(Btn("Replay", () => Veil("Rewinding time...", () => S.EnterReplay(e)), "btn-ghost"));
-            if (S.Mode == SessionMode.Playing) actions.Add(Btn("Branch from before", () => Veil("Splitting the timeline...", () => S.Branch(Math.Max(World.StartTime, e.time - SimTime.Hour))), "btn-ghost"));
+            if (S.Mode == SessionMode.Playing) actions.Add(Btn("Replay", () => Veil("Rewinding time", S.ReplaySteps(e)), "btn-ghost"));
+            if (S.Mode == SessionMode.Playing) actions.Add(Btn("Branch from before", () => Veil("Splitting the timeline", S.BranchSteps(Math.Max(World.StartTime, e.time - SimTime.Hour))), "btn-ghost"));
             if (fullAncestry > chain.Count - 1 || e.roots.Length > 0)
                 actions.Add(Btn("Historical Insight (ad)", () => Rewarded(Placements.HistoricalInsight, () => Insight(e)), "btn-ad"));
             b.Add(actions);
@@ -519,15 +519,22 @@ namespace GOA.Game
             foreach (var a in anc.Take(16)) b.Add(L($"· {SimTime.FormatShort(a.time)}  {a.title}", "tiny"));
             if (e.roots.Length > 0 && S.Timeline != null)
             {
-                var root = w.Ledger.Get(e.roots[0]);
-                var without = new List<PlayerInput>();
-                foreach (var i in S.Timeline.Inputs) if (Math.Abs(i.time - root.time) > 0 || i.kind != InputKind.Power) without.Add(i);
-                var alt = Timeline.Replay(S.Timeline.Seed, S.Timeline.Scenario, without, Math.Min(w.Time, e.time + SimTime.Day));
-                bool stillHappens = alt.Ledger.Events.Any(x => x.type == e.type && x.title == e.title);
-                b.Add(L(stillHappens
-                    ? $"Tested against a world where you never did '{root.title}': this would have happened anyway."
-                    : $"Tested against a world where you never did '{root.title}': this never happens. It is truly your doing.", "gold"));
+                Veil("Imagining a world without that", WithoutSteps(e, w, b), canStop: false); // they watched an ad for this: see it through
             }
+        }
+
+        /// <summary>Live the same history without the act that started it, and see whether this still happens.</summary>
+        IEnumerable<Progress> WithoutSteps(SimEvent e, World w, VisualElement into)
+        {
+            var root = w.Ledger.Get(e.roots[0]);
+            var without = new List<PlayerInput>();
+            foreach (var i in S.Timeline.Inputs) if (i.time != root.time || i.kind != InputKind.Power) without.Add(i);
+            var again = S.Timeline.Again(without, Math.Min(w.Time, e.time + SimTime.Day));
+            while (!again.Done) { again.Step(); yield return again.Progress; }
+            bool stillHappens = again.World.Ledger.Events.Any(x => x.type == e.type && x.title == e.title);
+            into.Add(L(stillHappens
+                ? $"Tested against a world where you never did '{root.title}': this would have happened anyway."
+                : $"Tested against a world where you never did '{root.title}': this never happens. It is truly your doing.", "gold"));
         }
 
         // ------------------------------------------------------------------ rewarded ads

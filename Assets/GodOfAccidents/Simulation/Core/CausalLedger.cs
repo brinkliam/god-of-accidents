@@ -79,6 +79,19 @@ namespace GOA.Sim
             return e;
         }
 
+        public void Sync(Archive a)
+        {
+            a.List(_events, e =>
+            {
+                e ??= new SimEvent { id = _events.Count };
+                e.time = a.L(e.time); e.type = (SimEventType)a.I((int)e.type); e.title = a.S(e.title); e.detail = a.S(e.detail);
+                e.hasPos = a.B(e.hasPos); if (e.hasPos) e.pos = a.V(e.pos);
+                e.causes = a.Ints(e.causes); e.actors = a.Ints(e.actors); e.roots = a.Ints(e.roots);
+                e.depth = a.I(e.depth); e.magnitude = a.I(e.magnitude); e.turningPoint = a.B(e.turningPoint); e.power = (PowerType)a.I((int)e.power);
+                return e;
+            });
+        }
+
         /// <summary>All events that this event transitively depends on (excluding itself), oldest first.</summary>
         public List<SimEvent> Ancestry(int id)
         {
