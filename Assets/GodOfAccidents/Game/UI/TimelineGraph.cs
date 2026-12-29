@@ -110,21 +110,21 @@ namespace GOA.Game
         {
             _ticks.Clear();
             const long H = SimTime.Hour, D = SimTime.Day, Y = SimTime.Year;
-            long[] steps = { H, 3 * H, 6 * H, D, 7 * D, Y, 2 * Y, 5 * Y, 10 * Y, 20 * Y, 50 * Y, 100 * Y };
+            long[] steps = { H, 3 * H, 6 * H, 12 * H, D, 7 * D, Y, 2 * Y, 5 * Y, 10 * Y, 20 * Y, 50 * Y, 100 * Y };
             double per = (width - 80) * _zoom / Math.Max(1.0, _t1 - _t0);
             long step = steps[steps.Length - 1];
             // how much room a mark needs: a time, a day (only its number, where it is narrow), a season, a year
-            foreach (var s in steps) if (s * per >= (s < D ? 54 : s == D ? 28 : s < Y ? 64 : 48)) { step = s; break; }
+            foreach (var s in steps) if (s * per >= (s < D ? 54 : s == D ? 28 : s < Y ? 64 : 48) * Larger) { step = s; break; }
             float free = 0;   // where the last mark's words end
             for (long t = (_t0 / step) * step; t <= _t1; t += step)
             {
                 float x = XOf(t, width);
                 if (t < _t0 || x < 20 || x > width - 14) continue;
                 string text = step >= Y ? "Year " + (t / Y + 1) : step == 7 * D ? (t % Y == 0 ? "Year " + (t / Y + 1) : SimTime.SeasonOf(t).ToString())
-                    : t % D != 0 ? $"{t % D / H}:00" : step == D && step * per < 74 && free > 0 && SimTime.DayOfSeason(t) > 1 ? SimTime.DayOfSeason(t).ToString() : SimTime.SeasonOf(t) + " " + SimTime.DayOfSeason(t);
+                    : t % D != 0 ? $"{t % D / H}:00" : step == D && step * per < 74 * Larger && free > 0 && SimTime.DayOfSeason(t) > 1 ? SimTime.DayOfSeason(t).ToString() : SimTime.SeasonOf(t) + " " + SimTime.DayOfSeason(t);
                 _ticks.Add(x);
                 if (x + 3 < free) continue;
-                free = x + 3 + text.Length * 6.7f + 5;
+                free = x + 3 + text.Length * 6.7f * Larger + 5;
                 var l = new Label(text) { pickingMode = PickingMode.Ignore };
                 l.AddToClassList("tiny");
                 l.style.position = Position.Absolute; l.style.left = x + 3; l.style.top = 4;
@@ -269,6 +269,7 @@ namespace GOA.Game
             var taken = new List<Rect>();
             bool Free(Rect q) { foreach (var t in taken) if (t.Overlaps(q)) return false; return true; }
             static float TextW(string text, float size) => text.Length * size * 0.56f + 10;
+            float beside = 0;       // where there is nothing any more of the names of the lanes
             for (int i = 0; i < LaneNames.Length; i++)
             {
                 string name = LaneNames[i].ToUpperInvariant();
@@ -279,7 +280,9 @@ namespace GOA.Game
                 l.style.backgroundColor = new Color(0.07f, 0.06f, 0.1f, 0.78f);
                 l.style.paddingLeft = 3; l.style.paddingRight = 3;
                 l.style.borderTopLeftRadius = l.style.borderTopRightRadius = l.style.borderBottomLeftRadius = l.style.borderBottomRightRadius = 3;
-                taken.Add(new Rect(6, 30 + i * laneH + 2, TextW(name, 10), 14));
+                var room = new Rect(6, 30 + i * laneH + 2, TextW(name, 12 * Larger), 14.5f * Larger + 8);
+                taken.Add(room);
+                beside = Mathf.Max(beside, room.xMax + 2);
                 _labels.Add(l);
             }
             Ticks(r.width);
@@ -303,7 +306,7 @@ namespace GOA.Game
                 if (!_pos.TryGetValue(e.id, out var p) || p.x < 0 || p.x > r.width) continue;
                 bool sel = e.id == Selected;
                 string text = Shorten(e.title, sel ? 60 : 26);
-                float size = sel ? 13 : 11;
+                float size = Mathf.Round((sel ? 13 : 11) * Larger);
                 float w = TextW(text, size), h = size + 6;
                 // to the right of the dot, or to the left when it would run off the edge; else just below it
                 float left = p.x + 9 + w > r.width ? p.x - 9 - w : p.x + 9;
@@ -311,6 +314,7 @@ namespace GOA.Game
                 if (left < 2 || !Free(box))
                 {
                     var under = new Rect(Mathf.Clamp(p.x - w * 0.5f, 2, Mathf.Max(2, r.width - w - 2)), p.y + 11, w, h);
+                    if (under.x < beside && !Free(under)) under.x = Mathf.Min(beside, Mathf.Max(2, r.width - w - 2));
                     if (Free(under) || sel) { box = under; left = under.x; }
                     else continue;
                 }
@@ -330,6 +334,12 @@ namespace GOA.Game
         }
 
         public static Color BandColour = new Color(0.36f, 0.45f, 0.72f, 0.26f), YourBand = new Color(1f, 0.70f, 0.25f, 0.34f);
+
+        /// <summary>
+        /// What "Larger text" does to small words (the style sheet makes 15 px of 12). The chart has to know, because it works out
+        /// for itself which of them have room.
+        /// </summary>
+        static float Larger => GameSettings.LargeText ? 1.25f : 1f;
 
         static string Shorten(string s, int n) => s.Length <= n ? s : s.Substring(0, n - 1) + "...";
 

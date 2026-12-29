@@ -189,7 +189,7 @@ namespace GOA.Game
             scroll.AddToClassList("modal-scroll");
             m.Add(scroll);
             dim.Add(m);
-            _modal.Add(dim);
+            OpenPage(dim);
             return dim;
         }
 
@@ -248,8 +248,8 @@ namespace GOA.Game
             }, kept.Count > 0 ? "btn-ghost" : "btn-primary"));
             if (S.BonusUnlocked) // unlocked for this session only, by design
                 b.Add(Btn(S.Shelf.Of(ScenarioDef.BonusFestival) != null ? "Start the Bonus World over" : "Play the Bonus World", () => { CloseAllModals(); S.NewGame(ScenarioDef.BonusFestival, 0); }, "btn-ghost"));
-            else if (CanOffer(Placements.BonusWorld))
-                b.Add(Btn("Unlock a Bonus World (ad)", () => Rewarded(Placements.BonusWorld, () => { S.BonusUnlocked = true; CloseModal(dim); ShowNewWorld(); Toast("Bonus World unlocked for this session."); }), "btn-ad"));
+            else
+                Offer(b, Placements.BonusWorld, "Unlock a Bonus World (ad)", () => Rewarded(Placements.BonusWorld, () => { S.BonusUnlocked = true; CloseModal(dim); ShowNewWorld(); Toast("Bonus World unlocked for this session."); }));
         }
 
         void ShowChallenges()
@@ -386,8 +386,8 @@ namespace GOA.Game
             S.SaveSoon();
             b.Add(Btn("Resume", () => CloseModal(dim), "btn-primary"));
             // optional rewarded ads live here too (on phones they are not in the HUD); they never gate play
-            if (EnergyAd) b.Add(Btn("+3 divine energy  (watch ad)", () => { CloseModal(dim); AdEnergy(); }, "btn-ad"));
-            if (GlimpseAd) b.Add(Btn("Glimpse the future  (watch ad)", () => { CloseModal(dim); AdGlimpse(); }, "btn-ad"));
+            if (EnergyAd) Offer(b, Placements.ExtraEnergy, "+3 divine energy  (watch ad)", () => { CloseModal(dim); AdEnergy(); });
+            if (GlimpseAd) Offer(b, Placements.GlimpseOfFuture, "Glimpse the future  (watch ad)", () => { CloseModal(dim); AdGlimpse(); });
             b.Add(Btn("Timelines", () => { CloseModal(dim); OpenTimeline(); }, "btn-ghost"));
             b.Add(Btn("Codex", () => { CloseModal(dim); ShowCodex(); }, "btn-ghost"));
             b.Add(Btn("Settings", () => { CloseModal(dim); ShowSettings(); }, "btn-ghost"));
@@ -457,8 +457,8 @@ namespace GOA.Game
             var a = Svc.Analytics;
             b.Add(L(a.Consent ? $"Session {a.SessionId} · consent given" : "Analytics consent not given - nothing is being recorded.", "small"));
             b.Add(L($"Estimated ad revenue this session (mock eCPM): ${a.EstimatedRevenueUsd:0.0000}", "gold"));
-            foreach (var kv in a.Counters.OrderByDescending(k => k.Value)) b.Add(Row(L(kv.Key, "small"), Spacer(), L(kv.Value.ToString(), "small")));
-            foreach (var kv in a.RevenueByPlacement) b.Add(Row(L("revenue · " + kv.Key, "tiny"), Spacer(), L($"${kv.Value:0.0000}", "tiny")));
+            foreach (var kv in a.Counters.OrderByDescending(k => k.Value)) b.Add(Row(L(kv.Key, "small"), Spacer(), L(kv.Value.ToString(), "small", "whole")));
+            foreach (var kv in a.RevenueByPlacement) b.Add(Row(L("revenue · " + kv.Key, "tiny"), Spacer(), L($"${kv.Value:0.0000}", "tiny", "whole")));
             b.Add(L("Events are written to goa_analytics.jsonl in the app's data folder. See docs/MONETIZATION.md for provider integration.", "tiny"));
         }
 
@@ -497,8 +497,8 @@ namespace GOA.Game
             }
             else
             {
-                if (S.Timeline.World.InterventionCount > 0 && CanOffer(Placements.SecondChance))
-                    row.Add(Btn("Second Chance (ad)", () => Rewarded(Placements.SecondChance, () => { CloseModal(dim); Veil("Folding time back", S.SecondChanceSteps(), canStop: false); }), "btn-ad"));
+                if (S.Timeline.World.InterventionCount > 0)
+                    Offer(row, Placements.SecondChance, "Second Chance (ad)", () => Rewarded(Placements.SecondChance, () => { CloseModal(dim); Veil("Folding time back", S.SecondChanceSteps(), canStop: false); }));
                 row.Add(Btn("Try again", () => Leave(() => { CloseModal(dim); S.Retry(); }), "btn-primary"));
             }
             row.Add(Btn("Open the timeline", () => { CloseModal(dim); S.ContinueAfterResults(); S.SetSpeed(0); OpenTimeline(); }, "btn-ghost"));
@@ -545,13 +545,15 @@ namespace GOA.Game
                 int idx = i;
                 head.Add(Btn(S.Timelines[i].Name, () => { S.SwitchTimeline(idx); OpenTimeline(); }, i == S.ActiveIndex ? "btn-on" : "btn-ghost"));
             }
-            if (!S.CanBranch && CanOffer(Placements.TimelineExperiment)) head.Add(Btn("+ timeline (ad)", () => Rewarded(Placements.TimelineExperiment, () => { S.BranchAllowance++; Toast("A new alternate timeline is available."); OpenTimeline(); }), "btn-ad"));
+            if (!S.CanBranch) Offer(head, Placements.TimelineExperiment, "+ timeline (ad)", () => Rewarded(Placements.TimelineExperiment, () => { S.EarnTimeline(); Toast("A new alternate timeline is available."); OpenTimeline(); }));
             // the close button is pinned in its own corner (inside the safe area), never pushed off a narrow screen
             scr.Add(head);
             _graph = new TimelineGraph();
             _graph.AddToClassList("timeline-graph");
             _graph.style.position = Position.Absolute;
             _graph.SetWorld(S.World);
+            // held upright, the names of three or four timelines need a second row, and the web begins below it
+            head.RegisterCallback<GeometryChangedEvent>(_ => { if (_root.ClassListContains("portrait")) _graph.style.top = Mathf.Max(96, head.layout.yMax + 2); else _graph.style.top = StyleKeyword.Null; });
             scr.Add(_graph);
             var side = Panel("timeline-side");
             side.style.position = Position.Absolute;
@@ -602,7 +604,7 @@ namespace GOA.Game
 
             void Line(SimEvent x)
             {
-                var row = Row(L(x.title, x.IsIntervention ? "gold" : "small"), Spacer(), L(When(x.time, e.time), "tiny"));
+                var row = Row(L(x.title, x.IsIntervention ? "gold" : "small"), Spacer(), L(When(x.time, e.time), "tiny", "whole"));
                 row.AddToClassList("chron-row");
                 row.RegisterCallback<ClickEvent>(_ => { _graph.Select(x.id); TimelineSelect(x); });
                 _timelineSide.Add(row);
@@ -648,12 +650,13 @@ namespace GOA.Game
             var cmp = Counterfactual.Compare(a, bw, 3);
             _timelineScreen?.RemoveFromClassList("timeline-idle");
             var box = new VisualElement(); box.AddToClassList("card");
-            box.Add(Row(L("", "tiny"), Spacer(), L(an, "gold"), L("   vs   ", "tiny"), L(bn, "small")));
-            box.Add(Row(L("Souls", "small"), Spacer(), L($"{cmp.popA}   ·   {cmp.popB}", "small")));
-            box.Add(Row(L("Age", "small"), Spacer(), L($"{World.EraName(cmp.eraA)}   ·   {World.EraName(cmp.eraB)}", "tiny")));
-            box.Add(Row(L("Inventions", "small"), Spacer(), L($"{cmp.techsA}   ·   {cmp.techsB}", "small")));
-            box.Add(Row(L("Elder", "small"), Spacer(), L($"{cmp.elderA}   ·   {cmp.elderB}", "tiny")));
-            box.Add(Row(L("Prosperity", "small"), Spacer(), L($"{(int)(cmp.prosperityA * 100)}%   ·   {(int)(cmp.prosperityB * 100)}%", "small")));
+            box.Add(Row(Spacer(), L(an, "gold"), L("   vs   ", "tiny", "whole"), L(bn, "small")));
+            void Pair(string what, string values, string size) => box.Add(Row(L(what, "small", "whole"), Spacer(), L(values, size, "value")));
+            Pair("Souls", $"{cmp.popA}   ·   {cmp.popB}", "small");
+            Pair("Age", $"{World.EraName(cmp.eraA)}   ·   {World.EraName(cmp.eraB)}", "tiny");
+            Pair("Inventions", $"{cmp.techsA}   ·   {cmp.techsB}", "small");
+            Pair("Elder", $"{cmp.elderA}   ·   {cmp.elderB}", "tiny");
+            Pair("Prosperity", $"{(int)(cmp.prosperityA * 100)}%   ·   {(int)(cmp.prosperityB * 100)}%", "small");
             box.Add(L($"Only in {an}:", "h2"));
             foreach (var e in cmp.onlyInA.Take(8)) box.Add(L("· " + e.title, "tiny"));
             if (cmp.onlyInA.Count == 0) box.Add(L("(nothing major)", "tiny"));

@@ -11,6 +11,17 @@ namespace GOA.Sim
         public string title;
     }
 
+    /// <summary>What the player has made of the day that is going on in a world, from one morning paper to the next.</summary>
+    public sealed class DaySheet
+    {
+        public const long Unknown = -1;
+        public long day = Unknown;     // the paper that will tell of it
+        public int points, combo;      // the mischief, and the longest run
+
+        public void Begin(long paper) { day = paper; points = combo = 0; }
+        public void Copy(DaySheet o) { day = o.day; points = o.points; combo = o.combo; }
+    }
+
     [Serializable]
     public class TimelineSave
     {
@@ -27,6 +38,9 @@ namespace GOA.Sim
         public string worldFile = "";      // holds World.ToSnapshot()
         public long worldTime;
         public int worldInputs;            // how many of the inputs had happened by then
+        // the day that is going on there (see DaySheet; older saves don't know)
+        public long day = DaySheet.Unknown;
+        public int dayPoints, dayCombo;
     }
 
     [Serializable]
@@ -40,6 +54,12 @@ namespace GOA.Sim
         // to tell saved worlds apart in a list without waking them up (0 and false in older saves)
         public int people;
         public bool over;                  // a challenge that has been lost
+        // what an ad has earned here and has not been used yet: it waits with this world, and no other one gets it
+        public bool glimpse;
+        public int branches;               // how many timelines may be opened next to the first one (0 in older saves)
+
+        /// <summary>Is it the world that begins with this scenario and this seed?</summary>
+        public bool Is(ScenarioDef s, ulong seed) => timelines.Count > 0 && timelines[0].scenario == s.id && timelines[0].seed == seed.ToString();
     }
 
     /// <summary>How far a long job has got: the share done, and the moment of history it has reached.</summary>
@@ -167,6 +187,8 @@ namespace GOA.Sim
         public string Name = "Prime Timeline";
         /// <summary>The player has been told how the challenge ended here: it is not announced a second time.</summary>
         public bool ResultSeen;
+        /// <summary>The day that is going on here. It belongs to this world alone: a visit to another one leaves it as it is.</summary>
+        public readonly DaySheet Day = new DaySheet();
 
         public Timeline(ulong seed, ScenarioDef scenario, int rules = World.LatestRules)
         {
@@ -286,7 +308,8 @@ namespace GOA.Sim
             var s = new TimelineSave
             {
                 seed = Seed.ToString(), scenario = Scenario.id, rules = StartRules, time = World.Time, name = Name,
-                stateHash = World.StateHash().ToString(), worldTime = World.Time, worldInputs = Inputs.Count
+                stateHash = World.StateHash().ToString(), worldTime = World.Time, worldInputs = Inputs.Count,
+                day = Day.day, dayPoints = Day.points, dayCombo = Day.combo
             };
             foreach (var i in Inputs) s.inputs.Add(i.Clone());
             s.bookmarks.AddRange(Bookmarks);
@@ -313,6 +336,7 @@ namespace GOA.Sim
             while (!r.Done) { r.Step(); yield return r.Progress; }
             var t = new Timeline(seed, sc, rules, r.World, s.inputs) { Name = s.name ?? "Restored Timeline" };
             if (s.bookmarks != null) t.Bookmarks.AddRange(s.bookmarks);
+            t.Day.day = s.day; t.Day.points = s.dayPoints; t.Day.combo = s.dayCombo;
             t.Moments = r.Moments;
             t.KeepMoment();
             done(t);

@@ -29,9 +29,13 @@ Gameplay code only ever names a **placement** (`Placements.*`); it never calls a
 | `rw_double_paper` | the points in the morning paper, counted twice | 60 s, 4 per session, 10 per day |
 | `rw_rush_seconds` | 30 more seconds in the round of Rush that has just ended, with full energy, every toy ready and people near them | once a round; 60 s, 5 per session, 12 per day |
 
-A rewarded ad is offered **only** when one is available and its reward would be of use (`EnergyAd`, `GlimpseAd`): more energy buys nothing in a challenge where the acts are counted, or when the bar is full. `CanOffer` decides that for every button.
+A rewarded ad is offered **only** when one is available and its reward would be of use (`EnergyAd`, `GlimpseAd`): more energy buys nothing in a challenge where the acts are counted, or when the bar is full. `CanOffer` decides that, and every button for an ad is made with `UIRoot.Offer`, which asks it: the button is there exactly as long as a press would play an ad. If the answer changes while the page is open, the button leaves its place empty until the answer is yes again, so that nothing moves under a finger.
 
 A reward is granted **only** on `Completed` with `rewardEarned`, and only once per show token. Duplicate SDK callbacks, skips, failures, no-fill and offline are all handled and covered by tests.
+
+**An ad that gave nothing uses nothing up.** The pauses and limits in the table begin with an ad that was watched to the end. After one that was closed early the offer stands, and its button works at once. After one that would not play, the offer rests for 30 seconds (`AdManager.AfterFailure`) and counts for nothing.
+
+**What an ad has earned stays in the world it was earned in.** A glimpse that has not been used yet and an extra timeline are saved with that world at once (`SaveFile.glimpse`, `SaveFile.branches`). They wait there, also after the game has been closed, and no other world gets them.
 
 ### Interstitials (natural breaks only)
 
@@ -65,7 +69,8 @@ Events are written to `goa_analytics.jsonl` in the persistent data path. An inte
    - map placements to ad unit ids from a config asset that is not committed;
    - use **Google's test ad unit ids** until release;
    - grant rewards only from `OnUserEarnedReward`;
-   - forward paid events into `AnalyticsService.TrackRevenue` for impression-level revenue.
+   - forward paid events into `AnalyticsService.TrackRevenue` for impression-level revenue;
+   - expect `Load` to be asked for again and again while a button is on the screen: do nothing while an ad is on its way or there already, and after a failure leave more and more time before asking the network again.
 4. **Consent:** use Google UMP (User Messaging Platform) for GDPR/US states, and pass the result plus `GameSettings.PersonalizedAds`. Ask it where "Your choice" is asked now (`UIRoot.ShowConsent`) and call `Ads.Initialize()` only once UMP says that ads may be requested. On iOS, request ATT before personalised ads.
 5. **Audience:** the game is family-friendly but not child-directed. If you target under-13s or Google Play Families, set `tagForChildDirectedTreatment` / max ad content rating G and use certified networks only.
 6. **Purchases:** implement `UnityIapProvider : IPurchaseProvider` with Unity IAP. Validate receipts (Unity's local validator at minimum; a server is better) and set `EntitlementStore(testMode: false)` in release builds.

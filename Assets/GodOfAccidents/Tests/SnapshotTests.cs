@@ -278,6 +278,122 @@ namespace GOA.Tests
             finally { UnityEngine.TestTools.LogAssert.ignoreFailingMessages = false; Directory.Delete(dir, true); }
         }
 
+        // ------------------------------------------------------------------ what belongs to one world
+
+        /// <summary>
+        /// The points and the longest run in the morning paper are those of that village. A visit to another world used to begin
+        /// the day again with nothing, and what was made there was in the village's paper.
+        /// </summary>
+        [Test]
+        public void TheDayBelongsToTheWorldItWasMadeIn()
+        {
+            var dir = TempDir();
+            Profile.Pretend(new ProfileData());
+            try
+            {
+                var shelf = new WorldShelf(dir);
+                var score = new ScoreKeeper();
+                Timeline Begin(ulong seed, ScenarioDef sc)
+                {
+                    var t = new Timeline(seed, sc);
+                    t.AdvanceTo(At(1, 9));
+                    t.Day.Begin(Gazette.DayOf(t.World.Time));
+                    return t;
+                }
+                void Falls(Timeline t, int n)
+                {
+                    score.Day = t.Day;      // (what GameSession does whenever a world comes on)
+                    t.Act(PlayerInput.Grant(9));
+                    t.Act(PlayerInput.Nudge(Find(t.World, PropType.ShopSign).id, default));
+                    int act = t.World.Ledger.Events.Last(e => e.IsIntervention).id;
+                    for (int i = 0; i < n; i++) score.Event(t.World, t.World.Record(SimEventType.Tumble, "test", "", 1, new[] { act }, new[] { 1 }, new Vec2(0, 0), false, Look.Fall), true);
+                    score.End();
+                }
+                Timeline Back(string place)
+                {
+                    var f = shelf.At(place).Read();
+                    return Timeline.FromSave(f.timelines[0], shelf.At(place).ReadWorld(f.timelines[0].worldFile));
+                }
+
+                var home = Begin(9, ScenarioDef.Sandbox);
+                Falls(home, 2);
+                Assert.AreEqual((40, 2), (home.Day.points, home.Day.combo));
+                Keep(shelf, "", home, new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc));
+
+                // a bonus world and a second village, each with a day of its own
+                int day = 2;
+                foreach (var sc in new[] { ScenarioDef.BonusFestival, ScenarioDef.Sandbox })
+                {
+                    var other = Begin(12, sc);
+                    Assert.AreEqual((0, 0), (other.Day.points, other.Day.combo), sc.id + " begins with nothing");
+                    Falls(other, 5);
+                    Assert.AreEqual(5, other.Day.combo);
+                    string place = shelf.PlaceFor(sc);
+                    Keep(shelf, place, other, new DateTime(2026, 12, day++, 0, 0, 0, DateTimeKind.Utc));
+                    Assert.AreEqual((other.Day.day, other.Day.points, 5), (Back(place).Day.day, Back(place).Day.points, Back(place).Day.combo), sc.id);
+                }
+
+                // and home again: the day goes on where it was
+                var back = Back("");
+                Assert.AreEqual((home.Day.day, 40, 2), (back.Day.day, back.Day.points, back.Day.combo));
+                Falls(back, 1);
+                Assert.AreEqual((60, 2), (back.Day.points, back.Day.combo));
+                Assert.AreEqual((0, 0), (Profile.Data.dayPoints, Profile.Data.dayCombo), "the player carries nothing of it about");
+
+                // another history of the same village is another world, too
+                Assert.AreEqual(DaySheet.Unknown, back.Branch(At(1, 8), "II").Day.day);
+                Assert.AreEqual(60, back.Day.points);
+            }
+            finally { Profile.Pretend(null); Directory.Delete(dir, true); }
+        }
+
+        /// <summary>Older versions kept the day with the player: the village that was lived in last takes it along, once.</summary>
+        [Test]
+        public void AnOlderSaveFindsItsDayInTheProfile()
+        {
+            var t = new Timeline(9, ScenarioDef.Sandbox);
+            t.AdvanceTo(At(1, 9));
+            t.Day.Begin(2); t.Day.points = 500; t.Day.combo = 4;
+            var f = SaveOf(t);
+            f.glimpse = true; f.branches = 3;
+            string json = UnityEngine.JsonUtility.ToJson(f);
+            var now = UnityEngine.JsonUtility.FromJson<SaveFile>(json);
+            Assert.AreEqual((2L, 500, 4), (now.timelines[0].day, now.timelines[0].dayPoints, now.timelines[0].dayCombo));
+            Assert.AreEqual((true, 3), (now.glimpse, now.branches));
+
+            string before = System.Text.RegularExpressions.Regex.Replace(json, ",\"(day|dayPoints|dayCombo|glimpse|branches)\":[^,}\\]]+", "");
+            StringAssert.DoesNotContain("\"day", before); StringAssert.DoesNotContain("glimpse", before); StringAssert.DoesNotContain("branches", before);
+            var old = UnityEngine.JsonUtility.FromJson<SaveFile>(before);
+            Assert.AreEqual((false, 0), (old.glimpse, old.branches));
+            var back = Timeline.FromSave(old.timelines[0]);
+            Assert.AreEqual(DaySheet.Unknown, back.Day.day);
+            Assert.AreEqual(t.World.Time, back.World.Time);
+            try
+            {
+                Profile.Pretend(new ProfileData { points = 9000, dayPoints = 1234, dayCombo = 7 });
+                Profile.TakeDay(back.Day);
+                Assert.AreEqual((1234, 7), (back.Day.points, back.Day.combo));
+                Assert.AreEqual((9000L, 0, 0), (Profile.Data.points, Profile.Data.dayPoints, Profile.Data.dayCombo));
+                Profile.TakeDay(t.Day);
+                Assert.AreEqual((0, 0), (t.Day.points, t.Day.combo), "there is nothing left for a second one");
+            }
+            finally { Profile.Pretend(null); }
+        }
+
+        /// <summary>A world that begins again still has what an ad has earned there; another one in the same place does not.</summary>
+        [Test]
+        public void ASaveKnowsItsOwnWorld()
+        {
+            foreach (var sc in ScenarioDef.All)
+            {
+                var f = SaveOf(new Timeline(9, sc));
+                Assert.IsTrue(f.Is(sc, 9), sc.id);
+                Assert.IsFalse(f.Is(sc, 10), sc.id + ": another seed is another village");
+                foreach (var other in ScenarioDef.All.Where(s => s != sc)) Assert.IsFalse(f.Is(other, 9), sc.id + " is not " + other.id);
+            }
+            Assert.IsFalse(new SaveFile().Is(ScenarioDef.Sandbox, 9));
+        }
+
         // ------------------------------------------------------------------ comparing everything
 
         /// <summary>Every field of every object, except those marked [Cache] and event handlers.</summary>

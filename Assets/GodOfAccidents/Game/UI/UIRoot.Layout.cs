@@ -365,7 +365,7 @@ namespace GOA.Game
             Rewarded(GOA.Services.Placements.ExtraEnergy, () => S.GrantEnergy(3));
         }
 
-        void AdGlimpse() => Rewarded(GOA.Services.Placements.GlimpseOfFuture, () => { S.GlimpseArmed = true; Toast("Your next intervention will be foreseen before it happens."); });
+        void AdGlimpse() => Rewarded(GOA.Services.Placements.GlimpseOfFuture, () => { S.EarnGlimpse(); Toast("Now choose a power: you will see what comes of it before it happens."); });
 
         // ------------------------------------------------------------------ the guided moment's "NOW!" cue
 

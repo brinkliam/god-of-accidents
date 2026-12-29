@@ -16,12 +16,19 @@ namespace GOA.Game
         };
 
 
-        /// <summary>An entry there is no room for is left out, rather than cut in half.</summary>
+        /// <summary>An entry there is no room for is left out, rather than cut in half; and without any, the heading goes, too.</summary>
         void FitChronicle()
         {
             float room = _chronicle.contentRect.yMax - _chronicleList.layout.y + 1;
-            if (float.IsNaN(room) || room <= 1) return;
-            foreach (var row in _chronicleList.Children()) row.style.visibility = row.layout.yMax <= room ? Visibility.Visible : Visibility.Hidden;
+            if (float.IsNaN(room)) return;
+            bool any = false;
+            foreach (var row in _chronicleList.Children())
+            {
+                bool fits = row.layout.yMax <= room;
+                any |= fits;
+                row.style.visibility = fits ? new StyleEnum<Visibility>(StyleKeyword.Null) : Visibility.Hidden;
+            }
+            _chronicle.style.visibility = any ? new StyleEnum<Visibility>(StyleKeyword.Null) : Visibility.Hidden;    // (it keeps its place, and so it is asked again)
         }
 
         void BuildHud()
@@ -95,12 +102,15 @@ namespace GOA.Game
             _objSteps = new VisualElement();
             var objTitle = L("", "h2"); objTitle.name = "objTitle";
             _objective.Add(objTitle);
-            _objective.Add(_objHead);
-            _objective.Add(_objSteps);
+            // (a long hint, or five steps with larger text, are higher than a phone held sideways)
+            var goals = Scroll();
+            goals.Add(_objHead);
+            goals.Add(_objSteps);
+            _objective.Add(goals);
             _skipBtn = Btn("Skip ahead to the next milestone", () => Veil("Years pass in the vale", S.SkipSteps()), "btn-ghost", "btn-wrap");
             _skipBtn.style.marginTop = 6;
             Show(_skipBtn, false);
-            _objective.Add(_skipBtn);
+            goals.Add(_skipBtn);
             var goalsPane = new VisualElement { pickingMode = PickingMode.Ignore }; goalsPane.AddToClassList("pane-goals");
             goalsPane.Add(_objective);
             leftCol.Add(goalsPane);
@@ -455,7 +465,7 @@ namespace GOA.Game
             {
                 var o = w.GetCitizen(r.otherId);
                 if (o == null) continue;
-                var row = Row(L($"{o.Name}", "small"), Spacer(), L(r.kind.ToString(), "tiny"));
+                var row = Row(L($"{o.Name}", "small"), Spacer(), L(r.kind.ToString(), "tiny", "whole"));
                 row.AddToClassList("chron-row");
                 int oid = o.id;
                 row.RegisterCallback<ClickEvent>(_ => Inspect(new PickResult { kind = PickKind.Citizen, id = oid }));
@@ -509,7 +519,7 @@ namespace GOA.Game
                 b.Add(L("RESIDENTS", "h2"));
                 foreach (var c in w.Citizens.Where(c => c.IsActive && c.homeBuildingId == bl.id))
                 {
-                    var row = Row(L(c.Name, "small"), Spacer(), L(World.OccupationName(c.occupation), "tiny"));
+                    var row = Row(L(c.Name, "small"), Spacer(), L(World.OccupationName(c.occupation), "tiny", "whole"));
                     row.AddToClassList("chron-row");
                     int id = c.id;
                     row.RegisterCallback<ClickEvent>(_ => Inspect(new PickResult { kind = PickKind.Citizen, id = id }));
@@ -592,7 +602,7 @@ namespace GOA.Game
                 foreach (var d in desc)
                 {
                     var dd = d;
-                    var row = Row(L(d.title, "small"), Spacer(), L(When(d.time, e.time), "tiny"));
+                    var row = Row(L(d.title, "small"), Spacer(), L(When(d.time, e.time), "tiny", "whole"));
                     row.AddToClassList("chron-row");
                     row.RegisterCallback<ClickEvent>(_ => ShowEvent(dd));
                     b.Add(row);
@@ -604,8 +614,11 @@ namespace GOA.Game
             if (e.hasPos) actions.Add(Btn("Show me", () => Rig.FocusOn(TerrainBuilder.Ground(e.pos), 28, 1.4f), "btn-ghost"));
             if (S.Mode == SessionMode.Playing) actions.Add(Btn("Replay", () => Veil("Rewinding time", S.ReplaySteps(e)), "btn-ghost"));
             if (S.Mode == SessionMode.Playing) actions.Add(Btn("What if...", () => Veil("Splitting the timeline", S.BranchSteps(Math.Max(World.StartTime, e.time - SimTime.Hour))), "btn-ghost"));
-            if ((fullAncestry > chain.Count - 1 || e.roots.Length > 0) && CanOffer(Placements.HistoricalInsight))
-                actions.Add(Btn("Historical Insight (ad)", () => Rewarded(Placements.HistoricalInsight, () => Insight(e)), "btn-ad"));
+            if (fullAncestry > chain.Count - 1 || e.roots.Length > 0)
+            {
+                Button more = null;     // (there is only one insight into an event: once it is on the card, the offer is over)
+                more = Offer(actions, Placements.HistoricalInsight, "Historical Insight (ad)", () => Rewarded(Placements.HistoricalInsight, () => { more.RemoveFromHierarchy(); Insight(e); }));
+            }
             b.Add(actions);
             LiftTitle();
             ShowTrail(chain);
@@ -649,6 +662,32 @@ namespace GOA.Game
         /// </summary>
         bool CanOffer(string placement) => !GameSettings.ConsentAsked || Svc.Ads.CanShow(placement, out _);
 
+        readonly List<(Button button, string placement)> _offers = new List<(Button, string)>();
+        float _offerTick;
+
+        /// <summary>
+        /// The one way to put a button for an ad on a page. It is made only if there is an offer, and it is there only as long as
+        /// the offer stands: when the answer becomes "not right now" while the page is open, the button leaves its place empty,
+        /// so that nothing moves under anybody's finger, and it is back as soon as the answer is yes again.
+        /// </summary>
+        Button Offer(VisualElement into, string placement, string text, Action go, params string[] classes)
+        {
+            if (!CanOffer(placement)) return null;
+            var b = Btn(text, go, classes);
+            b.AddToClassList("btn-ad");
+            into.Add(b);
+            _offers.Add((b, placement));
+            return b;
+        }
+
+        void TickOffers(bool now = false)
+        {
+            if (_offers.Count == 0 || !now && Time.unscaledTime < _offerTick) return;
+            _offerTick = Time.unscaledTime + 0.5f;
+            _offers.RemoveAll(o => o.button.panel == null);
+            foreach (var (b, placement) in _offers) b.style.visibility = CanOffer(placement) ? Visibility.Visible : Visibility.Hidden;
+        }
+
         void Rewarded(string placement, Action grant)
         {
             if (S.Timeline == null && placement != Placements.BonusWorld) return;
@@ -657,8 +696,9 @@ namespace GOA.Game
             {
                 if (res == AdResult.Unavailable) Toast("No ad is available right now - try again later. (" + why + ")");
                 else if (res == AdResult.Blocked) Toast("Not available right now: " + why);
-                else if (res == AdResult.Skipped) Toast("The ad was closed early, so no reward this time.");
-                else if (res == AdResult.Failed) Toast("The ad failed to play. No reward was lost.");
+                else if (res == AdResult.Skipped) Toast("Closed early, so there is no reward. You can try again whenever you like.");
+                else if (res == AdResult.Failed) Toast("The ad would not play. Try again in a moment.");
+                TickOffers(true);
             });
         }
     }

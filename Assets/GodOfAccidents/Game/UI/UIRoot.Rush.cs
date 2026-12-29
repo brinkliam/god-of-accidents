@@ -212,7 +212,7 @@ namespace GOA.Game
             b.Add(sum);
 
             var facts = Div("rush-facts");
-            void Line(string what, string n) => facts.Add(Row(L(what, "small"), Spacer(), L(n, "small", "gold")));
+            void Line(string what, string n) => facts.Add(Row(L(what, "small"), Spacer(), L(n, "small", "gold", "whole")));
             Line("Villagers toppled", N(r.Sheet.toppled)); Line("Longest run", N(r.Sheet.bestCombo)); Line("Miracles worked", N(r.Sheet.miracles));
             Line(booked.full ? "For your rank  (all there is today)" : "For your rank", "+" + N(r.Gained));
             var track = Div("rank-track"); var fill = Div("rank-fill"); fill.style.width = new Length(Profile.RankProgress * 100, LengthUnit.Percent); track.Add(fill);
@@ -231,11 +231,12 @@ namespace GOA.Game
             b.Add(facts);
 
             // a finger that was still busy with the village when the page came up presses nothing here
-            Button Late(string text, Action go, params string[] classes) => Btn(text, () => { if (Time.unscaledTime > _endUp + 0.35f) go(); }, classes);
+            Action Awake(Action go) => () => { if (Time.unscaledTime > _endUp + 0.35f) go(); };
+            Button Late(string text, Action go, params string[] classes) => Btn(text, Awake(go), classes);
             var buttons = Div("rush-buttons");
             buttons.Add(Late("Again", RushAgain, "btn-primary", "rush-again"));
-            if (r.CanHaveMore && CanOffer(Placements.RushSeconds))
-                buttons.Add(Late($"+{RushRound.More:0} seconds  (watch ad)", () => Rewarded(Placements.RushSeconds, () => { CloseAllModals(); S.MoreTime(); RushReady(); }), "btn-ad", "rush-ad"));
+            if (r.CanHaveMore)
+                Offer(buttons, Placements.RushSeconds, $"+{RushRound.More:0} seconds  (watch ad)", Awake(() => Rewarded(Placements.RushSeconds, () => { CloseAllModals(); S.MoreTime(); RushReady(); })), "rush-ad");
             if (S.HasSave) buttons.Add(Late("My village", LeaveRush, "btn-ghost"));
             buttons.Add(Late("Main menu", RushToMenu, "btn-ghost"));
             page.Add(buttons);

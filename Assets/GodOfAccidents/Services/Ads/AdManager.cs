@@ -23,7 +23,10 @@ namespace GOA.Services
         readonly AnalyticsService _analytics;
         readonly IGameplayGate _gate;
 
-        readonly Dictionary<string, double> _lastShown = new Dictionary<string, double>();
+        /// <summary>The pause of an offer whose ad could not be played, in seconds: long enough for another one to arrive.</summary>
+        public const double AfterFailure = 30;
+
+        readonly Dictionary<string, double> _notBefore = new Dictionary<string, double>();
         readonly Dictionary<string, int> _sessionCount = new Dictionary<string, int>();
         readonly Dictionary<string, int> _dayCount = new Dictionary<string, int>();
         readonly HashSet<string> _consumedTokens = new HashSet<string>();
@@ -82,7 +85,7 @@ namespace GOA.Services
             if (!Initialized) { reason = "ads not initialised"; return false; }
             if (_inFlight) { reason = "another ad is showing"; return false; }
             if (_gate != null && !_gate.IsOnline) { reason = "offline"; return false; }
-            if (_lastShown.TryGetValue(placementId, out var last) && _clock.Now - last < p.cooldownSeconds) { reason = "cooling down"; return false; }
+            if (_notBefore.TryGetValue(placementId, out var then) && _clock.Now < then) { reason = "cooling down"; return false; }
             if (p.maxPerSession > 0 && Count(_sessionCount, placementId) >= p.maxPerSession) { reason = "session limit"; return false; }
             if (p.maxPerDay > 0 && Count(_dayCount, placementId) >= p.maxPerDay) { reason = "daily limit"; return false; }
 
@@ -105,7 +108,10 @@ namespace GOA.Services
             return true;
         }
 
-        /// <summary>Offer a voluntary rewarded ad. The reward callback fires at most once, only on verified completion.</summary>
+        /// <summary>
+        /// Offer a voluntary rewarded ad. The reward callback fires at most once, only on verified completion. An ad that gave
+        /// nothing uses nothing up: closed early, the offer simply stands; not played, it is back after a short pause.
+        /// </summary>
         public void ShowRewarded(string placementId, Action<RewardGrant> onReward, Action<AdResult, string> onFinished = null)
         {
             var p = _config.Get(placementId);
@@ -126,9 +132,10 @@ namespace GOA.Services
                 if (closed) { _analytics?.Track("ad_duplicate_callback", ("placement", placementId)); return; }
                 closed = true;
                 _inFlight = false;
-                MarkShown(placementId);
+                _provider.Load(placementId, AdFormat.Rewarded);     // first of all: whoever looks now wants to know whether there will be another
                 if (result == AdResult.Completed && earned && _consumedTokens.Add(token))
                 {
+                    MarkShown(p);
                     _analytics?.Track("ad_rewarded_complete", ("placement", placementId), ("reward", p.rewardId));
                     _analytics?.TrackRevenue(placementId, revenueUsd > 0 ? revenueUsd : p.estimatedEcpmUsd / 1000.0);
                     var grant = new RewardGrant { token = token, rewardId = p.rewardId, placementId = placementId };
@@ -137,10 +144,10 @@ namespace GOA.Services
                 }
                 else
                 {
+                    if (result != AdResult.Skipped) Rest(placementId);
                     _analytics?.Track(result == AdResult.Skipped ? "ad_rewarded_skipped" : "ad_rewarded_failed", ("placement", placementId));
                 }
                 onFinished?.Invoke(result, result == AdResult.Completed ? "" : result.ToString());
-                _provider.Load(placementId, AdFormat.Rewarded);
             });
         }
 
@@ -163,12 +170,14 @@ namespace GOA.Services
                 if (closed) return;
                 closed = true;
                 _inFlight = false;
-                MarkShown(placementId);
-                _lastInterstitial = _clock.Now;
-                _interstitialsThisSession++;
-                _gameplaySinceInterstitial = false;
-                if (result == AdResult.Completed || result == AdResult.Skipped)
+                // (one that could not be played was seen by nobody, and takes no other one's place)
+                if (result != AdResult.Completed && result != AdResult.Skipped) Rest(placementId);
+                else
                 {
+                    MarkShown(p);
+                    _lastInterstitial = _clock.Now;
+                    _interstitialsThisSession++;
+                    _gameplaySinceInterstitial = false;
                     _analytics?.Track("ad_interstitial_impression", ("placement", placementId));
                     _analytics?.TrackRevenue(placementId, revenueUsd > 0 ? revenueUsd : p.estimatedEcpmUsd / 1000.0);
                 }
@@ -178,12 +187,14 @@ namespace GOA.Services
             return true;
         }
 
-        void MarkShown(string id)
+        void MarkShown(PlacementConfig p)
         {
             RollDay();
-            _lastShown[id] = _clock.Now;
-            _sessionCount[id] = Count(_sessionCount, id) + 1;
-            _dayCount[id] = Count(_dayCount, id) + 1;
+            _notBefore[p.id] = _clock.Now + p.cooldownSeconds;
+            _sessionCount[p.id] = Count(_sessionCount, p.id) + 1;
+            _dayCount[p.id] = Count(_dayCount, p.id) + 1;
         }
+
+        void Rest(string id) => _notBefore[id] = _clock.Now + AfterFailure;
     }
 }

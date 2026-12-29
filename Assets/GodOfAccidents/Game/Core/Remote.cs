@@ -334,11 +334,13 @@ namespace GOA.Game
 
     public sealed partial class UIRoot
     {
-        static bool Seen(VisualElement v)
+        static bool Seen(VisualElement v) => Shown(v) && v.worldBound.width > 0.5f && v.worldBound.height > 0.5f;
+
+        static bool Shown(VisualElement v)
         {
             for (var p = v; p != null; p = p.parent)
                 if (p.resolvedStyle.display == DisplayStyle.None || p.resolvedStyle.visibility == Visibility.Hidden || p.resolvedStyle.opacity < 0.05f) return false;
-            return v.worldBound.width > 0.5f && v.worldBound.height > 0.5f;
+            return true;
         }
 
         /// <summary>Puts a style sheet that has just been imported again to use.</summary>
@@ -405,10 +407,11 @@ namespace GOA.Game
             var blocks = new List<VisualElement>();
             void Walk(VisualElement v)
             {
-                if (!Seen(v)) return;
+                if (!Shown(v)) return;
                 var b = v.worldBound;
                 bool full = b.width > screen.width * 0.97f && b.height > screen.height * 0.9f;
-                if (v.resolvedStyle.backgroundColor.a > 0.25f && !full) { if (!v.ClassListContains("letterbox")) blocks.Add(v); return; }
+                // (something squeezed to nothing has no size of its own, but what is in it is drawn all the same)
+                if (Seen(v) && v.resolvedStyle.backgroundColor.a > 0.25f && !full) { if (!v.ClassListContains("letterbox")) blocks.Add(v); return; }
                 foreach (var c in v.Children()) Walk(c);
             }
             Walk(_modal.childCount > 0 ? _modal : _root);
@@ -424,14 +427,28 @@ namespace GOA.Game
             {
                 if (!Seen(v) || (_modal.childCount > 0 && !_modal.Contains(v))) return;
                 var r = v.worldBound;
-                bool scrolls = false;
-                for (var p = v.parent; p != null; p = p.parent) if (p is ScrollView) scrolls = true;
+                bool scrolls = false; Rect page = default;
+                for (var p = v.parent; p != null; p = p.parent) if (p is ScrollView s) { scrolls = true; page = s.contentViewport.worldBound; }
                 bool word = v.ClassListContains("word") || v.ClassListContains("badge") || (v.parent != null && v.parent.ClassListContains("badge")) || v == _floatName || v == _arrow || v == _snapLabel;
                 if (v is TextElement t && t.text.Length > 0 && !word)
                 {
                     if (!scrolls && (r.xMin < screen.xMin - 1 || r.xMax > screen.xMax + 1 || r.yMin < screen.yMin - 1 || r.yMax > screen.yMax + 1)) bad.Add($"{Name(v)} runs off the screen");
+                    if (scrolls && (r.xMax > page.xMax + 1 || r.xMin < page.xMin - 1)) bad.Add($"{Name(v)} is cut off at the side of its page (up to {r.xMax:0}, the page to {page.xMax:0})");
                     var need = t.MeasureTextSize(t.text, t.contentRect.width, t.resolvedStyle.whiteSpace == WhiteSpace.Normal ? VisualElement.MeasureMode.AtMost : VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined);
+                    // (words that fit to a hair are measured as if they had to be broken)
+                    if (need.y > t.contentRect.height + 3.5f)
+                    {
+                        var hair = t.MeasureTextSize(t.text, t.contentRect.width + 1.5f, VisualElement.MeasureMode.AtMost, 0, VisualElement.MeasureMode.Undefined);
+                        if (hair.y <= t.contentRect.height + 3.5f) need = hair;
+                    }
                     if (need.x > t.contentRect.width + 2.5f || need.y > t.contentRect.height + 3.5f) bad.Add($"{Name(v)} is cut off (needs {need.x:0}x{need.y:0}, has {t.contentRect.width:0}x{t.contentRect.height:0})");
+                    if (v.ClassListContains("power-name") && v.parent != null)
+                    {
+                        // a round button is narrower where its name stands than across the middle
+                        var o = v.parent.worldBound; float down = Mathf.Abs(r.center.y - o.center.y) + r.height * 0.2f;
+                        float room = 2 * (Mathf.Sqrt(Mathf.Max(0, o.width * o.width / 4 - down * down)) - 2);
+                        if (need.x > room) bad.Add($"{Name(v)} runs over the edge of its round button ({need.x:0}, has {room:0})");
+                    }
                     for (var p = v.parent; p != null && !scrolls; p = p.parent)
                         if ((p.ClassListContains("leftcol") || p.ClassListContains("chronicle") || p.ClassListContains("chips") || p.ClassListContains("codex-card")) && !p.worldBound.Contains(r.center)) { bad.Add($"{Name(v)} is hidden by {Name(p)}"); break; }
                 }

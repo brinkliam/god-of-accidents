@@ -1,3 +1,4 @@
+using System.Linq;
 using GOA.Services;
 using NUnit.Framework;
 
@@ -50,6 +51,68 @@ namespace GOA.Tests
             _ads.FailNextShow = true;
             _mgr.ShowRewarded(Placements.ExtraEnergy, g => grants++);
             Assert.AreEqual(0, grants);
+        }
+
+        /// <summary>
+        /// Closed early, an ad gives nothing, and so it uses nothing up: the button that is still there works, as often as somebody
+        /// changes their mind, and the reward is as good as before.
+        /// </summary>
+        [Test]
+        public void AnAdThatWasClosedEarlyUsesNothingUp()
+        {
+            foreach (var p in AdConfig.Default().placements.Where(p => p.format == AdFormat.Rewarded))
+            {
+                int grants = 0;
+                for (int i = 0; i < 20; i++)
+                {
+                    _ads.SkipNextShow = true;
+                    bool stands = false;
+                    AdResult last = AdResult.Completed;
+                    _mgr.ShowRewarded(p.id, _ => grants++, (r, _) => { last = r; stands = _mgr.CanShow(p.id, out string _); });
+                    Assert.AreEqual(AdResult.Skipped, last, p.id);
+                    Assert.IsTrue(stands, p.id + ": the page looks the very moment the ad is gone");
+                }
+                Assert.AreEqual(0, grants, p.id);
+                _mgr.ShowRewarded(p.id, _ => grants++);
+                Assert.AreEqual(1, grants, p.id + ": and now to the end");
+                Assert.AreEqual(p.cooldownSeconds == 0 && p.maxPerSession != 1, _mgr.CanShow(p.id, out string _), p.id + ": the one that was seen counts");
+            }
+        }
+
+        /// <summary>An ad that will not play is no reason to wait ten minutes, and it takes nobody's place. But it is not asked for again and again.</summary>
+        [Test]
+        public void AnAdThatWouldNotPlayRestsForAMomentAndCountsForNothing()
+        {
+            foreach (var p in AdConfig.Default().placements.Where(p => p.format == AdFormat.Rewarded))
+            {
+                int grants = 0;
+                for (int i = 0; i < 20; i++)
+                {
+                    _ads.FailNextShow = true;
+                    _mgr.ShowRewarded(p.id, _ => grants++);
+                    Assert.IsFalse(_mgr.CanShow(p.id, out string _), p.id + ": a button that could only fail again");
+                    _clock.Now += AdManager.AfterFailure;
+                    Assert.IsTrue(_mgr.CanShow(p.id, out string why), p.id + ": " + why);
+                }
+                Assert.AreEqual(0, grants, p.id);
+            }
+
+            // the ones between two games: whoever has seen none has none behind them
+            int shown = _ads.ShowCount;
+            for (int i = 0; i < 5; i++)
+            {
+                _ads.FailNextShow = true;
+                AdResult last = AdResult.Completed;
+                Assert.IsTrue(_mgr.TryShowInterstitial(Placements.AfterChallengeResults, r => last = r), "tried again: " + i);
+                Assert.AreEqual(AdResult.Failed, last, "whoever waits for it goes on");
+                Assert.IsFalse(_mgr.TryShowInterstitial(Placements.AfterChallengeResults));
+                _clock.Now += AdManager.AfterFailure;
+            }
+            Assert.AreEqual(shown + 5, _ads.ShowCount);
+            Assert.IsTrue(_mgr.TryShowInterstitial(Placements.AfterChallengeResults), "the first one that anybody sees");
+            _mgr.NotifyGameplay();
+            _clock.Now += AdManager.AfterFailure;
+            Assert.IsFalse(_mgr.TryShowInterstitial(Placements.ReturnToWorldSelect), "and from then on the distance is kept");
         }
 
         [Test]

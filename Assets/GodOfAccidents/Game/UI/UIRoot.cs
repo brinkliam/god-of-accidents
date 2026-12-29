@@ -56,8 +56,8 @@ namespace GOA.Game
             _menu = Layer("menu");
             _overlay = Layer("overlay");
             _bannerLayer = Layer("banner");
-            _toasts = Layer("toasts"); _toasts.AddToClassList("toasts");
             _modal = Layer("modal");
+            _toasts = Layer("toasts"); _toasts.AddToClassList("toasts");    // (in front of the pages: some messages answer a button on one)
             _adLayer = Layer("ads");
 
             // any press that lands on a UI element belongs to the UI, never to the world behind it
@@ -83,7 +83,12 @@ namespace GOA.Game
             // a press on the village puts lists away: they were only in front of it
             PC.OnPress += () => { ClosePick(); if (_root.ClassListContains("compact") && !_hud.ClassListContains("drawer-closed")) SetDrawer("drawer-closed"); };
             // (while a lesson has its card up, that says what to do, and nothing else does)
-            PC.OnHint += m => { if (_lessonCard == null || string.IsNullOrEmpty(m)) Toast(m, true); };
+            PC.OnHint += m =>
+            {
+                if (string.IsNullOrEmpty(m)) { Toast(m, true); return; }
+                // (a glimpse can have been waiting in this village for days)
+                if (_lessonCard == null) Toast(S.GlimpseArmed && PC.Active.HasValue ? m + " You will see first what comes of it." : m, true);
+            };
             S.Hand.OnTapped += p => { Audio?.Ui("select"); if (_lesson == Lesson.Pebble) _lessonTapped = true; else Toast(Hand.HintFor(p), true); };
             S.Hand.OnTaken += _ => { _toasts.Clear(); SweepCards(); ClearCards(); ClosePick(); if (_inspector.style.display == DisplayStyle.Flex) CloseInspector(); };
             svc.MockAds.Presenter = PresentMockAd;
@@ -178,6 +183,8 @@ namespace GOA.Game
             _chronicleList?.Clear();
             if (_chronicle != null) Show(_chronicle, false);
             CloseInspector();
+            _root.RemoveFromClassList("inspecting");
+            SetDrawer("drawer-closed");
             ClosePick();
             ForgetMoments();
             _root.EnableInClassList("rush", !menu && S.Round != null);
@@ -223,8 +230,10 @@ namespace GOA.Game
             TickGuideLabel();
             TickPlay();
             TickRush();
+            TickToasts();
             PageBridge.SetOverlay(S.Mode != SessionMode.Menu || _veil != null || _modal.childCount > 0);   // (the page's full-screen button is for the title)
             if (_adTick != null && _adTick()) _adTick = null;
+            TickOffers();
             _hudTick -= Time.unscaledDeltaTime;
             if (_hudTick <= 0 && S.Mode != SessionMode.Menu) { _hudTick = 0.15f; RefreshHud(); RefreshPlay(); }
             _inspectorTick -= Time.unscaledDeltaTime;
@@ -265,6 +274,24 @@ namespace GOA.Game
         }
 
         // ------------------------------------------------------------------ toasts & banners
+
+        /// <summary>A page comes up. What has been said before was about the village, and would lie in front of the page.</summary>
+        void OpenPage(VisualElement dim)
+        {
+            if (_modal.childCount == 0) _toasts.Clear();
+            _modal.Add(dim);
+        }
+
+        /// <summary>
+        /// While a page is open, short messages stand at the very bottom, in front of it, and in its middle: there they make no
+        /// room for the panels at the sides of the village.
+        /// </summary>
+        void TickToasts()
+        {
+            bool page = _modal.childCount > 0;
+            _toasts.style.paddingLeft = _toasts.style.paddingRight = page ? new StyleLength(0f) : new StyleLength(StyleKeyword.Null);
+            if (page) _toasts.style.bottom = _safeBottom + 10;
+        }
 
         public void Toast(string msg, bool hint = false)
         {
@@ -387,6 +414,7 @@ namespace GOA.Game
             col.style.marginTop = 0; col.style.marginBottom = 0;
             row.Add(col);
             row.RegisterCallback<ClickEvent>(_ => { Audio?.Ui("click"); ShowEvent(e); });
+            row.RegisterCallback<GeometryChangedEvent>(_ => FitChronicle());     // (in a full list one goes as one comes, and the list itself has not changed)
             _chronicleList.Insert(0, row);
             Show(_chronicle, true);
             int maxRows = _root.ClassListContains("portrait") ? 3 : _root.ClassListContains("compact") ? 4 : 5;

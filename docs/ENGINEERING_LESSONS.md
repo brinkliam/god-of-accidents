@@ -55,6 +55,10 @@ Rules this project has already paid for. Each one came from a real bug; follow t
   At the lower edge it was the short messages, in all three layouts.
 - A game beside the main one writes on a sheet of its own (`ScoreKeeper.Use`) and hands over the sum once, at the end. Then
   nothing has to be put back when somebody leaves in the middle.
+- What belongs to one world lives in that world and is saved with it (`Timeline.Day`, `SaveFile.glimpse`), not with the player
+  and not with the session. The points of the day were kept with the player and the glimpse with the session: a look into a
+  challenge began the village's day again with nothing, and the challenge got the glimpse. Ask of every new field whose it is.
+  Then go into another world with it, come back, close the game, and look again.
 - Every way into another world goes through `GameSession.ForgetWorld`. The first prank of an interrupted introduction was still
   remembered in the next world and crashed it, and a speed to go back to made a new village race.
 - What has been announced stays announced (`Timeline.ResultSeen`). A check that runs twice a second brought the results of
@@ -125,7 +129,29 @@ Rules this project has already paid for. Each one came from a real bug; follow t
 - Nothing stands in front of the first prank. Questions that can wait (consent: both answers start as "no") come after it.
 - Escape and a phone's back button close whatever lies on top (`GoBack`). A new page says how it is closed in `userData`.
 - An ad is only offered when there is one and what it gives would be of use at that moment (`CanOffer`, `EnergyAd`,
-  `GlimpseAd`). A button that can only answer "not right now" is not shown.
+  `GlimpseAd`). A button that can only answer "not right now" is not shown: every one is made with `Offer`, and looks again as
+  long as its page is open.
+- What was called off or went wrong uses nothing up: no pause, no limit, no bar. An ad that was closed early started the same
+  minute of waiting as one that had been watched, and its button stood there all that time without doing anything.
+- What the game answers to a button is said where the button is. Short messages lay behind an open page, so that whoever closed
+  an ad early there never read why nothing came of it. They stand in front of it now (`TickToasts`).
+- What only looks ahead changes nothing. With a glimpse waiting, the wind swept the village while the player was still
+  being asked whether they wanted it: whoever answers "nothing has happened" says so in the way everybody checks (`eventId = -1`).
+- Larger text is a layout of its own: look at every page with it, too, at all three sizes. One rule with one size for every
+  text had made most headings smaller than without it. Every size in the style sheet names its larger one,
+  `var(--t15, 15px)` (`LargerTextMakesEveryTextLarger`).
+- In a row the long words give way and are broken, and what must stay in one piece says so (`whole`: a time, a number). Without
+  that, the end of the row is pushed out of the page. The layout check (`lint`) reports what a page cuts off at its side.
+- A list that opens lies on nothing else that is there to be read or pressed, on the lowest screen as well. Where there is no
+  height for its rows, they go into two columns.
+- What gets the room that is left over needs an answer for "none". The chronicle stood there as a heading without entries, or as a
+  stub of a few pixels. It hides now until one entry fits, and is measured again for every new entry: in a full list one goes as
+  one comes, so that the size of the list never tells.
+- In a column with a limited height, say of every part whether it gives way. If only one of them may, it is squeezed to nothing,
+  and what is in it is drawn all the same, under its neighbour: the tabs of the drawer disappeared like that below a long list
+  of goals. The layout check had passed over them, because it took what has no size for something that is not there.
+- What wraps pushes what stands below it. A row of buttons that had always fitted into one line got a second one with larger text
+  and lay on the web of history, whose top was a fixed number.
 - No ad of any kind before "Your choice" has been answered: the provider is not started until then.
 - Try every ad spot in the running game. "Never in a critical moment" sounded right, and had quietly closed the two best
   breaks there are: after a victory and on the way to the menu.

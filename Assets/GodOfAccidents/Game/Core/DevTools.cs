@@ -60,8 +60,10 @@ namespace GOA.Game
 
         public static string State()
         {
-            var w = B.Session.World;
-            return $"{B.Session.Mode} {SimTime.Format(w.Time)} pop={w.Population} era={w.Era} events={w.Ledger.Count} weather={w.Weather} fps={1f / Mathf.Max(0.0001f, Time.smoothDeltaTime):0}";
+            var s = B.Session; var w = s.World;
+            if (s.Timeline == null) return $"{s.Mode}, and no village is open";
+            string day = $" today={s.Timeline.Day.points} run={s.Timeline.Day.combo} timelines={s.Timelines.Count}/{s.BranchAllowance + 1}{(s.GlimpseArmed ? " glimpse" : "")}";
+            return $"{s.Mode} {SimTime.Format(w.Time)} pop={w.Population} era={w.Era} events={w.Ledger.Count} weather={w.Weather}{day} fps={1f / Mathf.Max(0.0001f, Time.smoothDeltaTime):0}";
         }
 
         /// <summary>Nudge the tavern lantern (for testing the fire, the dramatic moment and the codex reveal).</summary>

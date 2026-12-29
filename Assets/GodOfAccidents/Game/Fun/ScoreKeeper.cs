@@ -40,6 +40,12 @@ namespace GOA.Game
         /// </summary>
         public void Use(ProfileData round) { End(); _round = round; }
 
+        /// <summary>
+        /// The day in the world that is being played in. What is made there counts for the next morning paper of that world, and
+        /// for no other.
+        /// </summary>
+        public DaySheet Day = new DaySheet();
+
         void Touch() { if (_round == null) Profile.Touch(); }
 
         /// <summary>Something scored: the event and the points it gave.</summary>
@@ -108,11 +114,11 @@ namespace GOA.Game
                 points = worth * Multiplier;
                 RunPoints += points;
                 if (Combo > d.bestCombo) d.bestCombo = Combo;
-                if (Combo > d.dayCombo) d.dayCombo = Combo;
+                if (Combo > Day.combo) Day.combo = Combo;
                 if (RunPoints > d.bestRun) d.bestRun = RunPoints;
                 Charge(worth / (_round == null ? ChargeNeeds : RoundNeeds) * (World.IsMiracle(act.power) ? MiracleShare : 1f));
             }
-            d.dayPoints += points;
+            Day.points += points;
             Give(points);
             OnPoints?.Invoke(e, points);
         }

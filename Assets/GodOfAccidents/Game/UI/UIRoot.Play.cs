@@ -116,7 +116,7 @@ namespace GOA.Game
             {
                 Audio?.Ui("select");
                 if (_wishCard?.parent != null) _wishCard.RemoveFromHierarchy();
-                else if (S.Wishes.Current != null) { ClosePick(); ClearCards(); ShowWishCard(S.Wishes.Current, 20f); }
+                else if (S.Wishes.Current != null) { ClosePick(); ClearCards(); SetDrawer("drawer-closed"); ShowWishCard(S.Wishes.Current, 20f); }
             });
             bar.Insert(0, _wish);
             Show(_wish, false);
@@ -268,6 +268,7 @@ namespace GOA.Game
             if (wish != null)
             {
                 _wishName.text = S.World.GetCitizen(wish.wisher)?.firstName ?? "Wish";
+                _wishName.EnableInClassList("power-name-long", _wishName.text.Length > 7);
                 _wish.EnableInClassList("power-on", _wishCard?.parent != null);
             }
             double hour = SimTime.HourOfDay((long)S.DisplayTime);
@@ -279,7 +280,8 @@ namespace GOA.Game
             // that rise from the people don't run into them.
             bool upright = _root.ClassListContains("portrait");
             float h = upright && Reading ? _inspector.layout.height + 14 : _stack.layout.height;   // an open card hides the pop-ups
-            float from = (upright ? 176 : _root.ClassListContains("compact") ? 104 : 124) + (float.IsNaN(h) ? 0 : h);
+            // (held upright, the button of the miracle stands on its own above the others, and rises when it is chosen)
+            float from = (upright ? _miracle.ClassListContains("power-on") ? 190 : 176 : _root.ClassListContains("compact") ? 104 : 124) + (float.IsNaN(h) ? 0 : h);
             if (_lessonCard != null && _lessonCard.layout.y > _bannerLayer.layout.height * 0.4f) from = Mathf.Max(from, _bannerLayer.layout.height - _lessonCard.layout.y + 6);
             _toasts.style.bottom = _safeBottom + from;
         }
@@ -327,7 +329,7 @@ namespace GOA.Game
             bool done = have >= t.need;
             var ic = new UIIcon(done ? "check" : "dotEmpty", 14) { Tint = done ? new Color(0.6f, 0.95f, 0.55f) : new Color(1, 1, 1, 0.5f) };
             var text = L(" " + t.text, done ? "small" : "tiny"); text.style.flexShrink = 1;
-            var row = Row(ic, text, Spacer(), L(done ? "" : N(have) + "/" + N(t.need), "tiny", "gold"));
+            var row = Row(ic, text, Spacer(), L(done ? "" : N(have) + "/" + N(t.need), "tiny", "gold", "whole"));
             row.style.flexShrink = 0;
             return row;
         }
@@ -696,12 +698,15 @@ namespace GOA.Game
         {
             bool ready = S.Score.Charged;
             _toasts.Clear();
+            if (_momentCard?.parent == _bannerLayer) SweepCards();      // ("a miracle is ready", says the one about a new rank, and would lie on the list)
             _pick = Panel("pick");
             _pick.Add(L(ready ? "CHOOSE A MIRACLE" : $"MIRACLE BAR  ·  {Mathf.FloorToInt(Profile.Data.charge * 100)}%", "h2"));
             if (!ready)
             {
-                _pick.Add(L("Every mishap you cause fills it a little.", "tiny"));
-                if (CanOffer(Placements.FillMiracle)) _pick.Add(Btn("Fill it now  (watch ad)", () => { ClosePick(); Rewarded(Placements.FillMiracle, () => S.Score.Charge(1)); }, "btn-ad"));
+                var how = Div("pick-how");
+                how.Add(L("Every mishap you cause fills it a little.", "tiny"));
+                _pick.Add(how);
+                Offer(how, Placements.FillMiracle, "Fill it now  (watch ad)", () => { ClosePick(); Rewarded(Placements.FillMiracle, () => S.Score.Charge(1)); });
             }
             foreach (var m in Miracles.All)
             {
@@ -840,7 +845,7 @@ namespace GOA.Game
             if (home && !d.giftTaken) b.Add(Btn("Today's gift", () => { CloseModal(dim); ShowGift(); }, "btn-primary"));
 
             b.Add(L("RECORDS", "h2"));
-            void Line(string what, long n, string unit = "") => b.Add(Row(L(what, "small"), Spacer(), L(n > 0 ? N(n) + unit : "-", "small", "gold")));
+            void Line(string what, long n, string unit = "") => b.Add(Row(L(what, "small"), Spacer(), L(n > 0 ? N(n) + unit : "-", "small", "gold", "whole")));
             Line("Longest roll", d.farRoll, " m"); Line("Furthest throw", d.farThrow, " m"); Line("Most skips on the water", d.skips);
             Line("Best day", d.bestDay); Line("Longest run", d.bestCombo); Line("Best run", d.bestRun); Line("Villagers toppled", d.toppled); Line("Strikes", d.strikes);
             Line("Laughs", d.laughs); Line("Wishes granted", d.wishes); Line("Miracles worked", d.miracles);
@@ -858,7 +863,7 @@ namespace GOA.Game
                 var m = Miracles.At(r);
                 var row = Row(new UIIcon(have ? "check" : "dotEmpty", 14) { Tint = have ? new Color(0.6f, 0.95f, 0.55f) : new Color(1, 1, 1, 0.4f) }, L("  " + name, have ? "small" : "tiny"), Spacer());
                 if (m.HasValue) row.Add(new UIIcon(have || r == rank + 1 ? m.Value.icon : "lock", 18));
-                row.Add(L("  " + N(Profile.PointsFor(r)), "tiny"));
+                row.Add(L("  " + N(Profile.PointsFor(r)), "tiny", "whole"));
                 b.Add(row);
             }
         }
@@ -881,8 +886,7 @@ namespace GOA.Game
             b.Add(row);
             b.Add(L($"+{N(Today.GiftPoints)} mischief, full energy and a miracle to spend.", "small"));
             b.Add(Btn("Take it", () => { CloseModal(dim); TakeGift(1); }, "btn-primary"));
-            if (CanOffer(Placements.DoubleGift))
-                b.Add(Btn("Double the mischief  (watch ad)", () => Rewarded(Placements.DoubleGift, () => { CloseModal(dim); TakeGift(2); }), "btn-ad"));
+            Offer(b, Placements.DoubleGift, "Double the mischief  (watch ad)", () => Rewarded(Placements.DoubleGift, () => { CloseModal(dim); TakeGift(2); }));
             b.Add(L("There is one every day. Miss a day and it simply waits for you.", "tiny"));
         }
 

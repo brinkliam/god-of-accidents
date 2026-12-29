@@ -20,7 +20,7 @@ namespace GOA.Game
         public string toysToday = "";
         public bool guided;                 // the guided first prank has been played (or skipped)
         public bool hands;                  // they know that everything loose can be taken hold of
-        public int dayPoints, dayCombo;     // since the last morning paper, in the village's own days
+        public int dayPoints, dayCombo;     // the village's day, where older versions kept it (see TakeDay: now it is kept with its world)
         public int bestDay, papers;
         public int farRoll, farThrow, skips;    // the furthest a pebble or a barrel has rolled, the furthest throw (metres), and the most skips on the water
         public string rushDay = "";         // the day (on the player's own clock) that the next two belong to
@@ -49,6 +49,17 @@ namespace GOA.Game
         }
 
         public static void Touch() => _dirty = true;
+
+        /// <summary>
+        /// Older versions wrote the village's day down here, and not with the village. The village that was lived in last takes it
+        /// along when it comes back.
+        /// </summary>
+        public static void TakeDay(DaySheet into)
+        {
+            into.points = Data.dayPoints; into.combo = Data.dayCombo;
+            Data.dayPoints = Data.dayCombo = 0;
+            Touch();
+        }
 
         /// <summary>For tests: play with this profile and never write it down. Null goes back to the real one.</summary>
         public static void Pretend(ProfileData d) { _d = d; _pretend = d != null; _dirty = false; }

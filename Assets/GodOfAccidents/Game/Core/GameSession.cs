@@ -34,8 +34,14 @@ namespace GOA.Game
         public bool AcceptsInput => Mode == SessionMode.Playing && !_modal && !Busy && !(Round != null && Round.TimeUp);
         public bool InReplay => Mode == SessionMode.Replay;
         public ChallengeStatus Challenge { get; private set; } = new ChallengeStatus();
-        public int BranchAllowance = 2;
-        public bool GlimpseArmed;
+        /// <summary>How many timelines may be opened next to the first one: two by themselves, and one more for each ad.</summary>
+        const int Branches = 2;
+        public int BranchAllowance { get; private set; } = Branches;
+        /// <summary>The player's next act is foreseen before it happens.</summary>
+        public bool GlimpseArmed { get; private set; }
+        // What an ad has earned is kept with the world it was earned in, and at once.
+        public void EarnGlimpse() { GlimpseArmed = true; SaveSoon(); }
+        public void EarnTimeline() { BranchAllowance++; SaveSoon(); }
         public int InsightTokens;
         public bool BonusUnlocked;
         public SimEvent ReplayEvent { get; private set; }
@@ -72,7 +78,6 @@ namespace GOA.Game
         public readonly Photographer Photo = new Photographer();
         /// <summary>Takes the camera along when the player sets something off.</summary>
         public readonly ActionCam Director = new ActionCam();
-        long _paperDay;
         /// <summary>A saved village is back: how many hours the player was away.</summary>
         public event Action<double> OnWelcomeBack;
         /// <summary>The guided moment of a challenge: the villager the player should act on.</summary>
@@ -317,7 +322,8 @@ namespace GOA.Game
         {
             var s = scenario.fixedSeed != 0 ? scenario.fixedSeed : seed;
             _place = place ?? Shelf.PlaceFor(scenario);
-            _saveGeneration = Shelf.At(_place).Generation;
+            var before = Shelf.At(_place).Read();
+            _saveGeneration = before?.generation ?? 0;
             _autosave = SaveEvery;
             ForgetWorld();
             Timelines.Clear();
@@ -328,10 +334,12 @@ namespace GOA.Game
             Mode = SessionMode.Playing;
             Challenge = Challenges.Evaluate(Timeline.World);
             DisplayTime = Timeline.World.Time;
-            _paperDay = Gazette.DayOf(Timeline.World.Time);
-            if (Round == null) Profile.Data.dayPoints = Profile.Data.dayCombo = 0;      // the village's day goes on where it was
+            Timeline.Day.Begin(Gazette.DayOf(Timeline.World.Time));
             SpeedIndex = FirstPrank >= 0 || Round != null ? 0 : 1;   // the first prank waits for the player
-            BranchAllowance = 2;
+            // the same world once more still has what an ad has earned there; every other one begins without
+            bool again = before != null && before.Is(scenario, s);
+            GlimpseArmed = again && before.glimpse;
+            BranchAllowance = Math.Max(Branches, again ? before.branches : 0);
             BindView(Timeline.World);
             Rig.AutoOrbit = false;
             WholeVillage(Round != null ? 1.1f : 2.2f);
@@ -345,6 +353,7 @@ namespace GOA.Game
             if (_subscribed != null) _subscribed.OnEvent -= HandleEvent;
             _subscribed = w;
             w.OnEvent += HandleEvent;
+            Score.Day = Timeline?.Day ?? new DaySheet();
             View.Bind(w);
         }
 
@@ -508,16 +517,18 @@ namespace GOA.Game
         void Morning()
         {
             var w = Timeline.World;
+            var sheet = Timeline.Day;
             long day = Gazette.DayOf(w.Time);
-            if (day == _paperDay) return;
-            bool next = day == _paperDay + 1 && w.Mischief && SpeedIndex <= 2 && FirstDayOver(w);
-            _paperDay = day;
+            if (day == sheet.day) return;
+            bool next = day == sheet.day + 1 && w.Mischief && SpeedIndex <= 2 && FirstDayOver(w);
+            int points = sheet.points, longest = sheet.combo;
+            sheet.Begin(day);
             var d = Profile.Data;
             if (next)
             {
                 long to = SimTime.StartOfDay(w.Time) + Gazette.Hour;
                 var p = Gazette.Write(w, to - SimTime.Day, to);
-                p.points = d.dayPoints; p.longest = d.dayCombo;
+                p.points = points; p.longest = longest;
                 p.stars = Gazette.Stars(p.points, Profile.Rank);
                 p.bonus = Gazette.Bonus(p.stars);
                 p.waited = _nightUntil > 0;
@@ -533,7 +544,6 @@ namespace GOA.Game
                 SaveSoon();
             }
             else Photo.Clear();
-            d.dayPoints = d.dayCombo = 0;
             Profile.Touch();
         }
 
@@ -645,11 +655,19 @@ namespace GOA.Game
             Mode = SessionMode.Playing;
         }
 
+        /// <summary>A timeline made from the one on the screen: as long as it is still the same day there, that day goes on.</summary>
+        void GoOnWithDay(Timeline t)
+        {
+            t.Day.Begin(Gazette.DayOf(t.World.Time));
+            if (t.Day.day == Timeline.Day.day) t.Day.Copy(Timeline.Day);
+        }
+
         public IEnumerable<Progress> SecondChanceSteps()
         {
             Timeline rewound = null;
             foreach (var p in Timeline.BranchSteps(Timeline.LastInterventionTime(), Timeline.Name, t => rewound = t)) yield return p;
             rewound.Modernise();
+            GoOnWithDay(rewound);
             ForgetWorld();
             Timelines[ActiveIndex] = rewound;
             DisplayTime = rewound.World.Time;
@@ -677,8 +695,9 @@ namespace GOA.Game
                 var pre = Timeline.World.Validate(input);
                 if (!pre.ok) { Toast(pre.message); return pre; }
                 GlimpseArmed = false;
+                input.amount = 0;       // what is foreseen goes its own way, with no finger that leads it; and if they want it, it happens just so
                 RunLong("Glimpsing two years ahead", GlimpseSteps(input, at));
-                return new PowerResult { ok = true, message = "glimpse" };
+                return new PowerResult { ok = true, message = "glimpse", eventId = -1 };    // (nothing has happened yet: no wind takes anything along)
             }
             return ActNow(input);
         }
@@ -694,7 +713,7 @@ namespace GOA.Game
                 SetModal(true);
                 OnGlimpse?.Invoke(g, input, at);
             }
-            finally { if (!shown) GlimpseArmed = true; } // stopped early: the glimpse they earned is still theirs
+            finally { if (!shown || !g.valid) GlimpseArmed = true; } // stopped early, or there was nothing to see: the glimpse they earned is still theirs
         }
 
         public PowerResult ActNow(PlayerInput input)
@@ -850,6 +869,7 @@ namespace GOA.Game
             Timeline nb = null;
             foreach (var p in Timeline.BranchSteps(at, NumeralName(Timelines.Count + 1), t => nb = t)) yield return p;
             nb.Modernise();
+            GoOnWithDay(nb);
             Timelines.Add(nb);
             SwitchTimeline(Timelines.Count - 1);
             SpeedIndex = 0;
@@ -927,9 +947,9 @@ namespace GOA.Game
         const float SaveEvery = 20;
 
         bool Calm => Score.Combo == 0 && _slowMo <= 0 && !Director.On && !HandBusy;
-        /// <summary>What there would be to save: nothing new while time stands still and nobody acts.</summary>
-        (string, int, int, long, int) Now => (_place, ActiveIndex, Timelines.Count, Timeline.World.Time, Timeline.Inputs.Count);
-        (string, int, int, long, int) _saved;
+        /// <summary>What there would be to save: nothing new while time stands still and nobody acts or earns anything.</summary>
+        (string, int, int, long, int, bool, int) Now => (_place, ActiveIndex, Timelines.Count, Timeline.World.Time, Timeline.Inputs.Count, GlimpseArmed, BranchAllowance);
+        (string, int, int, long, int, bool, int) _saved;
 
         public void SaveSoon() => _autosave = Mathf.Min(_autosave, 0.3f);
 
@@ -963,7 +983,8 @@ namespace GOA.Game
                 var f = new SaveFile
                 {
                     active = ActiveIndex, savedAtUtc = DateTime.UtcNow.ToString("o"), people = Timeline.World.Population,
-                    over = Timeline.Scenario.isChallenge && Challenge.state == ChallengeState.Failed
+                    over = Timeline.Scenario.isChallenge && Challenge.state == ChallengeState.Failed,
+                    glimpse = GlimpseArmed, branches = BranchAllowance
                 };
                 var worlds = new List<byte[]>();
                 foreach (var t in Timelines) { f.timelines.Add(t.ToSave()); worlds.Add(t.Now().Data); }
@@ -1007,15 +1028,18 @@ namespace GOA.Game
             {
                 t.Modernise();   // toys and miracles come to villages from before they existed
                 t.ResultSeen = t.Scenario.isChallenge && Challenges.Evaluate(t.World).state == ChallengeState.Won;
+                if (t.Day.day != DaySheet.Unknown) continue;
+                t.Day.Begin(Gazette.DayOf(t.World.Time));       // (a save from before the day was kept with its world)
+                if (place == Shelf.Latest?.place && t == Timelines[Mathf.Clamp(f.active, 0, Timelines.Count - 1)]) Profile.TakeDay(t.Day);
             }
             ForgetWorld();
             _saveGeneration = f.generation;
             _autosave = 0; // write it back the quick way at once
             ActiveIndex = Mathf.Clamp(f.active, 0, Timelines.Count - 1);
-            BranchAllowance = Math.Max(2, Timelines.Count - 1);
+            GlimpseArmed = f.glimpse;
+            BranchAllowance = Math.Max(Math.Max(Branches, f.branches), Timelines.Count - 1);
             Mode = SessionMode.Playing;
             DisplayTime = Timeline.World.Time;
-            _paperDay = Gazette.DayOf(Timeline.World.Time);
             SpeedIndex = 1;   // back to a living village, not a frozen one
             BindView(Timeline.World);
             Challenge = Challenges.Evaluate(Timeline.World);

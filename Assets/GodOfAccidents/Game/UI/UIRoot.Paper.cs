@@ -127,10 +127,10 @@ namespace GOA.Game
             page.Add(sum);
 
             var buttons = Div("paper-buttons");
-            if (!again && !p.doubled && p.points >= 100 && CanOffer(Placements.DoublePaper))
+            if (!again && !p.doubled && p.points >= 100)
             {
                 Button twice = null;
-                twice = Btn($"Double it: +{N(p.points)}  (watch ad)", () => Rewarded(Placements.DoublePaper, () =>
+                twice = Offer(buttons, Placements.DoublePaper, $"Double it: +{N(p.points)}  (watch ad)", () => Rewarded(Placements.DoublePaper, () =>
                 {
                     if (p.doubled) return;
                     p.doubled = true;
@@ -138,8 +138,7 @@ namespace GOA.Game
                     Audio?.Ui("coins");
                     twice.RemoveFromHierarchy();
                     facts.Insert(1, L($"+{N(p.points)} once more", "paper-points", "paper-twice"));
-                }), "btn-ad", "paper-ad");
-                buttons.Add(twice);
+                }), "paper-ad");
             }
             System.Action shut = () =>
             {
@@ -154,7 +153,7 @@ namespace GOA.Game
             if (!again && Rush.Open && Profile.Data.guided) buttons.Add(Btn("Today's Rush", ToRush, "paper-rush"));
             page.Add(buttons);
             dim.Add(page);
-            _modal.Add(dim);
+            OpenPage(dim);
             _paperSpin = page; _paperAt = Time.unscaledTime;
             Audio?.Ui("paper");
             if (p.stars == 3) Audio?.Ui("tada");

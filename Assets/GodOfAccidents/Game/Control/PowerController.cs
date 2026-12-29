@@ -99,7 +99,8 @@ namespace GOA.Game
             Active = Active == p ? null : p;
             _beckonFirst = -1;
             if (Active.HasValue || !_byHand) Cancel();     // what the finger is in the middle of goes on (a light that somebody follows)
-            OnHint?.Invoke(Active.HasValue ? Free ? FingerHint(Active.Value) : HintFor(Active.Value) : null);
+            // (what is only foreseen goes its own way, and no finger leads it)
+            OnHint?.Invoke(Active.HasValue ? Free && !Session.GlimpseArmed ? FingerHint(Active.Value) : HintFor(Active.Value) : null);
         }
 
         bool Free => Hand != null && Hand.On;
