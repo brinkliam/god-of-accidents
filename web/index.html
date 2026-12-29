@@ -15,7 +15,10 @@
   <meta name="twitter:card" content="summary_large_image">
   <title>God of Accidents</title>
   <style>
-    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #1d1628; touch-action: none; overscroll-behavior: none; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #1d1628; touch-action: none; overscroll-behavior: none;
+      /* things are held under a finger for seconds: no magnifying glass, no menu, no blue flash */
+      -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+    input, textarea { -webkit-user-select: text; user-select: text; }   /* (Safari would not let anybody type otherwise) */
     #stage { position: fixed; inset: 0; }
     /* the canvas always fills the window; Unity matches its render size to this box (x devicePixelRatio) */
     #unity-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; background: #1d1628; outline: none; }
@@ -96,9 +99,9 @@
 
     const config = {
       arguments: [],
-      dataUrl: "Build/Web.data.unityweb?v=06b2233703",
-      frameworkUrl: "Build/Web.framework.js.unityweb?v=06b2233703",
-      codeUrl: "Build/Web.wasm.unityweb?v=06b2233703",
+      dataUrl: "Build/Web.data.unityweb?v=2fbfb845e2",
+      frameworkUrl: "Build/Web.framework.js.unityweb?v=2fbfb845e2",
+      codeUrl: "Build/Web.wasm.unityweb?v=2fbfb845e2",
       streamingAssetsUrl: "StreamingAssets",
       companyName: "God of Accidents",
       productName: "God of Accidents",
@@ -215,7 +218,7 @@
     } catch (e) { }
 
     const script = document.createElement("script");
-    script.src = "Build/Web.loader.js?v=06b2233703";
+    script.src = "Build/Web.loader.js?v=2fbfb845e2";
     script.onload = () => {
       createUnityInstance(canvas, config, (p) => { if (!awake) roll(0.9 * p); })     // the last bit is the game building its village
         .then((instance) => {
