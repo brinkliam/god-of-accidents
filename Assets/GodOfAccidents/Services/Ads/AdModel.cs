@@ -19,6 +19,8 @@ namespace GOA.Services
         public const string DoubleGift = "rw_double_gift";
         public const string FillMiracle = "rw_fill_miracle";
         public const string DoublePaper = "rw_double_paper";
+        public const string RushSeconds = "rw_rush_seconds";
+        public const string RushAgain = "int_rush_again";
         public const string MorningPaper = "int_morning_paper";
         public const string AfterChallengeResults = "int_after_results";
         public const string ReturnToWorldSelect = "int_world_select";
@@ -68,10 +70,13 @@ namespace GOA.Services
             R(Placements.DoubleGift, Rewards.DoubleGift, 0, 1, 1);
             R(Placements.FillMiracle, Rewards.FillMiracle, 150, 4, 10);
             R(Placements.DoublePaper, Rewards.DoublePaper, 60, 4, 10);
+            R(Placements.RushSeconds, Rewards.RushSeconds, 60, 5, 12);     // once a round at most: the round sees to that
             c.placements.Add(new PlacementConfig { id = Placements.AfterChallengeResults, format = AdFormat.Interstitial, cooldownSeconds = 300, maxPerSession = 2, estimatedEcpmUsd = 6 });
             c.placements.Add(new PlacementConfig { id = Placements.ReturnToWorldSelect, format = AdFormat.Interstitial, cooldownSeconds = 420, maxPerSession = 1, estimatedEcpmUsd = 6 });
             // between two days in the village: the page is closed, nothing is happening yet, and never on the first few mornings
             c.placements.Add(new PlacementConfig { id = Placements.MorningPaper, format = AdFormat.Interstitial, cooldownSeconds = 300, maxPerSession = 3, estimatedEcpmUsd = 6 });
+            // between two rounds of Rush: a round takes a minute and a half, so that several fit between two of these
+            c.placements.Add(new PlacementConfig { id = Placements.RushAgain, format = AdFormat.Interstitial, cooldownSeconds = 300, maxPerSession = 2, estimatedEcpmUsd = 6 });
             return c;
         }
     }
@@ -87,6 +92,7 @@ namespace GOA.Services
         public const string DoubleGift = "double_gift";
         public const string FillMiracle = "fill_miracle";
         public const string DoublePaper = "double_paper";
+        public const string RushSeconds = "rush_seconds";
 
         public static string Describe(string id) => id switch
         {
@@ -99,6 +105,7 @@ namespace GOA.Services
             DoubleGift => "Today's gift, doubled",
             FillMiracle => "One miracle, ready to use",
             DoublePaper => "Yesterday's mischief, counted twice",
+            RushSeconds => "30 more seconds on the clock",
             _ => id
         };
     }

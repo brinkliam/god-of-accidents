@@ -70,6 +70,16 @@ The part that makes it a game. Three layers, each of which only knows the one be
 
 `Opening` finds a splendid first prank: the simulation is exact, so a push can be tried on a copy first. For a player's very first game it starts in one of twenty villages picked that way, at the right minute. Changing how people live means picking them again (`SimBench -goaScan 900`); a test notices. For the first miracle time flies until the village has gathered at the fair (`Lesson.Miracle`; the same test counts them). The introduction counts as done when its last card appears, and steps aside when somebody would rather play. It only begins again while there is nothing to lose (`Opening.WorthBeginningAgain`).
 
+## Rush
+
+One round of pranks against the clock, in a village that is the same for everybody on one date.
+
+- **The village** (`Rush.Picked`): 36 of them take turns, one a day on the player's own calendar, so that two days in a row differ in season and miracle. Each is a world like any other, with a scenario of its own (`ScenarioDef.Rush`): the seed also decides the day of the year, it is always dry, energy comes back every three seconds of play, and a toy is ready again as soon as its prank is over (`toyRest`, `World.ShortestRest`): after 15 seconds of play for most of them, 28 for the melons, 42 for the goats, who have to come home first. Everybody has the miracle of the day, whatever their rank has opened. Changing how people live means picking them again: `SimBench -goaRush 168` measures villages at several hours, `-goaRush -1` the picked ones, and a test notices.
+- **The round** (`RushRound`): the clock counts the village's time, not the player's, so a pause, an ad or a slow phone never costs a second. The village stands still until the first prank; that starts the clock. A run buys a second when it reaches 5 mishaps and another at 12. When the time is up nothing more can be set off, but what is under way may still arrive, for 4.5 seconds at most. The 30 seconds more (`GameSession.MoreTime`) are a grant of energy like any other, except that in a round it also makes every toy ready again. Behind the page the village then lives on for a few minutes, until people are near the toys again (`Rush.Gather`); that counts for nothing, and the clock waits for the next prank as at the beginning.
+- **The score** is the village's own `ScoreKeeper`, writing on a sheet of the round instead of the player's profile (`ScoreKeeper.Use`). Only the miracle bar fills more slowly, because more goes wrong at once. When the round is over, `Rush.Book` writes down the bests and hands a twentieth of the points to the player's rank, at most 6,000 a day. A good day in the village brings several times that. (A new rank fills the village's miracle bar, as it always does.)
+- **The player's village is left alone.** A round begins like every other way into another world (`GameSession.ForgetWorld`), and nothing of it is ever saved (`WorldShelf.Keeps`): it is over within two minutes or not at all.
+- **`Pretender`** plays rounds by itself, quickly or slowly, carefully or not. SimBench sets the stars with it, the tests play whole rounds, and `pretend 3 0.75` lets it play in the real game.
+
 ## Interface
 
 UI Toolkit, built in code (`UIRoot`, one file for each part) and styled in `Resources/UI/GOA.uss`. There are three layouts (upright phone, sideways phone, desktop), switched by classes on the root.
@@ -124,5 +134,7 @@ Unity -batchmode -projectPath . -executeMethod GOA.EditorTools.PlayRemote.Run -g
 Every line added to `Logs/remote/commands.txt` is one command; answers go to `answers.txt`, pictures next to it, and saves into the same folder, never to a player's own.
 
 - On the screen: `size 412 915 1.25` (any phone size), `shot name`, `bare name` (without the interface), `film name 6 0.4`, `tap x y`, `press Play`, `list`, `lint` (finds words that are cut off or lie on each other), `back`, `away` and `again`, `wait 2`, `quit`.
-- In the village: `start sandbox 159`, `skip 24`, `speed 0`, `cam x z distance yaw pitch`, `weather Snow`, `toy Barrels`, `miracle FrogRain x z`, `newday`, `quality 0`; see `DevTools.Run`. The same commands work in the browser with `?dev=1`: `unityInstance.SendMessage("GOA", "Dev", "skip 24")`.
+- In the village: `start sandbox 159`, `skip 24`, `speed 0`, `cam x z distance yaw pitch`, `weather Snow`, `toy Barrels`, `miracle FrogRain x z`, `newday`, `quality 0`; see `DevTools.Run`.
+- A round against the clock: `rush` (today's), `rush 5` (one of the picked villages), `round` (how it stands), `pretend 3 0.75` (somebody plays it), and `where .badge` or `where Again` for the places a script has to tap.
+- The same commands work in the browser with `?dev=1`: `unityInstance.SendMessage("GOA", "Dev", "skip 24")`.
 - `reimport <file>` takes in a changed style sheet, shader or ground texture while the game runs.

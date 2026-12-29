@@ -238,6 +238,13 @@ namespace GOA.Game
             Normalize(d, 0.6f); yield return Clip(name, d);
         }
 
+        /// <summary>The last seconds of a round go by.</summary>
+        public static Sound Tick()
+        {
+            var d = Tone(0.09f, t => 1480 - t * 2600, t => Mathf.Exp(-t * 62) * Mathf.Min(1, t * 1400), 0.25f, 0.12f);
+            Normalize(d, 0.4f); return Clip("tick", d);
+        }
+
         public static Sound Tok()
         {
             var n = Noise(0.18f, 11); LowPass(n, 1800);

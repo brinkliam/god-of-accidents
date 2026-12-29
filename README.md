@@ -30,6 +30,7 @@ A 3D god game built in Unity 6 (URP). You are an invisible force watching a livi
 - **A living valley:** about 33 named villagers with traits, families, jobs, daily routines, memories and relationships. The economy, seasons, weather, births, deaths, courtships, elections, inventions and eras all run on their own.
 - **Mischief first:** barrels, a beehive, a goat gate, a melon stall, a washing line, a shop sign and the chapel bell are waiting for a push. A gold number shows how many people each would catch right now. Mishaps in quick succession make a run, runs multiply points, points raise your rank, and ranks bring miracles: a rain of frogs, a dance fever, a falling star, a stampede.
 - **A reason to look in:** villagers' wishes, three tasks a day with a chest, a daily gift, and every village morning *The Thistlewick Gazette* with a photograph of the best thing you did.
+- **Today's Rush:** 75 seconds against the clock in a village that is the same for everybody that day, with every toy ready and one miracle for all. One to three stars, the best of the day, the best ever, and "Again". It never touches the player's own village.
 - **Five indirect powers:** Nudge, Gust, Distract, Beckon and Drop. Each has its own gesture, cost and failure cases.
 - **Six-plus genuine causal chains,** each verified by tests:
   - a pebble trips the merchant, his cargo spills, a curious child finds it and an inventor is born
@@ -40,7 +41,7 @@ A 3D god game built in Unity 6 (URP). You are an invisible force watching a livi
   - the runaway cart smashes the well, and the whole village walks to the river
 - **History tools:** the chronicle, an inspector showing "how it came to pass", glowing chain trails in the world, an interactive web-of-history graph, replays, branching timelines, and comparison against "a world where you never acted".
 - **Challenges:** *The Forgotten Genius* and *One Pebble*. The sandbox has any seed, plus a codex of discovered consequence types. There is room for three villages, and every challenge has a place of its own.
-- **Monetization foundation:** a central ad manager with a mock provider, nine rewarded placements, three interstitial break points, the ad-free purchase on a test store, and consent-aware analytics. No real ads, no real money. See `docs/MONETIZATION.md`.
+- **Monetization foundation:** a central ad manager with a mock provider, ten rewarded placements, four interstitial break points, the ad-free purchase on a test store, and consent-aware analytics. No real ads, no real money. See `docs/MONETIZATION.md`.
 - **Its own look and sound:** stylized shaders, terrain, river, waterfall and lake, forests, buildings that change through five architectural tiers, street lamps, animals, day/night, seasons, snow, weather, lightning, fire and smoke are made in code, and all audio is synthesised at startup. The villagers' bodies and movements come from CC0 sources, the lettering from open fonts: see `docs/ASSET_LICENSES.md`.
 
 The full design is in `docs/ARCHITECTURE.md`. Progress, verification evidence and known issues are in `docs/DEVLOG.md`.

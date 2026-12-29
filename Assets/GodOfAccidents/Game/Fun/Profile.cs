@@ -21,6 +21,9 @@ namespace GOA.Game
         public bool guided;                 // the guided first prank has been played (or skipped)
         public int dayPoints, dayCombo;     // since the last morning paper, in the village's own days
         public int bestDay, papers;
+        public string rushDay = "";         // the day (on the player's own clock) that the next two belong to
+        public int rushToday, rushRank;     // the best round of Rush that day, and what its rounds have given towards the rank
+        public int rushBest, rushRounds;    // the best round ever, and how many there have been
     }
 
     public static class Profile

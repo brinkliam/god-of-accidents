@@ -35,7 +35,7 @@ namespace GOA.Sim
                 case Season.Autumn: w = r < 0.3 ? Weather.Rain : r < 0.6 ? Weather.Cloudy : r < 0.68 ? Weather.Storm : Weather.Clear; break;
                 default: w = r < 0.45 ? Weather.Snow : r < 0.75 ? Weather.Cloudy : Weather.Clear; break;
             }
-            if (day == 0) w = Weather.Clear; // every world begins on a fair morning
+            if (day == 0 || Scenario.isRush) w = Weather.Clear; // every world begins on a fair morning
             Weather = w;
             float ang = (float)(Rand.U01(Seed, day, 1, 0, (int)Salt.Wind) * Math.PI * 2);
             WindDir = Vec2.FromAngle(ang);

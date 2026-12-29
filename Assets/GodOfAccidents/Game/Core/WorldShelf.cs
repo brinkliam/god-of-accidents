@@ -9,7 +9,8 @@ namespace GOA.Game
 {
     /// <summary>
     /// Where every saved world is kept. There is room for three villages of one's own, and each challenge and bonus world
-    /// has a place to itself, so that trying one never costs anybody the village they have been living with.
+    /// has a place to itself, so that trying one never costs anybody the village they have been living with. A round of Rush
+    /// has one too, but nothing is ever put there.
     /// </summary>
     public sealed class WorldShelf
     {
@@ -44,7 +45,9 @@ namespace GOA.Game
             return s;
         }
 
-        static bool Visit(ScenarioDef s) => s.isChallenge || s.isBonus;
+        static bool Visit(ScenarioDef s) => s.isChallenge || s.isBonus || s.isRush;
+        /// <summary>A world to go on with another day. A round of Rush is over within two minutes or not at all.</summary>
+        public static bool Keeps(ScenarioDef s) => !s.isRush;
         static string VisitPlace(ScenarioDef s) => "visit_" + s.id;
 
         /// <summary>Every world that can be gone on with, the one lived in last first.</summary>
@@ -55,7 +58,7 @@ namespace GOA.Game
                 if (_kept != null) return _kept;
                 _kept = new List<Kept>();
                 foreach (var p in Places) Look(p, true);
-                foreach (var s in ScenarioDef.All) if (Visit(s)) Look(VisitPlace(s), false);
+                foreach (var s in ScenarioDef.All) if (Visit(s) && Keeps(s)) Look(VisitPlace(s), false);
                 _kept.Sort((a, b) => b.seen.CompareTo(a.seen));
                 return _kept;
             }

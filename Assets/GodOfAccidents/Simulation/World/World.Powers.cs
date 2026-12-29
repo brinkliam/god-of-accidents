@@ -130,6 +130,7 @@ namespace GOA.Sim
             if (input.kind == InputKind.EnergyGrant)
             {
                 Energy = Math.Min(Scenario.maxEnergy, Energy + input.amount); // a reward never overfills the well
+                if (Scenario.isRush) ToysReady();
                 return new PowerResult { ok = true, eventId = -1, message = $"+{input.amount:0} divine energy" };
             }
             if (input.kind == InputKind.Upgrade) { UpgradeTo((int)input.amount); return new PowerResult { ok = true, eventId = -1, message = "" }; }

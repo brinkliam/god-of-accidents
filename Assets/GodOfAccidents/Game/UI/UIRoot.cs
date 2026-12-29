@@ -68,6 +68,7 @@ namespace GOA.Game
             BuildTrail();
             BuildChainCard();
             BuildPlay();
+            BuildRush();
 
             S.OnToast += m => Toast(m);
             S.RunLong = (message, steps) => Veil(message, steps);
@@ -176,6 +177,8 @@ namespace GOA.Game
             CloseInspector();
             ClosePick();
             ForgetMoments();
+            _root.EnableInClassList("rush", !menu && S.Round != null);
+            if (!menu && S.Round != null) RushReady();
             if (_timelineOpen) CloseTimeline();
             ClearTrail();
             // Nothing is recorded and no ad is personal until somebody says yes. So the question can wait until they know what
@@ -215,6 +218,7 @@ namespace GOA.Game
             TickSnapLabel();
             TickGuideLabel();
             TickPlay();
+            TickRush();
             PageBridge.SetOverlay(S.Mode != SessionMode.Menu || _veil != null || _modal.childCount > 0);   // (the page's full-screen button is for the title)
             if (_adTick != null && _adTick()) _adTick = null;
             _hudTick -= Time.unscaledDeltaTime;
@@ -225,6 +229,11 @@ namespace GOA.Game
             var kb = UnityEngine.InputSystem.Keyboard.current;
             if (kb != null && kb.escapeKey.wasPressedThisFrame) GoBack();
             // (not during the very first prank, where the village waits for one particular tap)
+            else if (kb != null && S.Mode != SessionMode.Menu && _modal.childCount == 0 && !S.Busy && PC.Keys && S.Round != null)
+            {
+                if (kb.spaceKey.wasPressedThisFrame) ShowPause();
+                else if (kb.digit6Key.wasPressedThisFrame && S.AcceptsInput) TapMiracle();
+            }
             else if (kb != null && S.Mode != SessionMode.Menu && _modal.childCount == 0 && !S.Busy && PC.Keys)
             {
                 if (kb.spaceKey.wasPressedThisFrame) S.TogglePause();
@@ -329,6 +338,8 @@ namespace GOA.Game
         void OnSimEvent(SimEvent e)
         {
             if (S.Mode == SessionMode.Menu) return;
+            // against the clock there is no time for a chronicle and no room for news
+            if (S.Round != null) { Audio?.SimEvent(e, e.hasPos ? TerrainBuilder.Ground(e.pos) : (Vector3?)null); return; }
             if (e.magnitude >= 2 || e.IsIntervention || (e.roots.Length > 0 && e.magnitude >= 1)) AddChronicle(e);
             Audio?.SimEvent(e, e.hasPos ? TerrainBuilder.Ground(e.pos) : (Vector3?)null);
             if (S.Mode == SessionMode.Playing && GameSession.IsNews(e)) QueueNews(e);

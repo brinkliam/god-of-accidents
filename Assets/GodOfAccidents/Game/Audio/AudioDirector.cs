@@ -74,6 +74,7 @@ namespace GOA.Game
             Want("bell", Synth.Bell("bell", 392, 4.5f));
             Want("charged", () => Synth.Arpeggio("charged", new[] { 659.25f, 987.77f, 1318.51f }, 0.07f, 0.7f, 0.4f));
             Want("rank", () => Synth.Arpeggio("rank", new[] { 392f, 523.25f, 659.25f, 783.99f, 1046.5f, 1318.51f }, 0.1f, 1.5f, 0.5f));
+            Want("tick", Synth.Tick); Want("gong", () => Synth.Arpeggio("gong", new[] { 1046.5f, 1046.5f, 1046.5f }, 0.13f, 1.1f, 0.5f));    // the clock of a round, and the bell at its end
             Want("paper", Synth.Paper); Want("ribbit0", () => Synth.Ribbit(0)); Want("ribbit1", () => Synth.Ribbit(1));
             Want("coins", Synth.Coins); Want("rumble", Synth.Rumble); Want("falling", Synth.Falling); Want("boom", Synth.Boom); Want("thunder", Synth.Thunder);
             _orders[_orders.Count - 1].done += _ => _ready = true;

@@ -27,6 +27,7 @@ Gameplay code only ever names a **placement** (`Placements.*`); it never calls a
 | `rw_double_gift` | today's gift or the finished tasks' chest, doubled | none, 1 per session, 1 per day |
 | `rw_fill_miracle` | fills the miracle bar once | 150 s, 4 per session, 10 per day |
 | `rw_double_paper` | the points in the morning paper, counted twice | 60 s, 4 per session, 10 per day |
+| `rw_rush_seconds` | 30 more seconds in the round of Rush that has just ended, with full energy, every toy ready and people near them | once a round; 60 s, 5 per session, 12 per day |
 
 A rewarded ad is offered **only** when one is available and its reward would be of use (`EnergyAd`, `GlimpseAd`): more energy buys nothing in a challenge where the acts are counted, or when the bar is full. `CanOffer` decides that for every button.
 
@@ -34,7 +35,7 @@ A reward is granted **only** on `Completed` with `rewardEarned`, and only once p
 
 ### Interstitials (natural breaks only)
 
-These fire when somebody leaves a challenge results card (whichever way they go on), when they return to the main menu, and after the morning paper has been read (from the third paper on, not after one that was doubled with a rewarded ad, 300 s apart, 3 per session). They are blocked during critical moments: an active fire, a rolling cart, a crow in flight, a recent player-caused chain, a cinematic, a replay, or a power gesture in progress. The results card and the menu are breaks by themselves, so nothing counts as critical there. They are also blocked in the first 180 s of a session, back-to-back without gameplay in between, beyond 3 per session, within 240 s of each other, and for anyone who owns `goa_remove_ads`. All values live in `AdConfig.Default()`. Tune them with real retention data.
+These fire when somebody leaves a challenge results card (whichever way they go on), when they return to the main menu, and after the morning paper has been read (from the third paper on, not after one that was doubled with a rewarded ad, 300 s apart, 3 per session). Between two rounds of Rush there may be one when somebody presses "Again" (`int_rush_again`: 300 s apart, 2 per session), but not before their third round of the sitting and never after a round with a rewarded ad. A round takes about a minute and a half, so with the general limits at least two rounds lie between two of these. They are blocked during critical moments: an active fire, a rolling cart, a crow in flight, a recent player-caused chain, a cinematic, a replay, or a power gesture in progress. The results card and the menu are breaks by themselves, so nothing counts as critical there. They are also blocked in the first 180 s of a session, back-to-back without gameplay in between, beyond 3 per session, within 240 s of each other, and for anyone who owns `goa_remove_ads`. All values live in `AdConfig.Default()`. Tune them with real retention data.
 
 ### Ad-free purchase
 
@@ -47,6 +48,7 @@ Nothing is recorded without consent, and both switches start as "no". That is wh
 Events tracked:
 - session start and end, and daily active
 - world start and load, power used, challenge won/failed
+- rounds of Rush, started and finished (points, stars, longest run, whether the 30 seconds were taken)
 - codex unlocks, branches and replays
 - ad offers, starts, completions, skips and unavailability
 - interstitial impressions and skips

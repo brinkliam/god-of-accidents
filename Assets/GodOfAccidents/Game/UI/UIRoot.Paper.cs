@@ -150,6 +150,8 @@ namespace GOA.Game
             };
             dim.userData = shut;    // for GoBack
             buttons.Add(Btn("Good morning", shut, "btn-primary", "paper-go"));
+            // a quick round before the day begins; the village waits exactly as it is
+            if (!again && Profile.Data.guided) buttons.Add(Btn("Today's Rush", ToRush, "paper-rush"));
             page.Add(buttons);
             dim.Add(page);
             _modal.Add(dim);

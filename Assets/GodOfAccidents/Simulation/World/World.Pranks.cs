@@ -530,10 +530,19 @@ namespace GOA.Sim
         };
 
         /// <summary>How long until somebody has put it right again, in minutes of village time.</summary>
-        static int ToyRest(PropType t) => t switch
+        static int UsualRest(PropType t) => t switch
         {
             PropType.Beehive => 220, PropType.Barrels => 240, PropType.GoatGate => 300, PropType.ChapelBell => 100, PropType.Laundry => 130, PropType.MelonStall => 200, _ => 110,
         };
+
+        /// <summary>
+        /// However much of a hurry there is: by then the goats have run and are home again, the lane is dry, and even a sign that
+        /// nobody has walked under is down.
+        /// </summary>
+        static long ShortestRest(PropType t) => t switch { PropType.GoatGate => 84 * SimTime.Minute, PropType.MelonStall => 56 * SimTime.Minute, _ => SignWaits + 5 * SimTime.Minute };
+        long ToyRest(PropType t) => Math.Max(ShortestRest(t), (long)Math.Round(UsualRest(t) * SimTime.Minute * (double)Scenario.toyRest));
+        /// <summary>The part of their usual time that the goats have to come home in.</summary>
+        public float GoatsHurry => ToyRest(PropType.GoatGate) / (float)(UsualRest(PropType.GoatGate) * SimTime.Minute);
 
         SimEvent NudgeToy(Prop p)
         {
@@ -547,7 +556,7 @@ namespace GOA.Sim
         {
             if (!p.active || p.state != 0) return;
             p.state = 1; p.placedTime = Time; p.causeEventId = cause; PropVersion[p.id]++;
-            Schedule(Time + ToyRest(p.type) * SimTime.Minute, TaskKind.ToyBack, p.id);
+            Schedule(Time + ToyRest(p.type), TaskKind.ToyBack, p.id);
             switch (p.type)
             {
                 case PropType.Barrels:
@@ -673,7 +682,18 @@ namespace GOA.Sim
         {
             var p = Props[pid];
             if (p.state == 0) return;
+            if (Scenario.isRush && Time < p.placedTime + ToyRest(p.type)) return;     // it has been ready early, and pushed again
             p.state = 0; p.causeEventId = -1; PropVersion[pid]++;
+        }
+
+        /// <summary>More time in a round begins like the round itself: with everything there is to push. (A sign that still hangs waits on.)</summary>
+        void ToysReady()
+        {
+            foreach (var p in Props)
+            {
+                if (!IsToy(p.type) || !p.active || p.state == 0 || (p.type == PropType.ShopSign && p.state == 1)) continue;
+                p.state = 0; p.causeEventId = -1; PropVersion[p.id]++;
+            }
         }
 
         /// <summary>The second half of a prank: the crowd at the bell, the ghost unmasked.</summary>

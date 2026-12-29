@@ -43,6 +43,7 @@ namespace GOA.Tests
         [TestCase(2026UL, "sandbox", 16, 13.37)]
         [TestCase(77UL, "sandbox", 40, 8.5)]
         [TestCase(1207UL, "forgotten_genius", 12, 15.1)]
+        [TestCase(56UL, "rush", 6, 12.9)]
         public void EveryFieldSurvivesASave(ulong seed, string scenario, int days, double hour)
         {
             var w = Busy(seed, scenario, days, hour).World;
@@ -237,7 +238,7 @@ namespace GOA.Tests
                 var f = shelf.At("").Read();
                 Assert.IsTrue(Timeline.FromSave(f.timelines[0], shelf.At("").ReadWorld(f.timelines[0].worldFile)).VerifyHash(f.timelines[0]));
                 // the same when the game is started afresh
-                Assert.AreEqual(ScenarioDef.All.Length, new WorldShelf(dir).All.Count);
+                Assert.AreEqual(ScenarioDef.All.Count(WorldShelf.Keeps), new WorldShelf(dir).All.Count);
             }
             finally { Directory.Delete(dir, true); }
         }

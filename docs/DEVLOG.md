@@ -422,3 +422,35 @@ Rain damps fires, which is why the six-link hint says a dry night.
 **Checked.** 132 of 132 tests; one of them lives through thirty years, and its time limit went from 180 to 900 seconds. The web build (12 MB) was played by taps alone from an empty browser at 412×915: the first prank, leaving in the middle, the introduction again, the first miracle at the fair, leaving on the last card, the gift, Continue after a reload and from the menu. The introduction was also played at 760×360 and 1280×720. No errors in the browser's log. On this computer (Ryzen 3 3250U) that is 55 to 60 pictures a second at phone sizes and 56 at 1280×720. On a first visit (30 Mbit/s, empty browser) the title came after 11 seconds at phone size.
 
 **Not checked.** Nothing of this round has run on a real phone yet: not its speed, not how evenly the pictures come, not the back button putting the app away. No Android build of this round exists. The graphics programs made while the game is loading have only been tried in one browser (Edge) on this computer.
+
+## Round 7 (2026-12-28): Rush, one round against the clock
+
+The village asks for a quarter of an hour. Rush is for two minutes: 75 seconds, every toy ready, and "Again".
+
+**How it goes.**
+- "Today's Rush" is on the title, right under "Continue", and on the morning paper, for everybody who has played the first prank. On the title it says "NEW" until the day's village has been played, and then shows the stars of the best round.
+- The village is the same for everybody on one date: 36 of them take turns, each at a busy hour of a dry day. Two days in a row differ in season and miracle, and every miracle comes up in every season. Everybody has the miracle of the day, also those whose rank has not opened it yet.
+- Nothing moves until the first prank. That starts the clock. Points, runs and miracles count as in the village; energy comes back every three seconds, and a toy is ready again as soon as its prank is over: after 15 seconds for most of them, 28 for the melons, 42 for the goats, who have to come home first. A run buys a second when it reaches 5 mishaps and another at 12.
+- The clock counts the village's time: a pause, an ad or a slow phone costs nothing. When it has run out, what is under way may still arrive.
+- The numbers at the edge of the screen show up to four pranks out of view (two in the village), even one that would catch a single person, and a tap sets them off at once while the camera follows.
+- The page at the end counts the points up, gives one to three stars, says how many points are missing for the next one, and shows the best of the day and the best ever. "Again" works from the first moment and is the biggest button.
+- Points count towards the rank: a twentieth, and at most 6,000 a day. A good day in the village brings several times that.
+
+**The player's own village is left alone.** A round has a score sheet of its own, is never saved, and changes nothing in the village: not its day, its tasks, its miracle bar or its place on the shelf.
+
+**Ads (test stand-ins only).** "+30 seconds" once a round, with full energy, every toy ready again and people near them. Between two rounds there may be a break when somebody presses "Again", from their third round on, within the general limits and never after a round with a rewarded ad.
+
+**Setting the stars.** A pretend player (`Pretender`) played 168 villages at eight hours of the day, quickly and slowly, carefully and not: about 7,800 rounds. From them come the 36 villages. There, somebody who is quick and mostly takes the best there is makes 73,000 points on average, somebody who takes it easy 57,000, and somebody who has to look for everything first 34,000. The third star asks for nine tenths of the first of these, in each village by itself, and the second star for a little less than half of that. So the first of them gets three stars in five rounds out of six, the second two stars and now and then three, the third two or one.
+
+**What went wrong on the way.**
+- The first miracle bar filled so fast that a good round had six or seven miracles. Now it is two for somebody slow and five for somebody quick.
+- Somebody quick had nothing to tap for a fifth to a third of a round: the toys were resting, or stood ready where nobody was. The points did not show it, counting the idle seconds did. Since every toy goes again as soon as its prank is over, a good player waits 7 seconds instead of 16. The stars were measured again after that.
+- On a real phone page it was still 16. The pretend player sees every toy, a hand on a phone held upright only the few in view, and the edge of the screen kept quiet about toys with a single person near them. Against the clock it shows those too, and in two rounds of the finished build 1 and 5 seconds were left.
+- "Always dry" was only true in the morning: one of the village's small everyday events is a sudden shower, and it fell into twelve of the thirty-six rounds. A test found it the first time it ran.
+- "+30 seconds" began right after the last push of the round, with every toy resting and next to nothing to do. Then the toys were ready, and it could still begin without a single number: everybody lay on the ground. Now the village lives on behind the page until people are near the toys again, and the thirty seconds begin with all of it in view. (The first rule for that asked for more than one of the villages could give. The new test found it, and it now runs in all 36, right after a tremor.)
+- With one more button, the title no longer fitted on screens that are wider than high. The four small ones stand in pairs there.
+- The gold numbers at the upper edge knew nothing of the new card and of the counter of the run, and sat behind them. On a phone held sideways that was the best number of the whole start, under the words "Tap a gold number". Now they keep beside them, or below them on a phone held upright. The short messages at the bottom did the same to the numbers at the lower edge, which now stay above them, in the village as well.
+
+**Checked.** 159 of 159 tests, 27 of them new: the clock, the points, the stars, the village of the day, the cap, the 30 seconds more, and that the player's village is byte for byte what it was. The people live exactly as before (the fingerprints of SimBench are the same). The finished web build (12 MB) was played with real taps at 412 x 915, 760 x 360 and 1280 x 720: from the title through whole rounds, the end page, the 30 seconds more, "Again", pause and settings, back to the title and into the village, whose day and place on the shelf had not moved, and which had won nothing but the points for the rank. No number lay under anything. On a quiet computer the phone size drew 51 pictures a second all through a round (one build earlier), and the longest stop was a tenth of a second.
+
+**Not checked.** A real phone, and the Android version. Nobody has listened to the two new sounds (the tick of the last ten seconds, the bell at the end); they have only been measured.

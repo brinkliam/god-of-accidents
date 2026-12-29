@@ -545,9 +545,11 @@ namespace GOA.Game
                 if (r.done && t > r.end)
                 {
                     // they look about, find something to eat, and in the end wander home the way they came
-                    double after = t - r.end, rest = (35 + (r.id % 5) * 8) * SimTime.Minute;
+                    // (all the sooner where the gate is needed again soon)
+                    float hurry = w.GoatsHurry;
+                    double after = t - r.end, rest = (35 + (r.id % 5) * 8) * SimTime.Minute * hurry;
                     if (after < rest) { stride = 0; graze = after > 240 ? 1 : 0; back = (r.id * 77 % 360); }
-                    else { go = len - (float)(after - rest) * GoHome; stride = 0.45f; back = 180; if (go <= 0) continue; }
+                    else { go = len - (float)(after - rest) * GoHome / hurry; stride = 0.45f; back = 180; if (go <= 0) continue; }
                 }
                 if (kind == Beast.Goat) goats++; else if (kind == Beast.Pig) pigs++; else sheep++;
                 var pos = Spot(r, go, out float face);

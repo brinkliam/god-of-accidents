@@ -546,7 +546,7 @@ namespace GOA.Sim
         bool SuddenShower(long day, int slot)
         {
             if (Weather != Weather.Clear && Weather != Weather.Cloudy) return false;
-            if (SimTime.SeasonOf(Time) == Season.Winter) return false;
+            if (SimTime.SeasonOf(Time) == Season.Winter || Scenario.isRush) return false;
             Weather = Weather.Rain;
             LifeRecord(SimEventType.Storm, Words(slot, "A sudden shower soaks the vale", "Rain out of a clear sky", "A cloudburst sends everyone running"),
                 Words(slot + 1, "Doorways fill with laughing, dripping people.", "The washing is ruined. The crops are grateful.", "The green turns to mud in minutes."), 2, null, null, NodePos("Green"));
@@ -714,7 +714,7 @@ namespace GOA.Sim
 
         bool NightThunder(long day, int slot)
         {
-            if (Weather == Weather.Snow || SimTime.SeasonOf(Time) == Season.Winter) return false;
+            if (Weather == Weather.Snow || SimTime.SeasonOf(Time) == Season.Winter || Scenario.isRush) return false;
             Weather = Weather.Storm;
             LifeRecord(SimEventType.Storm, Words(slot, "Thunder rolls over the vale", "A storm breaks in the night", "Lightning shows the hills white"),
                 Words(slot + 1, "Shutters bang; dogs howl; the river rises a hand's width.", "By morning the lanes are rivers of mud.", "Every child in the vale is in their parents' bed."), 2, null, null, NodePos("Green"));

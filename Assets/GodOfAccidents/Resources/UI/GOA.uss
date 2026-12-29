@@ -396,6 +396,8 @@ Label { color: rgb(248, 242, 228); font-size: 15px; white-space: normal; }
 .compact .btn-menu { height: 44px; min-height: 44px; margin: 3px; font-size: 17px; }
 .compact .btn-menu.btn-primary { height: 50px; font-size: 22px; }
 .compact .footer { bottom: 4px; }
+.menu-more { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center; width: 640px; }
+.portrait .menu-more { flex-direction: column; flex-wrap: nowrap; width: auto; }
 /* portrait menu title: smaller, never broken mid-word */
 .portrait .title-l { font-size: 68px; -unity-text-outline-width: 4px; }
 .portrait .title-small .title-l { font-size: 38px; }
@@ -600,7 +602,92 @@ Label { color: rgb(248, 242, 228); font-size: 15px; white-space: normal; }
 .switch-on .switch { background-color: rgb(255, 176, 66); border-color: rgb(255, 226, 160); }
 .switch-on .switch-knob { left: 24px; background-color: rgb(255, 252, 242); }
 
+/* ===================== Rush: a round against the clock ===================== */
+.rush .topbar { display: none; }
+.rush .pbar { display: none; }
+.rush .leftcol { display: none; }
+.rush-bar { position: absolute; top: 12px; left: 50%; width: 470px; margin-left: -235px; padding: 6px 24px 15px 10px; border-radius: 20px;
+    background-color: rgba(22, 18, 30, 0.9); border-width: 2px; border-color: rgba(242, 196, 109, 0.7); }
+.rush-bar Label { margin: 0; padding: 0; white-space: nowrap; }
+.rush-bar .rush-pause { margin: 0; }
+.rush-time { width: 84px; margin-left: 8px; align-items: center; }
+.rush-clock { font-size: 44px; color: rgb(255, 246, 224); -unity-text-align: middle-center; }
+.rush-bar .rush-late { color: rgb(255, 112, 92); }
+.rush-more { position: absolute; left: 72px; top: 2px; font-size: 20px; color: rgb(150, 240, 130); }
+.rush-made { flex-grow: 1; align-items: flex-end; }
+.rush-points { font-size: 32px; color: rgb(255, 214, 120); }
+.rush-best { font-size: 14px; min-height: 18px; color: rgba(238, 230, 212, 0.9); }
+.rush-bar .rush-new { color: rgb(255, 236, 120); }
+.rush-track { height: 10px; margin: 8px 0 0 14px; border-radius: 5px; background-color: rgb(74, 62, 88); }
+.rush-fill { height: 10px; border-radius: 5px; background-color: rgb(255, 176, 66); }
+.rush-star { position: absolute; top: -8px; margin-left: -13px; }
+.rush-card { position: absolute; top: 124px; left: 50%; width: 440px; margin-left: -220px; padding: 10px 18px 12px 18px; border-radius: 16px; align-items: center;
+    background-color: rgba(30, 23, 35, 0.95); border-width: 2px; border-color: rgba(242, 196, 109, 0.8); }
+.rush-card Label { margin: 0; padding: 0; -unity-text-align: middle-center; }
+.rush-card .rush-say { font-size: 19px; color: rgb(255, 240, 210); margin: 2px 0; }
+.rush-aims { justify-content: center; margin-top: 8px; }
+.rush-aim { margin: 0 11px; }
+.rush-card .rush-aim-text { margin-left: 7px; font-size: 16px; color: rgb(255, 214, 120); white-space: nowrap; }
+.rush-shout { position: absolute; left: 0; right: 0; top: 32%; margin: 0; padding: 0; font-size: 100px; color: rgb(255, 236, 120); -unity-text-align: middle-center;
+    -unity-text-outline-width: 5px; -unity-text-outline-color: rgb(150, 34, 20); text-shadow: 0 6px 0 rgba(48, 20, 6, 0.7); }
+.rush .run { top: 122px; }
+.compact .rush-bar { top: 8px; }
+.compact .rush-card { top: 116px; }
+.compact.rush .run { top: 116px; }
+.portrait .rush-bar { left: 8px; right: 8px; width: auto; margin-left: 0; }
+.portrait .rush-card { left: 20px; right: 20px; width: auto; margin-left: 0; }
+.portrait .rush-shout { font-size: 88px; }
+.portrait.rush .run { left: 50%; right: auto; margin-left: -112px; width: 224px; transform-origin: 50% 0; }
+
+.rush-page { width: 820px; }
+.portrait .rush-page { width: 92%; }
+/* (cut off at its edges: a star that pops up would otherwise count as something to scroll to) */
+.rush-sum { align-items: center; overflow: hidden; padding: 12px 0; }
+.rush-sum Label { -unity-text-align: middle-center; margin: 0; }
+.rush-stars { flex-direction: row; justify-content: center; align-items: flex-end; }
+.rush-stars > * { margin: 0 7px; }
+.rush-total { font-size: 56px; color: rgb(255, 214, 120); padding: 0; white-space: nowrap; }
+.rush-won { font-size: 23px; color: rgb(255, 236, 120); }
+.rush-facts { margin: 0 0 0 18px; }
+.rush-facts Label { flex-shrink: 1; }
+.rush-facts .gold { flex-shrink: 0; white-space: nowrap; }
+.rush-facts .rank-track { height: 10px; margin: 5px 3px; border-radius: 5px; }
+.rush-facts .rank-fill { height: 10px; border-radius: 5px; }
+.rush-rank { font-size: 19px; color: rgb(255, 206, 92); }
+.rush-buttons { flex-shrink: 0; flex-direction: row; flex-wrap: wrap; margin-top: 8px; }
+.rush-buttons .btn { flex-grow: 1; }
+.rush-buttons .rush-again { min-height: 58px; min-width: 240px; font-size: 25px; border-radius: 29px; }
+.compact .rush-buttons .rush-again { min-height: 50px; min-width: 220px; font-size: 22px; border-radius: 25px; }
+/* wider than high: what it came to on the left, what it was made of on the right, the buttons in one line */
+.rush-body { flex-direction: row; align-items: center; }
+.rush-body > * { flex-grow: 1; flex-basis: 0; }
+.portrait .rush-body { flex-direction: column; align-items: stretch; }
+.portrait .rush-body > * { flex-grow: 0; flex-basis: auto; }
+.portrait .rush-facts { margin: 0; }
+.portrait .rush-buttons .rush-again { flex-basis: 96%; min-width: 0; min-height: 58px; font-size: 25px; border-radius: 29px; }
+.portrait .rush-buttons .rush-ad { flex-basis: 96%; }
+
+/* (".large-text Label" is stronger than a single class) */
+.large-text .rush-clock { font-size: 46px; }
+.large-text .rush-more { font-size: 22px; }
+.large-text .rush-points { font-size: 34px; }
+.large-text .rush-best { font-size: 16px; }
+.large-text .rush-card .rush-say { font-size: 22px; }
+.large-text .rush-card .rush-aim-text { font-size: 19px; }
+.large-text .rush-shout { font-size: 88px; }
+.large-text .rush-total { font-size: 60px; }
+.large-text .rush-won { font-size: 26px; }
+.large-text .rush-rank { font-size: 21px; }
+.large-text .menu-new { font-size: 15px; }
+
+.menu-rush { position: absolute; right: 18px; top: 0; bottom: 0; flex-direction: row; align-items: center; }
+.menu-rush Label { margin: 0; }
+.menu-new { white-space: nowrap; font-size: 13px; padding: 2px 9px; border-radius: 10px; color: rgb(66, 32, 8); background-color: rgb(255, 214, 96); }
+.paper-rush { background-color: rgb(150, 62, 34); border-color: rgb(220, 140, 96); }
+.paper-rush:hover { background-color: rgb(178, 80, 46); }
+
 /* ===================== lettering, loud ===================== */
+.rush-clock, .rush-more, .rush-points, .rush-new, .rush-say, .rush-aim-text, .rush-shout, .rush-total, .rush-won, .rush-rank, .menu-new,
 .title-l, .title-sub, .btn, .h1, .h2, .era, .clock, .tag, .banner-kicker, .banner-title, .chain-first, .chain-arrow, .chain-last, .gift-n, .codex-kicker, .codex-title, .codex-locked,
 .news-kicker, .news-title, .power-name, .energy-text, .snap-label, .guide-label, .ad-test, .veil-text, .ticket-count, .paper-head, .paper-small-head, .paper-points {
     -unity-font-definition: resource("UI/Fredoka-Bold"); -unity-font-style: normal;

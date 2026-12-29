@@ -27,6 +27,8 @@ namespace GOA.Sim
         public int deadlineYear;           // challenge fails when this year begins (0 = none)
         public bool isChallenge;
         public bool isBonus;
+        public bool isRush;                // a round against the clock: nobody goes on living here, and it is never saved
+        public float toyRest = 1f;         // how much of their usual rest toys need before they can go off again
 
         public static readonly ScenarioDef Sandbox = new ScenarioDef();
 
@@ -70,7 +72,21 @@ namespace GOA.Sim
             isBonus = true,
         };
 
-        public static readonly ScenarioDef[] All = { Sandbox, ForgottenGenius, OnePebble, BonusFestival };
+        /// <summary>
+        /// The village of the day, for a round against the clock. The seed also decides the day of the year on which it
+        /// begins, so that there are rounds in the snow and among falling leaves; and it never rains.
+        /// </summary>
+        public static readonly ScenarioDef Rush = new ScenarioDef
+        {
+            id = "rush",
+            title = "Rush",
+            subtitle = "One village, every toy ready, and the clock is ticking.",
+            energyPerHourEarly = 10f, energyPerHourLate = 10f,      // one every three seconds of play
+            toyRest = 0.1f,                                         // ready again as soon as their prank is over
+            isRush = true,
+        };
+
+        public static readonly ScenarioDef[] All = { Sandbox, ForgottenGenius, OnePebble, BonusFestival, Rush };
 
         public static ScenarioDef Get(string id)
         {
@@ -99,6 +115,7 @@ namespace GOA.Sim
         public static ChallengeStatus Evaluate(World w)
         {
             var s = new ChallengeStatus();
+            if (w.Scenario.isRush) return s;    // the clock is all there is to think about
             switch (w.Scenario.id)
             {
                 case "forgotten_genius": ForgottenGenius(w, s); break;

@@ -313,9 +313,10 @@ namespace GOA.Game
 
         // An ad is only offered when there is one and when what it gives would be of use: nobody watches one for nothing.
         // (In a challenge the acts are counted, so that more energy buys nothing there.)
-        bool EnergyAd => Playing && S.World.Scenario.maxInterventions == 0 && S.World.Energy < S.World.Scenario.maxEnergy - 0.5f
+        // (Nor in a round against the clock: it has an offer of its own at the end.)
+        bool EnergyAd => Playing && S.Round == null && S.World.Scenario.maxInterventions == 0 && S.World.Energy < S.World.Scenario.maxEnergy - 0.5f
                          && CanOffer(GOA.Services.Placements.ExtraEnergy);
-        bool GlimpseAd => Playing && !S.GlimpseArmed && (S.World.Scenario.maxInterventions == 0 || S.World.InterventionCount < S.World.Scenario.maxInterventions)
+        bool GlimpseAd => Playing && S.Round == null && !S.GlimpseArmed && (S.World.Scenario.maxInterventions == 0 || S.World.InterventionCount < S.World.Scenario.maxInterventions)
                           && CanOffer(GOA.Services.Placements.GlimpseOfFuture);
 
         void AdEnergy()

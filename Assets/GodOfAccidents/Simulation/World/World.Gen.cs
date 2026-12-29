@@ -45,11 +45,13 @@ namespace GOA.Sim
             Food = Population * 9f;
             Wood = 40f;
             Energy = Scenario.startEnergy;
-            Time = StartTime;
-            RollWeather(0);
+            // every world begins on the first day of its first year, except for a round against the clock: that can be any day
+            long day = Scenario.isRush ? (long)(Seed % SimTime.DaysPerYear) : 0;
+            Time = StartTime + day * SimTime.Day;
+            RollWeather(day);
 
             foreach (var c in Citizens) Decide(c);
-            Schedule(SimTime.Day, TaskKind.DailyTick);
+            Schedule((day + 1) * SimTime.Day, TaskKind.DailyTick);
             Schedule(Time + 30 * SimTime.Minute, TaskKind.NoticeScan);
             ScheduleAmbientDay(Time, true);
             if (Scenario.energyPerHourEarly > 0) Schedule(Time + 6 * SimTime.Minute, TaskKind.EnergyTick);

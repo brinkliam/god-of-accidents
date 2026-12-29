@@ -27,12 +27,20 @@ namespace GOA.Game
             var play = Btn("PLAY", PlayAny, "btn-menu", "btn-primary");
             play.name = "play";
             col.Add(play);
+            // one tap away, too: the round of the day, once they know what a prank is
+            var rush = Btn("TODAY'S RUSH", ToRush, "btn-menu");
+            rush.name = "rush";
+            _menuRush = Div("menu-rush"); _menuRush.pickingMode = PickingMode.Ignore;
+            rush.Add(_menuRush);
+            col.Add(rush);
+            var more = Div("menu-more");    // in pairs where a screen is wider than high: it has no room for six in a column
             var worlds = Btn("NEW WORLD", ShowNewWorld, "btn-menu");
             worlds.name = "worlds";
-            col.Add(worlds);
-            col.Add(Btn("CHALLENGES", ShowChallenges, "btn-menu"));
-            col.Add(Btn("CODEX", ShowCodex, "btn-menu"));
-            col.Add(Btn("SETTINGS", ShowSettings, "btn-menu"));
+            more.Add(worlds);
+            more.Add(Btn("CHALLENGES", ShowChallenges, "btn-menu"));
+            more.Add(Btn("CODEX", ShowCodex, "btn-menu"));
+            more.Add(Btn("SETTINGS", ShowSettings, "btn-menu"));
+            col.Add(more);
             screen.Add(col);
             screen.Add(L($"v{Application.version} · Thistlewick Vale", "footer"));
             _menu.Add(screen);
@@ -92,7 +100,19 @@ namespace GOA.Game
             Show(_menu.Q("play"), !S.HasSave);
             _menu.Q<Button>("worlds").text = S.Shelf.All.Count > 0 ? "YOUR WORLDS" : "NEW WORLD";
             _menuRank.text = Profile.Data.points > 0 ? $"{Profile.Title(Profile.Rank)}  ·  {N(Profile.Data.points)} mischief" : "";
+            Show(_menu.Q("rush"), Profile.Data.guided);
+            // the stars of today's best round, or a word that there is a village nobody here has seen yet
+            int best = Rush.BestOf(Profile.Data, Rush.Name(DateTime.Now)), stars = Rush.Stars(best, Rush.Of(DateTime.Now).par);
+            if (best == _menuRushShown) return;
+            _menuRushShown = best;
+            _menuRush.Clear();
+            if (best == 0) _menuRush.Add(L("NEW", "menu-new"));
+            else for (int i = 0; i < 3; i++) _menuRush.Add(new UIIcon(i < stars ? "star" : "starEmpty", 17) { Tint = Gold });
+            foreach (var ch in _menuRush.Children()) ch.pickingMode = PickingMode.Ignore;
         }
+
+        VisualElement _menuRush;
+        int _menuRushShown = -1;
 
         void PlayAny()
         {
@@ -271,9 +291,11 @@ namespace GOA.Game
 
         // ------------------------------------------------------------------ settings, consent, pause
 
+        VisualElement _settings;
+
         void ShowSettings()
         {
-            Modal("Settings", out var b);
+            _settings = Modal("Settings", out var b);
             b.Add(L("AUDIO", "h2"));
             b.Add(SliderRow("Music", GameSettings.MusicVolume, v => { GameSettings.MusicVolume = v; Audio?.ApplyVolumes(); }));
             b.Add(SliderRow("Effects", GameSettings.SfxVolume, v => { GameSettings.SfxVolume = v; Audio?.ApplyVolumes(); }));
@@ -311,7 +333,8 @@ namespace GOA.Game
             b.Add(Btn("Analytics dashboard", ShowAnalytics, "btn-ghost"));
         }
 
-        void ShowSettingsRefresh() { CloseAllModals(); ShowSettings(); }
+        /// <summary>The same page again with what has changed on it. A page that it was opened from stays where it is.</summary>
+        void ShowSettingsRefresh() { _settings?.RemoveFromHierarchy(); ShowSettings(); }
 
         VisualElement SliderRow(string label, float value, Action<float> set)
         {
@@ -356,6 +379,7 @@ namespace GOA.Game
 
         void ShowPause()
         {
+            if (S.Round != null) { ShowRushPause(); return; }
             bool lying = _root.ClassListContains("compact") && !_root.ClassListContains("portrait");
             var dim = Modal("Paused", out var b, null, lying ? 640 : 420);
             b.AddToClassList("pause-grid");

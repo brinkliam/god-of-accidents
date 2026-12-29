@@ -30,7 +30,7 @@ namespace GOA.Game
         public World World => _replayWorld ?? Timeline?.World;
         public double DisplayTime { get; private set; }
         public int SpeedIndex { get; private set; } = 1;
-        public bool AcceptsInput => Mode == SessionMode.Playing && !_modal && !Busy;
+        public bool AcceptsInput => Mode == SessionMode.Playing && !_modal && !Busy && !(Round != null && Round.TimeUp);
         public bool InReplay => Mode == SessionMode.Replay;
         public ChallengeStatus Challenge { get; private set; } = new ChallengeStatus();
         public int BranchAllowance = 2;
@@ -38,6 +38,8 @@ namespace GOA.Game
         public int InsightTokens;
         public bool BonusUnlocked;
         public SimEvent ReplayEvent { get; private set; }
+        /// <summary>The round against the clock that is being played, or has just ended; null in every other world.</summary>
+        public RushRound Round { get; private set; }
         /// <summary>True while a long job (loading, branching, replaying) runs behind the veil: the village stands still.</summary>
         public bool Busy;
         /// <summary>
@@ -74,6 +76,15 @@ namespace GOA.Game
         public event Action<double> OnWelcomeBack;
         /// <summary>The guided moment of a challenge: the villager the player should act on.</summary>
         public event Action<int> OnGuide;
+        /// <summary>A run has bought this many seconds on the clock of a round.</summary>
+        public event Action<int> OnSeconds;
+        /// <summary>The clock has run out: nothing more can be set off, but what is under way may still arrive.</summary>
+        public event Action OnTimeUp;
+        /// <summary>The round is over, and this is what it leaves behind.</summary>
+        public event Action<Rush.Booked> OnRoundOver;
+        /// <summary>Nobody is looking any more: the page or the app has gone into the background.</summary>
+        public event Action OnAway;
+        float _timeUpAt;
         float _lastDrama = -100;
         int _speedRestore = -1, _slowedTo;
         float _restoreAt, _nextSlowMo, _grantSoon;
@@ -92,8 +103,13 @@ namespace GOA.Game
 
         void Awake()
         {
-            Score.OnRank += _ => _grantSoon = 99;     // a new rank fills the well (between two steps of the simulation, see Update)
-            Score.OnPoints += (e, p) => { Today.Add(Today.Count.Points, p); Today.Reach(Today.Count.Combo, Score.Combo); };
+            Score.OnRank += _ => { if (Round == null) _grantSoon = 99; };     // a new rank fills the well (between two steps of the simulation, see Update)
+            Score.OnPoints += (e, p) =>
+            {
+                if (Round == null) { Today.Add(Today.Count.Points, p); Today.Reach(Today.Count.Combo, Score.Combo); return; }
+                int seconds = Round.Reached(Score.Combo);
+                if (seconds > 0) OnSeconds?.Invoke(seconds);
+            };
             Wishes.OnGranted += w => { Score.Give(w.points); Score.Charge(0.25f); };
         }
         static readonly HashSet<SimEventType> DramaticTypes = new HashSet<SimEventType>
@@ -142,7 +158,8 @@ namespace GOA.Game
         /// </summary>
         void ForgetWorld()
         {
-            Score.End();
+            Round = null;
+            Score.Use(null);
             Director.Stop();
             Wishes.Clear();
             Photo.Clear();
@@ -151,7 +168,7 @@ namespace GOA.Game
             _guideDay = -1;
             _nightUntil = 0;
             _speedRestore = -1;
-            _slowMo = _grantSoon = 0;
+            _slowMo = _grantSoon = _timeUpAt = 0;
             _saved = default;
         }
 
@@ -218,8 +235,83 @@ namespace GOA.Game
             FirstPrank = Opening.Barrels(Timeline.World).id;
         }
 
+        // ------------------------------------------------------------------ against the clock
+
+        /// <summary>
+        /// A round in the village of the day. The village the player lives in has nothing to do with it: it is put away as it
+        /// is before the round begins, and nothing of the round is ever written over it.
+        /// </summary>
+        public void StartRush()
+        {
+            Leaving();
+            var round = Rush.Round(DateTime.Now, Profile.Data);
+            NewGame(ScenarioDef.Rush, round.Village.seed, round: round);
+        }
+
+        /// <summary>Everything stands ready, and stands still: the clock starts with the first act.</summary>
+        void SetUp(RushRound round)
+        {
+            var w = Timeline.World;
+            w.AdvanceTo(SimTime.StartOfDay(w.Time) + round.Village.minute * SimTime.Minute);
+            Round = round;
+            Score.Use(round.Sheet);
+        }
+
+        void TickRound()
+        {
+            Round.Tick(DisplayTime, Score.Combo);
+            if (Round.TimeUp && _timeUpAt == 0)
+            {
+                _timeUpAt = Time.unscaledTime;
+                Services.Ads.NotifyGameplay();
+                OnTimeUp?.Invoke();
+            }
+            // however quickly the last run is over, there is a moment to take it in
+            if (Round.Over && Time.unscaledTime > _timeUpAt + 1.5f) EndRound();
+        }
+
+        void EndRound()
+        {
+            Mode = SessionMode.Results;
+            SpeedIndex = 0;
+            _slowMo = _timeUpAt = 0;
+            Director.Stop();
+            var booked = Rush.Book(Profile.Data, Round);
+            Profile.Touch();
+            // the round's sheet is full; what it is worth goes to the player's own account
+            Score.Use(null);
+            Score.Give(booked.gained);
+            Profile.Save();
+            Services.Analytics.Track("rush_end", ("points", Round.Points.ToString()), ("stars", Round.Stars.ToString()), ("run", Round.Sheet.bestCombo.ToString()),
+                ("more", Round.MoreTaken ? "1" : "0"), ("rounds", Profile.Data.rushRounds.ToString()));
+            OnRoundOver?.Invoke(booked);
+        }
+
+        /// <summary>
+        /// The same round goes on, with thirty seconds more on the clock, and begins like the first time: all the energy there
+        /// is, every toy ready, somebody near them, and the whole village in view.
+        /// </summary>
+        public void MoreTime()
+        {
+            if (Round == null || Mode != SessionMode.Results || !Round.Extend()) return;
+            Timeline.Act(PlayerInput.Grant(Timeline.Scenario.maxEnergy));
+            // nobody sees this part, so nobody hears of it, and it counts for nothing
+            bool busy = Busy;
+            Busy = true;
+            Rush.Gather(Timeline.World);
+            Busy = busy;
+            DisplayTime = Timeline.World.Time;
+            Score.Use(Round.Sheet);
+            Mode = SessionMode.Playing;
+            SpeedIndex = 0;
+            WholeVillage(1.1f);
+        }
+
+        void WholeVillage(float seconds) => Rig.FocusOn(new Vector3(10, 0, 0), 85, seconds, 200, 46);
+
         /// <param name="place">Whose place on the shelf it takes; by itself it finds an empty one (see <see cref="WorldShelf"/>).</param>
-        public void NewGame(ScenarioDef scenario, ulong seed, bool guided = false, string place = null)
+        /// <param name="round">For Rush: the round that is played in it (by itself today's).</param>
+        public void NewGame(ScenarioDef scenario, ulong seed, bool guided = false, string place = null, RushRound round = null)
         {
             var s = scenario.fixedSeed != 0 ? scenario.fixedSeed : seed;
             _place = place ?? Shelf.PlaceFor(scenario);
@@ -229,18 +321,19 @@ namespace GOA.Game
             Timelines.Clear();
             Timelines.Add(new Timeline(s, scenario) { Name = "Prime Timeline" });
             ActiveIndex = 0;
-            if (Timeline.World.Mischief) StartMorning(guided);
+            if (scenario.isRush) SetUp(round ?? Rush.Round(DateTime.Now, Profile.Data));
+            else if (Timeline.World.Mischief) StartMorning(guided);
             Mode = SessionMode.Playing;
             Challenge = Challenges.Evaluate(Timeline.World);
             DisplayTime = Timeline.World.Time;
             _paperDay = Gazette.DayOf(Timeline.World.Time);
-            Profile.Data.dayPoints = Profile.Data.dayCombo = 0;
-            SpeedIndex = FirstPrank >= 0 ? 0 : 1;   // the first prank waits for the player
+            if (Round == null) Profile.Data.dayPoints = Profile.Data.dayCombo = 0;      // the village's day goes on where it was
+            SpeedIndex = FirstPrank >= 0 || Round != null ? 0 : 1;   // the first prank waits for the player
             BranchAllowance = 2;
             BindView(Timeline.World);
             Rig.AutoOrbit = false;
-            Rig.FocusOn(new Vector3(10, 0, 0), 85, 2.2f, 200, 46);
-            Services.Analytics.Track("world_start", ("scenario", scenario.id), ("seed", s.ToString()));
+            WholeVillage(Round != null ? 1.1f : 2.2f);
+            Services.Analytics.Track(Round != null ? "rush_start" : "world_start", ("scenario", scenario.id), ("seed", s.ToString()));
             Services.Ads.NotifyGameplay();
             OnWorldChanged?.Invoke();
         }
@@ -253,11 +346,12 @@ namespace GOA.Game
             View.Bind(w);
         }
 
-        public void ReturnToMenu()
+        /// <param name="pause">A place for a break with an advertisement, if one is due.</param>
+        public void ReturnToMenu(bool pause = true)
         {
             Leaving();
             StartMenu();
-            Services.Ads.TryShowInterstitial(Placements.ReturnToWorldSelect);
+            if (pause) Services.Ads.TryShowInterstitial(Placements.ReturnToWorldSelect);
             OnWorldChanged?.Invoke();
         }
 
@@ -265,6 +359,7 @@ namespace GOA.Game
 
         public void SetSpeed(int idx)
         {
+            if (Round != null) return;      // here the clock decides
             SpeedIndex = Mathf.Clamp(idx, 0, Speeds.Length - 1);
             _speedRestore = -1; // the player chose a speed: respect it
             _nightUntil = 0;
@@ -274,7 +369,7 @@ namespace GOA.Game
         /// <summary>Hurry through the night to when the first people come out. Anything serious on the way ends it.</summary>
         public void SkipNight()
         {
-            if (Mode != SessionMode.Playing) return;
+            if (Mode != SessionMode.Playing || Round != null) return;
             double h = SimTime.HourOfDay((long)DisplayTime);
             SetSpeed(1);
             _nightUntil = DisplayTime + (h > 12 ? 24 - h + 7.2 : 7.2 - h) * SimTime.Hour;
@@ -334,7 +429,12 @@ namespace GOA.Game
             if (Mode != SessionMode.Playing || SpeedIndex > 2 || _nightUntil > 0) Director.Stop();
             else if (speed > 0) Director.Tick(w, Rig, DisplayTime, dt, Frame.Height > Frame.Width);
 
-            if (Mode == SessionMode.Playing)
+            if (Mode == SessionMode.Playing && Round != null)
+            {
+                if (speed > 0) { Score.Tick(dt); TickRound(); }
+                Profile.Tick();
+            }
+            else if (Mode == SessionMode.Playing)
             {
                 _challengeCheck -= dt;
                 if (_challengeCheck <= 0)
@@ -412,7 +512,7 @@ namespace GOA.Game
                 if (_simClock.Elapsed.TotalMilliseconds > budgetMs && w.Time < target) { DisplayTime = w.Time; break; }
             }
             // moments to come back to are kept according to how much work it took to get here
-            if (Mode == SessionMode.Playing && Timeline != null && w == Timeline.World) Timeline.Worked(_simClock.Elapsed.TotalSeconds);
+            if (Mode == SessionMode.Playing && Round == null && Timeline != null && w == Timeline.World) Timeline.Worked(_simClock.Elapsed.TotalSeconds);
         }
 
         /// <summary>
@@ -526,7 +626,7 @@ namespace GOA.Game
         public PowerResult Act(PlayerInput input, Vector3 at)
         {
             if (!AcceptsInput) return PowerResult.Fail("Not now.");
-            if (GlimpseArmed && input.kind == InputKind.Power)
+            if (GlimpseArmed && Round == null && input.kind == InputKind.Power)
             {
                 var pre = Timeline.World.Validate(input);
                 if (!pre.ok) { Toast(pre.message); return pre; }
@@ -560,7 +660,8 @@ namespace GOA.Game
             else
             {
                 Services.Analytics.Track("power_used", ("power", input.power.ToString()), ("year", SimTime.Year1(Timeline.World.Time).ToString()));
-                if (miracle) { Score.Spend(); Today.Add(Today.Count.Miracle); }
+                if (Round != null) { Round.Acted(DisplayTime); SpeedIndex = 1; }
+                if (miracle) { Score.Spend(); if (Round == null) Today.Add(Today.Count.Miracle); }
                 // a prank would be over before it was seen when the days are rushing by
                 var toy = input.power == PowerType.Nudge ? Timeline.World.GetProp(input.targetId) : null;
                 bool prank = toy != null && World.IsToy(toy.type);
@@ -598,7 +699,9 @@ namespace GOA.Game
             if (Mode == SessionMode.Playing && (e.type == SimEventType.FireStarted || e.type == SimEventType.BuildingDestroyed || e.type == SimEventType.CartRoll) && e.hasPos && Vector3.Distance(Rig.Target, TerrainBuilder.Ground(e.pos)) < 90) Rig.Shake(1.1f, 0.5f);
             if (Mode != SessionMode.Playing && Mode != SessionMode.Replay) return;
             var cx = Codex.Consider(e);
-            if (cx.HasValue) { OnCodex?.Invoke(cx.Value); Score.Give(50); Services.Analytics.Track("codex_unlock", ("entry", cx.Value.id)); }
+            if (cx.HasValue) Services.Analytics.Track("codex_unlock", ("entry", cx.Value.id));
+            if (Round != null) { RoundEvent(e, cx); return; }
+            if (cx.HasValue) { OnCodex?.Invoke(cx.Value); Score.Give(50); }
             if (Mode == SessionMode.Playing)
             {
                 bool watching = SpeedIndex <= 2 && _nightUntil <= 0;
@@ -644,6 +747,21 @@ namespace GOA.Game
             }
         }
 
+        /// <summary>
+        /// In a round only the score, the shaking and the first blow count. No drama, no news, no wishes, no tasks: there is
+        /// no time for them, and the camera belongs to the player.
+        /// </summary>
+        void RoundEvent(SimEvent e, Codex.Entry? found)
+        {
+            if (found.HasValue) Round.Finds.Add(found.Value.title);     // the page at the end tells of it
+            if (Mode != SessionMode.Playing || Round.Over) return;
+            Score.Event(World, e, true);
+            if (e.roots.Length == 0 || e.causes.Length == 0) return;
+            Director.Event(e);
+            if (e.magnitude >= 2 && Time.unscaledTime > _nextSlowMo) { _slowMo = 0.6f; _nextSlowMo = Time.unscaledTime + 6f; }
+            Rig.Shake(e.magnitude >= 2 ? 0.2f + 0.14f * e.magnitude : 0.1f, 0.25f);
+        }
+
         public void Toast(string msg) => OnToast?.Invoke(msg);
 
         /// <summary>True while ads must not interrupt: a chain reaction or cinematic is unfolding, a replay, or a power gesture.</summary>
@@ -653,7 +771,7 @@ namespace GOA.Game
             // Breaks by themselves: the chain has ended, or has been left. (What led to a victory was always "recent", so that
             // these two moments, the best there are, used to be closed.)
             if (Mode == SessionMode.Menu || Mode == SessionMode.Results) return false;
-            if (pc != null && pc.Captured) return true;
+            if (Round != null || pc != null && pc.Captured) return true;
             if (Time.unscaledTime - _lastCinematic < 8 || Score.Combo > 0) return true;
             var w = World;
             if (w == null) return false;
@@ -763,25 +881,30 @@ namespace GOA.Game
 
         public void SaveSoon() => _autosave = Mathf.Min(_autosave, 0.3f);
 
+        /// <summary>There is a world here that somebody will come back to (nobody comes back to the middle of a round).</summary>
+        bool Keeping => Timelines.Count > 0 && WorldShelf.Keeps(Timeline.Scenario);
+
         /// <summary>The page or the app is being left, perhaps for good: keep everything, now.</summary>
         public void Leaving()
         {
             // Only what is new: a page forgotten in another tab must not write over what has been played since.
-            if (Mode == SessionMode.Menu || Now == _saved) Profile.Save(); else Save();
+            if (Mode == SessionMode.Menu || !Keeping || Now == _saved) Profile.Save(); else Save();
         }
 
         /// <summary>Nobody is looking (the page is hidden behind another one): the village waits, and is silent.</summary>
         public bool Away
         {
             get => _away;
-            set { if (_away == value) return; _away = value; if (value) Leaving(); PageBridge.Sound(!value); }
+            set { if (_away == value) return; _away = value; if (value) Left(); PageBridge.Sound(!value); }
         }
         bool _away;
+
+        void Left() { Leaving(); OnAway?.Invoke(); }
 
         public void Save()
         {
             Profile.Save();
-            if (Timelines.Count == 0 || Busy) return;
+            if (!Keeping || Busy) return;
             try
             {
                 var f = new SaveFile
@@ -853,7 +976,7 @@ namespace GOA.Game
             OnWelcomeBack?.Invoke(away);
         }
 
-        void OnApplicationPause(bool paused) { if (paused) Leaving(); }
+        void OnApplicationPause(bool paused) { if (paused) Left(); }
         void OnApplicationQuit() { Leaving(); Services?.Shutdown(); }
     }
 }

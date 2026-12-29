@@ -284,6 +284,7 @@ namespace GOA.Game
         void Inspect(PickResult pick)
         {
             if (_lesson == Lesson.Watching || _lessonCard != null && _lesson != Lesson.Last) return; // one thing at a time
+            if (S.Round != null) return;    // a tap that misses in the heat of a round must not open a page
             if (pick.kind == PickKind.None || pick.kind == PickKind.Ground) { CloseInspector(); return; }
             if (_lesson == Lesson.Last) LeaveLesson();   // they would rather look at somebody than read on
             _inspecting = pick;

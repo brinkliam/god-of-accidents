@@ -22,6 +22,16 @@ Rules this project has already paid for. Each one came from a real bug; follow t
 - What the player tries again gets likelier each time. Bad luck five times in a row feels like a bug.
 - Courting, marrying and dice are for grown-ups: ask `IsGrownUp`, never a number of years.
 - Run new tests the day they are written. Four of twenty found something real the first time they ran.
+- What a mode promises has to hold against every small everyday event as well, not only where the rule was set. "Rush is
+  always dry" was true at six in the morning, and then a sudden shower fell into twelve of its thirty-six rounds. Look at
+  the world the player will see, at the moment they see it.
+- A new way to score is measured with players of different skill before it gets its limits (`Pretender`, `SimBench -goaRush`).
+  The first guess for Rush gave six or seven miracles a round, and the points only told quick from slow.
+- Count the seconds in which a player has nothing to do, not only their points (`Pretender.Idle`). In the first rounds of
+  Rush somebody quick spent a fifth to a third of the time waiting for the next gold number, and no score showed it.
+- Then count them once more on the real screen, at every size. The pretend player sees every toy, a hand on a phone only the
+  ones in view: upright it still waited for a fifth of the round, because the edge of the screen kept quiet about toys with
+  a single person near them.
 
 ## Saving
 - Nothing a player tries may cost them the world they have been living with. Every kind of world has a place of its own
@@ -33,6 +43,14 @@ Rules this project has already paid for. Each one came from a real bug; follow t
 - Phones keep an app open for days. Whatever belongs to a new day (gift, tasks) is looked for while playing, not at the start.
 - Save when nobody would notice a blink: not in the middle of a run, a slow moment or a chase.
 - Continue where they stopped, then look at the clock: a save from three days earlier also "works".
+- What a rewarded ad gives has to be worth having at that very moment. "+30 seconds" first began right after the last push of
+  the round, with every toy resting, so there was next to nothing to do with them. With every toy ready there was still
+  nobody near them, because the last push had knocked everybody down. Play the reward, not only the button.
+- Something new at an edge of the screen has to be told to everything else that uses that edge. The card of a round said "tap
+  a gold number" and lay over the best one: numbers inside the picture kept clear of cards, those at its edge did not.
+  At the lower edge it was the short messages, in all three layouts.
+- A game beside the main one writes on a sheet of its own (`ScoreKeeper.Use`) and hands over the sum once, at the end. Then
+  nothing has to be put back when somebody leaves in the middle.
 - Every way into another world goes through `GameSession.ForgetWorld`. The first prank of an interrupted introduction was still
   remembered in the next world and crashed it, and a speed to go back to made a new village race.
 - What has been announced stays announced (`Timeline.ResultSeen`). A check that runs twice a second brought the results of

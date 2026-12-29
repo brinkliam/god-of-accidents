@@ -15,6 +15,8 @@ namespace GOA.Game
         public const float Window = 6f;
         /// <summary>What fills the miracle bar once, in points before the multiplier (about two good pranks).</summary>
         const float ChargeNeeds = 420f;
+        /// <summary>In a round against the clock, where everything happens at once: enough for three or four in a good one.</summary>
+        public static float RoundNeeds = 900f;
         /// <summary>A miracle pays for only a small part of the next one: the bar is for trouble made by hand.</summary>
         const float MiracleShare = 0.2f;
         /// <summary>How long after an act its consequences still count towards a run. Later ones score, but quietly.</summary>
@@ -25,7 +27,20 @@ namespace GOA.Game
         /// <summary>What is left of the time to keep the run going, 1..0.</summary>
         public float Left { get; private set; }
         public int Multiplier => 1 + Mathf.Min(7, Combo / 3);
-        public bool Charged => Profile.Data.charge >= 1f;
+        /// <summary>How full the miracle bar is, 0..1.</summary>
+        public float Bar => Sheet.charge;
+        public bool Charged => Bar >= 1f;
+
+        ProfileData _round;
+        ProfileData Sheet => _round ?? Profile.Data;
+
+        /// <summary>
+        /// Where everything is written down from now on: on a sheet of its own for a round against the clock, so that
+        /// nothing of it gets mixed up with the village's day, or (null) in the player's profile.
+        /// </summary>
+        public void Use(ProfileData round) { End(); _round = round; }
+
+        void Touch() { if (_round == null) Profile.Touch(); }
 
         /// <summary>Something scored: the event and the points it gave.</summary>
         public event Action<SimEvent, int> OnPoints;
@@ -80,7 +95,7 @@ namespace GOA.Game
             if (e.roots.Length == 0 || e.causes.Length == 0) return;
             int worth = Worth(e);
             if (worth <= 0) return;
-            var d = Profile.Data;
+            var d = Sheet;
             if (IsFall(e)) d.toppled++;
             else if (e.type == SimEventType.Laughter) d.laughs++;
             else if (e.type == SimEventType.Strike) d.strikes++;
@@ -95,7 +110,7 @@ namespace GOA.Game
                 if (Combo > d.bestCombo) d.bestCombo = Combo;
                 if (Combo > d.dayCombo) d.dayCombo = Combo;
                 if (RunPoints > d.bestRun) d.bestRun = RunPoints;
-                Charge(worth / ChargeNeeds * (World.IsMiracle(act.power) ? MiracleShare : 1f));
+                Charge(worth / (_round == null ? ChargeNeeds : RoundNeeds) * (World.IsMiracle(act.power) ? MiracleShare : 1f));
             }
             d.dayPoints += points;
             Give(points);
@@ -106,10 +121,11 @@ namespace GOA.Game
         public void Give(long points)
         {
             if (points <= 0) return;
-            var d = Profile.Data;
+            var d = Sheet;
             int before = Profile.RankAt(d.points);
             d.points += points;
-            Profile.Touch();
+            if (_round != null) return;   // nobody is promoted in the middle of a round
+            Touch();
             int after = Profile.RankAt(d.points);
             if (after == before) return;
             Charge(1f);   // every new rank comes with a miracle to spend
@@ -118,19 +134,19 @@ namespace GOA.Game
 
         public void Charge(float by)
         {
-            var d = Profile.Data;
+            var d = Sheet;
             if (d.charge >= 1f) return;
             d.charge = Mathf.Min(1f, d.charge + by);
-            Profile.Touch();
+            Touch();
             if (d.charge >= 1f) OnCharged?.Invoke();
         }
 
         /// <summary>A miracle has been worked: the bar is empty again.</summary>
         public void Spend()
         {
-            Profile.Data.charge = 0;
-            Profile.Data.miracles++;
-            Profile.Touch();
+            Sheet.charge = 0;
+            Sheet.miracles++;
+            Touch();
         }
 
         /// <summary>Time runs out on a run, but only while the village is moving.</summary>

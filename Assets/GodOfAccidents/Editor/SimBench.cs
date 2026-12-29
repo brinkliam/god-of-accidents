@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using GOA.Sim;
@@ -43,6 +45,13 @@ namespace GOA.EditorTools
             foreach (var t in pranks) sb.AppendLine(t.Result);
             int days = int.Parse(Arg("-goaPlay", "0"));
             if (days > 0) foreach (ulong seed in new ulong[] { 159, 7 }) sb.AppendLine(Pretend(seed, days, 9));
+            int rounds = int.Parse(Arg("-goaRush", "0"));
+            foreach (var needs in Arg("-goaRushNeeds", "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                GOA.Game.ScoreKeeper.RoundNeeds = float.Parse(needs);
+                sb.AppendLine("a miracle takes " + needs).AppendLine(Rounds(rounds));
+            }
+            if (rounds != 0 && Arg("-goaRushNeeds", "") == "") sb.AppendLine(Rounds(rounds));
             File.WriteAllText(path, sb.ToString());
             UnityEngine.Debug.Log("[GOA] benchmark\n" + sb);
         }
@@ -191,6 +200,54 @@ namespace GOA.EditorTools
                 }
             }
             finally { GOA.Game.Profile.Pretend(null); }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Rounds of Rush by four pretend players: one who knows it all (an act every 2 seconds, always the best one), a good
+        /// one (every 3 seconds, mostly the best one), one who just taps around (every 5 seconds, whatever there is) and one who
+        /// has to look for everything first (every 9 seconds). Three rounds each. For Rush.Picked and its stars: with a number, in
+        /// so many villages at several hours, best first, without the quiet ones; with -1, in the ones that are picked.
+        /// </summary>
+        static readonly (string name, float breath, float care)[] Players = { ("master", 2, 1), ("good", 3, 0.75f), ("casual", 5, 0.25f), ("slow", 9, 0.25f) };
+
+        static string Rounds(int count)
+        {
+            const int Tries = 3;
+            var found = new List<(GOA.Game.Rush.Village v, int[] points, string line)>();
+            void One(GOA.Game.Rush.Village v, bool any)
+            {
+                var w = GOA.Game.Pretender.Begin(v);
+                int toys = 0, reach = 0;
+                foreach (var p in w.Props) if (World.IsToy(p.type) && !World.Gathers(p.type)) { int n = w.InReach(p); if (n > 0) toys++; reach += n; }
+                if (!any && (toys < 4 || new GOA.Game.Pretender(3, 0.75f).Play(v, out _).Points < 35000)) return;
+                string say = $"{SimTime.Format(w.Time)}, toys {toys} reach {reach}";
+                var points = new int[Players.Length];
+                for (int k = 0; k < Players.Length; k++)
+                {
+                    float down = 0, longest = 0, pranks = 0, wonders = 0, bought = 0, time = 0, idle = 0; string stars = "", each = "";
+                    for (ulong dice = 1; dice <= Tries; dice++)
+                    {
+                        var who = new GOA.Game.Pretender(Players[k].breath, Players[k].care, dice);
+                        var r = who.Play(v, out float seconds);
+                        points[k] += r.Points / Tries;
+                        down += r.Sheet.toppled; longest += r.Sheet.bestCombo; pranks += who.Pranks; wonders += who.Wonders; bought += r.Bought; time += seconds; idle += who.Idle;
+                        stars += r.Stars; each += (dice > 1 ? "/" : "") + r.Points;
+                    }
+                    say += $" | {Players[k].name} {each} stars {stars} down {down / Tries:0} longest {longest / Tries:0} pranks {pranks / Tries:0.0} wonders {wonders / Tries:0.0} bought {bought / Tries:0.0} seconds {time / Tries:0} idle {idle / Tries:0}";
+                }
+                lock (found) found.Add((v, points, say));
+            }
+            var hours = new[] { 11, 12, 12.35, 13.1, 14, 15, 16, 17.1 };
+            if (count < 0) foreach (var p in GOA.Game.Rush.Picked) One(p, true);
+            else Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = 3 }, k => { foreach (double h in hours) One(new GOA.Game.Rush.Village(1 + (ulong)k, (int)(h * 60), GOA.Game.Miracles.All[k % 6].power, 1), false); });
+            if (count > 0) found.Sort((a, b) => b.points[1] != a.points[1] ? b.points[1].CompareTo(a.points[1]) : a.v.seed.CompareTo(b.v.seed));
+            var sb = new StringBuilder("rounds of Rush, best first (seed, minute, miracle, par: points of each player on average):\n");
+            foreach (var f in found) sb.AppendLine($"  ({f.v.seed}, {f.v.minute}, {f.v.miracle}, {f.v.par}: {string.Join(", ", f.points)})  {f.line}");
+            foreach (var by in new Func<GOA.Game.Rush.Village, string>[] { v => v.miracle.ToString(), v => $"{v.minute / 60.0:0.0} h", v => ((Season)(v.seed % 28 / 7)).ToString(), v => "everything" })
+            {
+                foreach (var g in found.GroupBy(f => by(f.v))) sb.AppendLine($"  on average, {g.Key} ({g.Count()}): " + string.Join(", ", Enumerable.Range(0, Players.Length).Select(k => $"{Players[k].name} {g.Average(f => f.points[k]):0}")));
+            }
             return sb.ToString();
         }
 
