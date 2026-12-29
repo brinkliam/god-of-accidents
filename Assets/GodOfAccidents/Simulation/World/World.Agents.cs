@@ -260,7 +260,8 @@ namespace GOA.Sim
             if (dist > reach)
             {
                 // running from something (or to something) goes straight there, round buildings but not along the lanes
-                if (DirectiveOf(c) is Directive hurry && hurry.tag <= RunTag) StartTravelDirect(c, here, spot, plan.node, plan.cause);
+                // (after a light on the other bank one goes over the bridge)
+                if (DirectiveOf(c) is Directive hurry && hurry.tag <= RunTag && (hurry.tag != LedTag || SameBank(here, spot))) StartTravelDirect(c, here, spot, plan.node, plan.cause);
                 else StartTravel(c, here, plan.node, spot, plan.cause);
                 return;
             }
@@ -456,6 +457,7 @@ namespace GOA.Sim
             {
                 if (!p.active) continue;
                 if (p.type != PropType.Pebble && p.type != PropType.GroundItem) continue;
+                if (p.state == OnItsWay) continue;      // not lying anywhere: it is in the player's hand
                 float d = NavGraph.FirstApproach(a.path, p.pos, p.radius, startDistance);
                 if (d < 0) continue;
                 long t = a.start + (long)(d / speed);
@@ -587,7 +589,7 @@ namespace GOA.Sim
             Schedule(Time + 30 * SimTime.Minute, TaskKind.NoticeScan);
             foreach (var p in Props)
             {
-                if (!p.active || p.type != PropType.GroundItem) continue;
+                if (!p.active || p.type != PropType.GroundItem || p.state == OnItsWay) continue;
                 foreach (var c in Citizens)
                 {
                     if (!IsAwakeOutside(c) || c.activity.kind == ActivityKind.Travel) continue;
@@ -608,7 +610,8 @@ namespace GOA.Sim
 
         void PickUp(Citizen c, Prop p)
         {
-            if (!p.active) return;
+            if (!p.active || p.state == OnItsWay) return;
+            if (p.state == LeftThere) PushOf(p, p.pos);   // now something has come of carrying it here
             p.active = false;
             PropVersion[p.id]++;
             int age = c.AgeYears(Time);

@@ -100,7 +100,7 @@ namespace GOA.Game
             Show(_menu.Q("play"), !S.HasSave);
             _menu.Q<Button>("worlds").text = S.Shelf.All.Count > 0 ? "YOUR WORLDS" : "NEW WORLD";
             _menuRank.text = Profile.Data.points > 0 ? $"{Profile.Title(Profile.Rank)}  ·  {N(Profile.Data.points)} mischief" : "";
-            Show(_menu.Q("rush"), Profile.Data.guided);
+            Show(_menu.Q("rush"), Rush.Open && Profile.Data.guided);
             // the stars of today's best round, or a word that there is a village nobody here has seen yet
             int best = Rush.BestOf(Profile.Data, Rush.Name(DateTime.Now)), stars = Rush.Stars(best, Rush.Of(DateTime.Now).par);
             if (best == _menuRushShown) return;
@@ -394,8 +394,8 @@ namespace GOA.Game
             b.Add(Btn("Main menu", () => { CloseAllModals(); S.ReturnToMenu(); }, "btn-ghost"));
             bool toys = S.World != null && S.World.Mischief;
             b.Add(L("Your world saves itself.", "small"));
-            b.Add(L(_fingers ? $"Drag to look around · pinch to zoom · turn with two fingers · {(toys ? "tap a gold number to push it" : "tap a glowing marker to use a power")} · tap somebody to meet them"
-                : $"Drag to look around · right-drag to turn · wheel to zoom · 1-5 powers{(toys ? " · 6 miracle" : "")} · Space pause · F1-F6 speed · T history", "tiny"));
+            b.Add(L(_fingers ? $"Drag to look around · pinch to zoom · turn with two fingers · {(toys ? "hold anything loose to push or throw it" : "push a pebble with your finger, or tap a glowing marker")} · tap somebody to meet them"
+                : $"Drag to look around · right-drag to turn · wheel to zoom · {(toys ? "hold anything loose to push or throw it · 1-3 powers · 6 miracle" : "1-5 powers")} · Space pause · F1-F6 speed · T history", "tiny"));
         }
 
         void ShowCodex()
@@ -714,7 +714,7 @@ namespace GOA.Game
             string[] steps =
             {
                 "You are an invisible god. You cannot command anyone, but you can arrange tiny accidents.",
-                "Choose a power at the bottom, then tap a glowing target. Nudge rolls a pebble into someone's path, Gust bends the wind, Distract stops a villager with a glimmer, Beckon calls one person to another, and Drop sends the crow.",
+                "Push a pebble into someone's path with your finger. Or choose a power at the bottom, then tap a glowing target: Gust bends the wind, Distract stops a villager with a glimmer, Beckon calls one person to another, and Drop sends the crow.",
                 "Tap any villager to see their life, traits and memories. Everything you cause is remembered in the Web of History.",
             };
             if (_tutorialStep >= steps.Length) { GameSettings.TutorialDone = true; return; }

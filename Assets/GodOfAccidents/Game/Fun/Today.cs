@@ -20,7 +20,7 @@ namespace GOA.Game
         static readonly Task[] Light =
         {
             new Task(Count.Topple, 8, "Knock 8 villagers off their feet"),
-            new Task(Count.Toys, 3, "Set off 3 different things in the village"),
+            new Task(Count.Toys, 3, "Make trouble with 3 different things"),
             new Task(Count.Laugh, 3, "Make people laugh 3 times"),
             new Task(Count.Introduce, 2, "Get 2 pairs of people talking"),
         };
@@ -118,7 +118,7 @@ namespace GOA.Game
         public static void Event(World w, SimEvent e)
         {
             if (e.roots.Length == 0) return;
-            if (ScoreKeeper.IsFall(e)) { Add(Count.Topple); if (e.look == Look.Fly || e.look == Look.Butt) Add(Count.Fly); }
+            if (ScoreKeeper.IsFall(e)) { Add(Count.Topple); if (e.look == Look.Fly || e.look == Look.Butt || e.look == Look.Bowled) Add(Count.Fly); }
             switch (e.type)
             {
                 case SimEventType.Laughter: Add(Count.Laugh); break;

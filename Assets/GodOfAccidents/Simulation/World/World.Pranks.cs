@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace GOA.Sim
 {
     /// <summary>How something that happened looked, so the view can act it out. (Append only: it is saved.)</summary>
-    public enum Look { None, Fall, Fly, Bonk, Butt, Slip, Frog, Sheet, Bees, Laugh, Dance, Scramble, Wonder, Quarrel, Panic, Bell, Help }
+    public enum Look { None, Fall, Fly, Bonk, Butt, Slip, Frog, Sheet, Bees, Laugh, Dance, Scramble, Wonder, Quarrel, Panic, Bell, Help, Bowled, Splat }
 
     public enum RunnerKind { Barrel, Goat, Pig, Sheep }
 
@@ -113,9 +113,10 @@ namespace GOA.Sim
         {
             var here = PositionNow(c);
             var e = Record(type, title, detail, depth == 0 ? 2 : 1, C(cause), C(c.id), here, false, look);
-            long down = (look == Look.Fly || look == Look.Butt ? 13 : 11) * SimTime.Minute;
+            bool flew = look == Look.Fly || look == Look.Butt || look == Look.Bowled;
+            long down = (flew ? 13 : 11) * SimTime.Minute;
             _downUntil[c.id] = Time + down;
-            Remember(c, look == Look.Bonk ? "Was hit on the head out of a clear sky" : look == Look.Fly ? "Was sent flying" : "Fell flat in front of everyone", e.id);
+            Remember(c, look == Look.Bonk ? "Was hit on the head out of a clear sky" : look == Look.Splat ? "Was hit in the face by a melon" : look == Look.Fly || look == Look.Bowled ? "Was sent flying" : "Fell flat in front of everyone", e.id);
             if (c.cargoItem != ItemType.None) SpillCargo(c, e.id, here);
             Interrupt(c, ActivityKind.Idle, down, e.id);
             if (depth < 4) Schedule(Time + 24, TaskKind.Domino, c.id, e.id, depth);
@@ -221,14 +222,18 @@ namespace GOA.Sim
         void TripOnPebble(Citizen c, Prop pebble)
         {
             int cause = pebble.causeEventId;
-            if (cause < 0)
+            if (cause < 0 && pebble.state != LeftThere)
             {
                 if (Rand.Chance(c.cargoItem != ItemType.None ? 0.4 : 0.12, Seed, c.id, Time, pebble.id, (int)Salt.Trip)) Interrupt(c, ActivityKind.Idle, 4 * SimTime.Minute, -1);
                 return;
             }
             if (!CanFall(c)) return;
+            // They get up right beside it. Without this the next step was the next fall, and so on until the evening. (Histories
+            // from before there were hands go the way they always went.)
+            if (cause >= 0 && pebble.placedTime > 0 && HasFound(c, cause)) return;
             int age = c.AgeYears(Time);
             if (!Rand.Chance(age < 14 ? 0.75 : c.Has(Trait.Clumsy) ? 1 : 0.94, Seed, c.id, Time, pebble.id, (int)Salt.Trip)) return;
+            if (cause < 0) { cause = PushOf(pebble, pebble.pos); pebble.state = 0; }   // it was only lying in wait until now
             bool carrying = c.cargoItem != ItemType.None;
             var e = Tumble(c, cause, Look.Fall, carrying ? $"{c.Name} trips and spills the cargo" : Words(c.id, $"{c.Name} trips over a pebble", $"{c.Name} finds the pebble", $"A very small stone defeats {c.Name}", $"{c.Name} goes flat on their face"),
                 carrying ? $"One small pebble, and the {c.cargo} goes flying." : Words(c.id + 1, "It is a perfectly ordinary pebble.", "They look back at it as if it had done it on purpose.", "One shoe stays where it was."), 0, SimEventType.Trip);
@@ -238,6 +243,21 @@ namespace GOA.Sim
                 c.injuredUntilDay = (int)SimTime.DayIndex(Time) + 2;
                 Remember(c, "Twisted an ankle on the road", Record(SimEventType.Injury, $"{c.Name} twists an ankle", $"{c.Name} will be laid up for a couple of days.", 1, C(e.id), C(c.id), PositionNow(c)).id);
             }
+        }
+
+        /// <summary>For this long somebody who has found a pebble with their foot looks where they are going.</summary>
+        const long Careful = 5 * SimTime.Hour;
+
+        /// <summary>Whether this push of a pebble has already brought them down.</summary>
+        bool HasFound(Citizen c, int push)
+        {
+            for (int i = Ledger.Count - 1; i >= 0; i--)
+            {
+                var e = Ledger.Get(i);
+                if (e.time < Time - Careful) return false;
+                if (e.type == SimEventType.Trip && e.causes.Length > 0 && e.causes[0] == push && Array.IndexOf(e.actors, c.id) >= 0) return true;
+            }
+            return false;
         }
 
         // ------------------------------------------------------------------ running about
@@ -495,6 +515,14 @@ namespace GOA.Sim
             r.end = Math.Max(Time + 1, r.start + (long)Math.Ceiling(r.length / r.speed));
         }
 
+        string MetBy(RunnerKind kind, Citizen c) => kind switch
+        {
+            RunnerKind.Barrel => Words(c.id, $"{c.Name} is bowled over by a barrel", $"A barrel takes {c.Name}'s legs away", $"{c.Name} rides a barrel, briefly", $"{c.Name} does not see the barrel"),
+            RunnerKind.Goat => Words(c.id, $"A goat butts {c.Name} off their feet", $"{c.Name} loses an argument with a goat", $"{c.Name} is upended by a goat"),
+            RunnerKind.Pig => Words(c.id, $"A pig runs between {c.Name}'s legs", $"{c.Name} rides a pig backwards", $"{c.Name} meets a pig at full speed"),
+            _ => Words(c.id, $"{c.Name} vanishes under a sheep", $"A sheep goes straight over {c.Name}", $"{c.Name} is flattened by wool"),
+        };
+
         void RunnerStep(int id)
         {
             Runner r = null;
@@ -506,14 +534,8 @@ namespace GOA.Sim
             {
                 r.hit.Add(c.id);
                 if (!barrel && c.id != r.aim && !Rand.Chance(0.8, Seed, c.id, Time, id, (int)Salt.Hit)) continue;
-                string title = r.kind switch
-                {
-                    RunnerKind.Barrel => Words(c.id, $"{c.Name} is bowled over by a barrel", $"A barrel takes {c.Name}'s legs away", $"{c.Name} rides a barrel, briefly", $"{c.Name} does not see the barrel"),
-                    RunnerKind.Goat => Words(c.id, $"A goat butts {c.Name} off their feet", $"{c.Name} loses an argument with a goat", $"{c.Name} is upended by a goat"),
-                    RunnerKind.Pig => Words(c.id, $"A pig runs between {c.Name}'s legs", $"{c.Name} rides a pig backwards", $"{c.Name} meets a pig at full speed"),
-                    _ => Words(c.id, $"{c.Name} vanishes under a sheep", $"A sheep goes straight over {c.Name}", $"{c.Name} is flattened by wool"),
-                };
-                var e = Tumble(c, r.causeEventId, barrel ? Look.Fly : Look.Butt, title, Words(c.id + 1, "Up, over, and down.", "For a moment there is a great deal of air involved.", "The landing is not graceful."));
+                string title = MetBy(r.kind, c);
+                var e = Tumble(c, r.causeEventId, barrel ? Look.Fly : Look.Butt, title, Words(c.id + 1, InTheAir));
                 CountToppled(PrankOf(e), e);
             }
             if (!barrel) { RefreshStanding(); Steer(r, pos); }
@@ -599,7 +621,7 @@ namespace GOA.Sim
                     for (int i = 0; i < near.Count && i < 3; i++)
                     {
                         var c = near[i];
-                        var b = Record(SimEventType.Panic, Words(c.id, $"Bees chase {c.Name}", $"{c.Name} runs, waving everything", $"{c.Name} has discovered bees"), Words(c.id + 1, "Straight for the well, hat first.", "Arms like a windmill.", "Dignity was not taken along."), i == 0 ? 2 : 1, C(e.id), C(c.id), PositionNow(c), false, Look.Bees);
+                        var b = Record(SimEventType.Panic, BeesChase(c), Words(c.id + 1, BeeWords), i == 0 ? 2 : 1, C(e.id), C(c.id), PositionNow(c), false, Look.Bees);
                         RunFrom(c, p.pos, b.id, 12, i == 1 ? "Market" : "Well");
                         Schedule(Time + 40, TaskKind.Collide, c.id, b.id, 0);
                     }
@@ -610,18 +632,7 @@ namespace GOA.Sim
                     var e = Prank(p, cause, Words(p.id, "The washing takes off", "A bedsheet sails away", "Clean linen on the wing"), "One peg gives, then all of them.");
                     var near = Within(p.pos, 17f, CanFall);
                     if (near.Count == 0) break;
-                    var ghost = near[0];
-                    var gpos = PositionNow(ghost);
-                    var g = Record(SimEventType.Panic, Words(ghost.id, $"A bedsheet lands on {ghost.Name}", $"{ghost.Name} is swallowed by the washing", $"{ghost.Name} has become a ghost"), "Wooo, says the sheet. Or possibly: help.", 2, C(e.id), C(ghost.id), gpos, false, Look.Sheet);
-                    Gather(ghost, ActivityKind.Idle, gpos, 3.5f, g.id, 11, 0.7f);
-                    var scared = new List<int>();
-                    foreach (var c in Within(gpos, 14f, x => x.id != ghost.id && CanFall(x))) { if (scared.Count >= 5) break; scared.Add(c.id); }
-                    if (scared.Count > 0)
-                    {
-                        var s = Record(SimEventType.Panic, scared.Count == 1 ? $"{Citizens[scared[0]].Name} runs from the ghost" : $"{Count(scared.Count)} villagers flee from a ghost", "It is broad daylight and it smells of soap, but nobody stops to think.", 2, C(g.id), scared.ToArray(), gpos, false, Look.Panic);
-                        foreach (int id in scared) { RunFrom(Citizens[id], gpos, s.id, 9); Schedule(Time + 40, TaskKind.Collide, id, s.id, 0); }
-                    }
-                    Schedule(Time + 11 * SimTime.Minute, TaskKind.PrankStep, p.id, g.id);
+                    Ghost(p, e.id, near[0]);
                     break;
                 }
                 case PropType.MelonStall:
@@ -639,6 +650,23 @@ namespace GOA.Sim
             }
         }
 
+        /// <summary>A bedsheet comes down on somebody. The others see what they expect to see.</summary>
+        SimEvent Ghost(Prop p, int cause, Citizen ghost)
+        {
+            var gpos = PositionNow(ghost);
+            var g = Record(SimEventType.Panic, Words(ghost.id, $"A bedsheet lands on {ghost.Name}", $"{ghost.Name} is swallowed by the washing", $"{ghost.Name} has become a ghost"), "Wooo, says the sheet. Or possibly: help.", 2, C(cause), C(ghost.id), gpos, false, Look.Sheet);
+            Gather(ghost, ActivityKind.Idle, gpos, 3.5f, g.id, 11, 0.7f);
+            var scared = new List<int>();
+            foreach (var c in Within(gpos, 14f, x => x.id != ghost.id && CanFall(x))) { if (scared.Count >= 5) break; scared.Add(c.id); }
+            if (scared.Count > 0)
+            {
+                var s = Record(SimEventType.Panic, scared.Count == 1 ? $"{Citizens[scared[0]].Name} runs from the ghost" : $"{Count(scared.Count)} villagers flee from a ghost", "It is broad daylight and it smells of soap, but nobody stops to think.", 2, C(g.id), scared.ToArray(), gpos, false, Look.Panic);
+                foreach (int id in scared) { RunFrom(Citizens[id], gpos, s.id, 9); Schedule(Time + 40, TaskKind.Collide, id, s.id, 0); }
+            }
+            Schedule(Time + 11 * SimTime.Minute, TaskKind.PrankStep, p.id, g.id);
+            return g;
+        }
+
         const float SignReach = 1.8f;
         const long SignWaits = 25 * SimTime.Minute;
         static readonly Vec2[][] Goats = { Aside(VillageLayout.GoatRun, -1.35f), Aside(VillageLayout.GoatRun, -0.45f), Aside(VillageLayout.GoatRun, 0.45f), Aside(VillageLayout.GoatRun, 1.35f) };
@@ -651,7 +679,7 @@ namespace GOA.Sim
             p.state = 2; PropVersion[p.id]++;
             if (under.Count == 0) { Record(SimEventType.Prank, "The shop sign drops. It misses everybody", "It has been meaning to for years.", 1, C(cause), null, p.pos); return; }
             var c = under[0];
-            var b = Tumble(c, cause, Look.Bonk, Words(c.id, $"Bonk! The sign lands on {c.Name}", $"{c.Name} catches the sign, with their head", $"The sign finds {c.Name}"), Words(c.id + 1, "It says \"Mind Your Head\".", "Stars, briefly, and some birds.", "The sign is fine."));
+            var b = Tumble(c, cause, Look.Bonk, Words(c.id, $"Bonk! The sign lands on {c.Name}", $"{c.Name} catches the sign, with their head", $"The sign finds {c.Name}"), Words(c.id + 1, SignWords));
             CountToppled(PrankOf(b), b);
         }
 
@@ -682,7 +710,7 @@ namespace GOA.Sim
         {
             var p = Props[pid];
             if (p.state == 0) return;
-            if (Scenario.isRush && Time < p.placedTime + ToyRest(p.type)) return;     // it has been ready early, and pushed again
+            if (p.state > ByHand ? Time < p.placedTime + HandRest(p.type) : Scenario.isRush && Time < p.placedTime + ToyRest(p.type)) return;     // it has been ready early, and pushed again
             p.state = 0; p.causeEventId = -1; PropVersion[pid]++;
         }
 
@@ -802,11 +830,18 @@ namespace GOA.Sim
                 case HappeningKind.Frogs:
                 {
                     bool frogs = h.kind == HappeningKind.Frogs;
-                    if (h.hit.Count < 9)
+                    if (frogs && IsLed(h) && Time - h.start <= FrogsFall)
+                    {
+                        // the first of them are still in the air, or land just now
+                        if (Time - h.start < FrogsFall) { Schedule(h.start + FrogsFall, TaskKind.HappeningStep, id); return; }
+                        FrogsOn(h);
+                    }
+                    if (h.hit.Count < (h.radius <= SplashReach ? 3 : frogs && IsLed(h) ? MostUnderFrogs : 9))
                         foreach (var c in Within(h.pos, h.radius, x => CanFall(x) && x.activity.kind == ActivityKind.Travel && !h.hit.Contains(x.id)))
                         {
                             if (!Rand.Chance(frogs ? 0.12 : 0.55, Seed, c.id, Time, id, (int)Salt.Trip)) continue;
                             h.hit.Add(c.id);
+                            if (h.causeEventId <= OwedBy) h.causeEventId = PushOf(Props[OwedBy - h.causeEventId], h.pos);   // so that is what it was for
                             var e = Tumble(c, h.causeEventId, Look.Slip, frogs ? Words(c.id, $"{c.Name} slips on a frog", $"{c.Name} and a frog part company") : Words(c.id, $"{c.Name} slips on a melon", $"Whoops! {c.Name} finds the melons", $"{c.Name} skates, for the first time"),
                                 Words(c.id + 1, "One foot goes to market, the other stays home.", "Gravity is not on their side today.", "It is a long way down."));
                             CountToppled(PrankOf(e), e);
@@ -837,7 +872,8 @@ namespace GOA.Sim
                         }
                         else if (!a.offMapResident && !b.offMapResident) Meet(a, b, h.causeEventId, "splits a handful of coins with", false);
                     }
-                    if (Time + 7 * SimTime.Minute < h.until) Schedule(Time + 7 * SimTime.Minute, TaskKind.HappeningStep, id);
+                    long again = (IsLed(h) ? 4 : 7) * SimTime.Minute;
+                    if (Time + again < h.until) Schedule(Time + again, TaskKind.HappeningStep, id);
                     break;
                 }
                 case HappeningKind.Dance:
@@ -857,6 +893,8 @@ namespace GOA.Sim
                         Meet(floor[i], partner, h.causeEventId, "finds themselves dancing with", false);
                         met++;
                     }
+                    // (while the line is on its way there is no telling who dances with whom)
+                    if (IsLed(h) && h.hit.Count < 6 && Time + 6 * SimTime.Minute < h.until) Schedule(Time + 6 * SimTime.Minute, TaskKind.HappeningStep, id);
                     break;
                 }
             }
@@ -879,7 +917,13 @@ namespace GOA.Sim
             foreach (int id in gone) _refunds.Remove(id);
             // the hay cart is mended and hauled back up the lane; the crow has been out stealing again
             var cart = CartProp();
-            if (cart != null && cart.state == 2 && Cart != null && Cart.end < old) { cart.state = 0; cart.pos = cart.originalPos; Cart = null; PropVersion[cart.id]++; }
+            if (cart != null && cart.state == 2 && (Cart != null ? Cart.end : cart.placedTime) < old) { cart.state = 0; cart.pos = cart.originalPos; Cart = null; PropVersion[cart.id]++; }
+            // wherever the player has left it, somebody takes it back to where it belongs
+            else if (Mischief && cart != null && cart.state == 0 && Cart == null && cart.placedTime < old && Vec2.Distance(cart.pos, cart.originalPos) > 0.1f) { cart.pos = cart.originalPos; PropVersion[cart.id]++; }
+            // a day later everybody knows about the pebble that somebody has left in the lane
+            if (Mischief)
+                foreach (var p in Props)
+                    if (p.type == PropType.Pebble && p.placedTime > 0 && p.placedTime < old && (p.state == LeftThere || (p.state == 0 && p.causeEventId >= 0))) { p.state = 0; p.causeEventId = -1; }
             var nest = NestProp();
             if (nest?.hoard != null && nest.hoard.Count < 3)
             {
@@ -900,11 +944,13 @@ namespace GOA.Sim
         {
             var at = new Vec2(input.x, input.z);
             var act = Intervention(input.power, MiracleTitle(input.power), "It will be talked about for years.", at);
+            bool led = input.amount > 0;     // from here on it goes where the finger goes
             switch (input.power)
             {
                 case PowerType.FrogRain:
                 {
                     var e = Record(SimEventType.Miracle, "It is raining frogs", "Small green ones, mostly. They seem as surprised as anyone.", 3, C(act.id), null, at);
+                    if (led) { AddHappening(HappeningKind.Frogs, at, RainReach, 110, e.id); break; }
                     AddHappening(HappeningKind.Frogs, at, 14f, 110, e.id);
                     int hats = 0, n = 0;
                     foreach (var c in Within(at, 15f, x => !IsDown(x)))
@@ -930,6 +976,7 @@ namespace GOA.Sim
                 case PowerType.CoinShower:
                 {
                     var e = Record(SimEventType.Miracle, "Silver falls from a clear sky", "Everyone remembers, all at once, somewhere they have to be.", 3, C(act.id), null, at);
+                    if (led) { SilverAt(AddHappening(HappeningKind.Coins, at, SilverReach, 38, e.id)); break; }
                     AddHappening(HappeningKind.Coins, at, 5f, 26, e.id);
                     int n = 0;
                     foreach (var c in Within(at, 34f, x => !IsDown(x) && x.AgeYears(Time) >= 5)) { if (++n > 18) break; Gather(c, ActivityKind.Fetch, at, 4.2f, e.id, 24, 2.5f); if (n % 4 == 0) Schedule(Time + 40, TaskKind.Collide, c.id, e.id, 0); }
@@ -952,11 +999,12 @@ namespace GOA.Sim
                 }
                 case PowerType.DanceFever:
                 {
-                    var dancers = Within(at, 19f, x => !IsDown(x) && x.AgeYears(Time) >= 5);
+                    var dancers = Within(at, led ? DanceReach : 19f, x => !IsDown(x) && x.AgeYears(Time) >= 5);
                     if (dancers.Count > 20) dancers.RemoveRange(20, dancers.Count - 20);
                     var ids = new int[dancers.Count];
                     for (int i = 0; i < ids.Length; i++) ids[i] = dancers[i].id;
                     var e = Record(SimEventType.Miracle, ids.Length > 1 ? $"Dance fever grips {Count(ids.Length).ToLowerInvariant()} villagers" : "Dance fever is in the air", "Feet first, then everything else.", 3, C(act.id), ids, at, false, Look.Dance);
+                    if (led) { DanceTo(AddHappening(HappeningKind.Dance, at, DanceReach, 56, e.id)); break; }
                     AddHappening(HappeningKind.Dance, at, 19f, 50, e.id);
                     int node = OpenNode(at);
                     foreach (var c in dancers)
@@ -1003,6 +1051,7 @@ namespace GOA.Sim
                 default:
                 {
                     var e = Record(SimEventType.Miracle, "Stampede!", "Goats, pigs and sheep have somewhere to be, and the village is in the way.", 3, C(act.id), null, at);
+                    if (led) { CallHerd(at, new Vec2(input.dx, input.dz), e.id); break; }
                     for (int i = 0; i < 12; i++)
                     {
                         var run = VillageLayout.StampedeRuns[i % VillageLayout.StampedeRuns.Length];

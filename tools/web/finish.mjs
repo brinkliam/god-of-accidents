@@ -1,10 +1,11 @@
-// The last step of every web build, about two minutes:  node tools/web/finish.mjs [Builds/Web] [--check] [--visits=3]
+// The last step of every web build, about two minutes:  node tools/web/finish.mjs [Builds/Web] [--check] [--add] [--visits=3]
 // 1. It plays through the finished build on an invisible phone and an invisible computer and writes down which graphics
 //    programs the game asks for: Build/Web.programs.json, which the page makes ready while the game is on its way.
 // 2. It stamps the addresses of the game's files in index.html with what is in them. Their names never change and browsers may
 //    keep them for an hour, so without the stamp somebody who comes back right after a release gets old and new files mixed.
 // 3. It measures how long somebody who has never been there waits for the title, with the list and without.
-// --check leaves out the first two; more visits give steadier numbers.
+// --check leaves out the first two; --add keeps what an earlier run through the same build has found (on a busy computer one run
+// does not see everything); more visits give steadier numbers.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -12,7 +13,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { open, sleep } from './phone.mjs';
 
-const root = path.resolve(process.argv.slice(2).find(a => !a.startsWith('--')) || 'Builds/Web'), check = process.argv.includes('--check');
+const root = path.resolve(process.argv.slice(2).find(a => !a.startsWith('--')) || 'Builds/Web'), check = process.argv.includes('--check'), add = process.argv.includes('--add');
 const visits = +(process.argv.find(a => a.startsWith('--visits=')) || '--visits=1').split('=')[1];
 const bookFile = path.join(root, 'Build', 'Web.programs.json');
 const PHONE = { width: 412, height: 915, dpr: 2.625, mobile: true }, COMPUTER = { width: 1280, height: 720, dpr: 1, mobile: false };
@@ -62,6 +63,25 @@ async function tour(what, name) {
   } finally { await p.close(); }
 }
 
+/**
+ * The more things of one kind are drawn at a time, the bigger the program for them: in a computer's browser a new one is made for
+ * every 32 more (on a phone there is one size for all). A tour meets only some of the sizes. The icons over people's heads are what
+ * multiplies while somebody plays, right in the best moments, so the small programs get every size up to 256.
+ */
+function sizes(list) {
+  const SIZE = /Array\[(\d+)(\s+)\]/g, kinds = new Map(), more = [];
+  for (const x of list) {
+    const n = +(x.v.match(/Array\[(\d+)\s+\]/) || [])[1]; if (!n) continue;     // (a size that can change has blanks behind it)
+    const key = JSON.stringify([x.v.replace(SIZE, 'Array[]'), x.f, x.at]); kinds.set(key, (kinds.get(key) || new Map()).set(n, x));
+  }
+  if (![...kinds.values()].some(kind => kind.size > 1)) return more;     // one size for all: a phone
+  for (const kind of kinds.values()) {
+    const one = [...kind.values()][0]; if (one.v.length > 3000) continue;
+    for (let n = 32; n <= 256; n += 32) if (!kind.has(n)) more.push({ ...one, ms: 0, v: one.v.replace(SIZE, (_, was, gap) => `Array[${String(n).padEnd(was.length + gap.length)}]`) });
+  }
+  return more;
+}
+
 async function visit(what, name) {
   const p = await open(what);
   try {
@@ -87,6 +107,11 @@ function stamp() {
 try {
   if (!check) {
     const [phone, computer] = await Promise.all([tour(PHONE, 'phone'), tour(COMPUTER, 'computer')]);
+    if (add && fs.existsSync(bookFile)) {
+      const old = JSON.parse(fs.readFileSync(bookFile, 'utf8')), had = p => ({ v: old.texts[p[0]], f: old.texts[p[1]], at: p[2], ms: 0 });
+      phone.list.push(...old.programs.filter(p => p[3] & 1).map(had)); computer.list.push(...old.programs.filter(p => p[3] & 2).map(had));
+    }
+    for (const t of [phone, computer]) { const more = sizes(t.list); if (more.length) console.log(`${more.length} more sizes of what multiplies while somebody plays`); t.list.push(...more); }
     const texts = [], numbers = new Map(), number = t => { if (!numbers.has(t)) { numbers.set(t, texts.length); texts.push(t); } return numbers.get(t); };
     const programs = new Map();
     for (const [who, { list }] of [[1, phone], [2, computer]])

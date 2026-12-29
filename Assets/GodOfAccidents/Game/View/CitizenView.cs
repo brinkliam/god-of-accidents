@@ -53,14 +53,20 @@ namespace GOA.Game
         readonly List<Beat> _beats = new List<Beat>();
         float _beatTime, _flash;
         bool _fell;
-        Vector3 _scenePos;
+        Vector3 _scenePos, _knock;
+        /// <summary>Whether somebody who is sent flying would end up in a wall here (set by the world view).</summary>
+        public static System.Func<Vector3, bool> Wall = _ => false;
 
         // feelings over the head
         Feeling _feeling; float _feelTime = 99, _feelFor;
-        float _frogUntil, _sheetUntil, _beesUntil, _hatUntil;
+        float _frogUntil, _sheetUntil, _beesUntil, _hatUntil, _melonUntil;
 
         public bool Visible { get; private set; }
         public bool Acting => _beats.Count > 0;
+        /// <summary>Off their feet: in the air, on the ground, or just getting up.</summary>
+        public bool Down => _fell && _beats.Count > 1;
+        /// <summary>How they are walking right now, in metres a second.</summary>
+        public Vector3 Going { get; private set; }
         public float Height => People.Height(_rig) * _size * _display;
         public Vector3 HeadPosition => transform.position + Vector3.up * Height;
 
@@ -170,7 +176,7 @@ namespace GOA.Game
         void Begin(bool fate)
         {
             _beats.Clear(); _beatTime = 0; _fell = false;
-            _scenePos = transform.position;
+            _scenePos = transform.position; _knock = Vector3.zero;
             if (fate) _flash = 1f;
         }
 
@@ -212,6 +218,18 @@ namespace GOA.Game
             Feel(Feeling.Dizzy, 4f);
         }
 
+        /// <summary>Whatever ran into them takes them along: this way, about so many metres.</summary>
+        public void Knock(Vector3 along, float metres)
+        {
+            along.y = 0;
+            if (!_fell || !Acting || along.sqrMagnitude < 1e-4f) return;
+            along.Normalize();
+            _knock = along * (metres * KnockFades);
+            _yaw = Mathf.Atan2(-along.x, -along.z) * Mathf.Rad2Deg;   // over backwards, looking at what did it
+            _face = transform.position - along * 6f; _faceTimer = 4f;
+        }
+        const float KnockFades = 2.6f;
+
         /// <summary>Show a feeling over the head for a few seconds.</summary>
         public void Feel(Feeling f, float secs) { _feeling = f; _feelTime = 0; _feelFor = secs; }
         /// <summary>Nothing is floating over their head.</summary>
@@ -219,6 +237,8 @@ namespace GOA.Game
 
         /// <summary>A frog on the head (it rained frogs), or a bedsheet over it (the washing line came down).</summary>
         public void Wear(bool frog, float secs) { if (frog) _frogUntil = Time.time + secs; else _sheetUntil = Time.time + secs; }
+        /// <summary>Half a melon, worn like a helmet.</summary>
+        public void Melon(float secs) => _melonUntil = Time.time + secs;
         /// <summary>Bees round the head.</summary>
         public void Bees(float secs) => _beesUntil = Time.time + secs;
         /// <summary>Their hat goes on ahead, just out of reach.</summary>
@@ -334,14 +354,22 @@ namespace GOA.Game
             bool acting = Acting;
             float hop = 0;
             if (acting && simSpeed > 2000) { _beats.Clear(); acting = false; }   // no time for theatre at these speeds
-            if (acting) _offset = _scenePos - home;
+            if (acting)
+            {
+                if (_knock.sqrMagnitude > 0.01f)
+                {
+                    var on = _scenePos + _knock * step;
+                    if (Wall(on)) _knock = Vector3.zero; else { _scenePos = on; _knock *= Mathf.Exp(-KnockFades * step); }
+                }
+                _offset = _scenePos - home;
+            }
             else if (_offset.sqrMagnitude > 1e-4f)
             {
                 float d = _offset.magnitude;
                 _offset = d > 30f || simSpeed > 2000 ? Vector3.zero : _offset * (Mathf.Max(0, d - dt * pace * Mathf.Max(3.2f, d * 0.9f)) / d);
             }
             var pos = home + _offset;
-            if (_offset.sqrMagnitude > 0.01f) pos.y = TerrainBuilder.Height(pos.x, pos.z);
+            if (_offset.sqrMagnitude > 0.01f) pos.y = TerrainBuilder.Floor(pos.x, pos.z);
 
             var vel = _hasLast && dt > 1e-5f ? (pos - _lastPos) / dt : Vector3.zero;
             _lastPos = pos; _hasLast = true;
@@ -349,6 +377,7 @@ namespace GOA.Game
             if (speed > 160f) speed = 0;   // moved to another moment in time, not running
             float size = _size * _display;
             bool moving = !acting && speed > 0.12f && !ploughing && simSpeed > 0;
+            Going = moving ? vel : Vector3.zero;
 
             // ---- which movement, and how far through it
             string wanted; float rate = 1f; People.Clip clip;
@@ -368,7 +397,15 @@ namespace GOA.Game
             else
             {
                 bool carry = false;
-                if (moving)
+                bool dancing = moving && w.IsDancing(c);
+                if (dancing)
+                {
+                    // in a long line through the village, hopping from one foot to the other
+                    wanted = "walk_happy"; clip = Clip(wanted);
+                    rate = Mathf.Min(speed / size / clip.Speed, 2.2f);
+                    hop = Mathf.Abs(Mathf.Sin(_clock * 6.5f + c.id)) * 0.32f;
+                }
+                else if (moving)
                 {
                     bool loaded = LoadFor(c, act, t, farmer) is Mesh m && m && (m == _sheaf || _loadInArms);
                     float perSecond = speed / size;   // in the body's own metres
@@ -396,7 +433,7 @@ namespace GOA.Game
 
             // ---- which way they face
             float yaw = _yaw;
-            if (moving) yaw = Mathf.Atan2(vel.x, vel.z) * Mathf.Rad2Deg;
+            if (moving) yaw = Mathf.Atan2(vel.x, vel.z) * Mathf.Rad2Deg + (hop > 0 ? Mathf.Sin(_clock * 3.25f + c.id) * 40f : 0);
             else if (ploughing && speed > 0.05f) yaw = Mathf.Atan2(vel.x, vel.z) * Mathf.Rad2Deg;
             else
             {
@@ -505,6 +542,8 @@ namespace GOA.Game
                 var ahead = transform.position + transform.forward * (1.5f + 0.5f * Mathf.Sin(_clock * 2.3f)) * size + transform.right * Mathf.Sin(_clock * 3.1f) * 0.5f;
                 Herd.Thing(Beast.Hat, TerrainBuilder.Ground(ahead.x, ahead.z) + Vector3.up * (0.12f + hop * 0.75f), Quaternion.Euler(hop * 40f, _clock * 260f, 18f), 1.25f * size, Color.white);
             }
+            if (Time.time < _melonUntil && Herd != null)
+                Herd.Thing(Beast.MelonHalf, HeadPosition + transform.up * (0.02f * size), transform.rotation * Quaternion.Euler(172f, 0, 8f), 0.85f * size, Color.white);
             if (Time.time < _beesUntil) Mayhem.Swarm(HeadPosition - Vector3.up * 0.15f, 5, 0.55f * size, 0.30f * size, 1f);
             if (Time.time < _frogUntil) Crowd.Add(_frog, at, a, b, k, false);
             if (Time.time < _sheetUntil) Crowd.Add(_sheet, at, a, b, k, true);

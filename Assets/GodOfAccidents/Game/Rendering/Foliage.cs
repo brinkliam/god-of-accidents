@@ -55,6 +55,19 @@ namespace GOA.Game
             return top;
         }
 
+        /// <summary>The nearest trunk to this spot: how far away its bark is (a large number: there is none near), and where it stands.</summary>
+        public (float away, Vector3 at) TrunkNear(Vector3 p)
+        {
+            float best = 999; var at = Vector3.zero;
+            if (_crowns.TryGetValue(CrownKey(Mathf.FloorToInt(p.x / CrownCell), Mathf.FloorToInt(p.z / CrownCell)), out var here))
+                foreach (var c in here)
+                {
+                    float d = Mathf.Sqrt((p.x - c.x) * (p.x - c.x) + (p.z - c.z) * (p.z - c.z)) - Mathf.Clamp(c.r * 0.11f, 0.2f, 1.1f);
+                    if (d < best) { best = d; at = new Vector3(c.x, 0, c.z); }
+                }
+            return (best, at);
+        }
+
         Set NewSet(Mesh mesh, Material mat, bool shadows, float maxDist)
         {
             var s = new Set { mesh = mesh, mat = mat, shadows = shadows, maxDistance = maxDist };

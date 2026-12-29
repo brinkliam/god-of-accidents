@@ -23,8 +23,12 @@ namespace GOA.Game
         public string Folder;
         /// <summary>A folder laid out like Assets/GodOfAccidents with newer style sheets and shaders in it, for "reimport".</summary>
         public string Newer = "";
+        /// <summary>Set by the editor: leaves the game, takes everything that is newer, compiles it and starts the game again.</summary>
+        public static Action Renew;
         readonly Queue<string> _todo = new Queue<string>();
         long _read;
+        /// <summary>So much of the commands is over and done with.</summary>
+        public void From(long read) => _read = read;
         string _half = "";
         float _wait, _looked, _frames, _frameTime;
         double _lastPicture;
@@ -90,6 +94,7 @@ namespace GOA.Game
         {
             if (B == null || B.UI == null || B.Session == null) return;
             if (_pc == null) { _pc = FindAnyObjectByType<PowerController>(); Prepare(); }
+            MoveFinger();
             _frames++; _frameTime += Time.unscaledDeltaTime;
             // without a window nothing else holds it back (the setting for it only counts in one), and the computer has other things to do
             double spare = 0.031 - (Time.realtimeSinceStartupAsDouble - _lastPicture);
@@ -131,6 +136,8 @@ namespace GOA.Game
                     return "filming";
                 case "tap": return Tap(new Vector2(F(a[1]), F(a[2])));
                 case "press": return PressOn(line.Substring(6));
+                case "drag": return Drag(a, false);   // drag <seconds> <x> <y> <x> <y> ...: a finger on the village, in pixels of the picture; other commands go on meanwhile
+                case "pull": return Drag(a, true);    // the same along the ground of the village, in metres
                 case "list": return "\n" + B.UI.Describe(_size.y);
                 case "lint": return B.UI.Lint();
                 case "at": // where on the picture a spot in the village is: at <x> <z>
@@ -149,6 +156,7 @@ namespace GOA.Game
                 case "again": B.TakenUp(); return "here they are";             // seen again
                 case "consent": B.UI.ShowConsent(); return "ok";
                 case "back": B.UI.GoBack(); return "ok";                       // the back button of a phone
+                case "renew": if (Renew == null) return "not from here"; Renew(); return "back in a few minutes";
                 case "quit": UnityEditor.EditorApplication.ExitPlaymode(); return "bye";
                 default: return DevTools.Run(line);
             }
@@ -259,6 +267,30 @@ namespace GOA.Game
         }
 
         // ------------------------------------------------------------------ fingers
+
+        readonly List<Vector2> _way = new List<Vector2>();
+        float _wayTime, _wayFrom; bool _wayOnGround;
+
+        /// <summary>A finger put down, moved from one spot to the next in equal times, and lifted while it still moves. Naming the last spot twice holds it still first.</summary>
+        string Drag(string[] a, bool ground)
+        {
+            _way.Clear();
+            for (int i = 2; i + 1 < a.Length; i += 2) _way.Add(new Vector2(F(a[i]), F(a[i + 1])));
+            if (_way.Count < 2) return "from where to where?";
+            _wayTime = F(a[1]); _wayFrom = Time.unscaledTime; _wayOnGround = ground;
+            return "finger down";
+        }
+
+        void MoveFinger()
+        {
+            if (_way.Count == 0) return;
+            float t = Time.unscaledTime - _wayFrom, u = Mathf.Clamp01(t / Mathf.Max(0.01f, _wayTime)) * (_way.Count - 1);
+            int i = Mathf.Min((int)u, _way.Count - 2);
+            var p = Vector2.Lerp(_way[i], _way[i + 1], u - i);
+            if (_wayOnGround) p = B.Rig.Cam.WorldToScreenPoint(TerrainBuilder.Ground(p.x, p.y) + Vector3.up * 0.3f); else p.y = _size.y - p.y;
+            _pc.Pretend(p, t < _wayTime);
+            if (t >= _wayTime) _way.Clear();
+        }
 
         /// <summary>A tap at a spot of the picture (pixels from the top left): on the interface if something is there, else in the village.</summary>
         string Tap(Vector2 at)

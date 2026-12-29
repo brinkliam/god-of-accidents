@@ -19,8 +19,10 @@ namespace GOA.Game
         public int[] progress = new int[3];
         public string toysToday = "";
         public bool guided;                 // the guided first prank has been played (or skipped)
+        public bool hands;                  // they know that everything loose can be taken hold of
         public int dayPoints, dayCombo;     // since the last morning paper, in the village's own days
         public int bestDay, papers;
+        public int farRoll, farThrow, skips;    // the furthest a pebble or a barrel has rolled, the furthest throw (metres), and the most skips on the water
         public string rushDay = "";         // the day (on the player's own clock) that the next two belong to
         public int rushToday, rushRank;     // the best round of Rush that day, and what its rounds have given towards the rank
         public int rushBest, rushRounds;    // the best round ever, and how many there have been
@@ -139,16 +141,16 @@ namespace GOA.Game
     /// <summary>The big ones: paid for with trouble instead of energy, and met one after another as the player's rank rises.</summary>
     public static class Miracles
     {
-        public struct Info { public PowerType power; public string name, icon, hint; public int rank; public float radius; public Color color; }
+        public struct Info { public PowerType power; public string name, icon, hint, hold; public int rank; public float radius; public Color color; }
 
         public static readonly Info[] All =
         {
-            new Info { power = PowerType.FrogRain, name = "Frog rain", icon = "frog", rank = 0, radius = 15, color = new Color(0.55f, 1.5f, 0.5f), hint = "Tap where it should rain frogs." },
-            new Info { power = PowerType.DanceFever, name = "Dance fever", icon = "dance", rank = 1, radius = 19, color = new Color(1.6f, 0.6f, 1.4f), hint = "Tap a crowd. Nobody will be able to stand still." },
-            new Info { power = PowerType.CoinShower, name = "Coin shower", icon = "coins", rank = 3, radius = 12, color = new Color(1.6f, 1.35f, 0.6f), hint = "Tap where the silver should fall. Everyone nearby will come running." },
-            new Info { power = PowerType.Tremor, name = "Tremor", icon = "tremor", rank = 5, radius = 20, color = new Color(1.6f, 0.75f, 0.4f), hint = "Tap where the ground should jump. Everything loose goes with it." },
-            new Info { power = PowerType.ShootingStar, name = "Falling star", icon = "comet", rank = 7, radius = 24, color = new Color(0.7f, 1.1f, 1.9f), hint = "Tap where the star should fall. Somebody may never forget it." },
-            new Info { power = PowerType.Stampede, name = "Stampede", icon = "stampede", rank = 9, radius = 9, color = new Color(1.5f, 0.9f, 0.6f), hint = "Tap anywhere. Every goat, pig and sheep will come through the village." },
+            new Info { power = PowerType.FrogRain, name = "Frog rain", icon = "frog", rank = 0, radius = 15, color = new Color(0.55f, 1.5f, 0.5f), hint = "Tap where it should rain frogs.", hold = "Hold your finger on the village, and lead the rain about." },
+            new Info { power = PowerType.DanceFever, name = "Dance fever", icon = "dance", rank = 1, radius = 19, color = new Color(1.6f, 0.6f, 1.4f), hint = "Tap a crowd. Nobody will be able to stand still.", hold = "Hold your finger near people, and lead the dance through the village." },
+            new Info { power = PowerType.CoinShower, name = "Coin shower", icon = "coins", rank = 3, radius = 12, color = new Color(1.6f, 1.35f, 0.6f), hint = "Tap where the silver should fall. Everyone nearby will come running.", hold = "Hold your finger down and draw: silver falls wherever it goes, and everybody runs after it." },
+            new Info { power = PowerType.Tremor, name = "Tremor", icon = "tremor", rank = 5, radius = 20, color = new Color(1.6f, 0.75f, 0.4f), hint = "Tap where the ground should jump. Everything loose goes with it.", hold = "Hold your finger on the ground until it grumbles. Let go, and everything hops." },
+            new Info { power = PowerType.ShootingStar, name = "Falling star", icon = "comet", rank = 7, radius = 24, color = new Color(0.7f, 1.1f, 1.9f), hint = "Tap where the star should fall. Somebody may never forget it.", hold = "Hold your finger where the star should come down. Let go, and it falls." },
+            new Info { power = PowerType.Stampede, name = "Stampede", icon = "stampede", rank = 9, radius = 9, color = new Color(1.5f, 0.9f, 0.6f), hint = "Tap anywhere. Every goat, pig and sheep will come through the village.", hold = "Hold your finger down: every animal there is comes running after it. Take them through the village." },
         };
 
         public static Info Of(PowerType p)

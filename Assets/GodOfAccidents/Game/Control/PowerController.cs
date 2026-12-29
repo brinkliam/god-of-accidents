@@ -11,19 +11,34 @@ namespace GOA.Game
     /// Nudge = drag a small object (or tap the lantern / cart chock), Gust = press and drag a direction,
     /// Distract = tap a villager, Drop = tap a spot for the crow, a miracle = tap where it should happen.
     /// With no power selected a tap sets off a toy or a pebble at once, and inspects everything else.
+    ///
+    /// That is how it goes in a challenge and in a round against the clock. In a free village the player's own hand does
+    /// the work: whatever is under the finger is held and thrown (see <see cref="Hand"/>), and a power stays under the finger
+    /// for as long as it is down. A wind is swiped, a light is led about, the crow and the miracles come down where one lets go.
     /// </summary>
+    [DefaultExecutionOrder(-10)]     // whoever moves the camera has to know already that the finger is busy
     public sealed class PowerController : MonoBehaviour
     {
         public PowerType? Active;
         public GameSession Session;
         public CameraRig Rig;
         public WorldView View;
+        public Hand Hand;
         public Func<Vector2, bool> IsOverUI = _ => false;
         public Func<bool> PressBeganOnUI = () => false;
         float _blockUntil;
         public bool Captured { get; private set; }
         /// <summary>Whether the number keys pick a power.</summary>
         public bool Keys = true;
+        /// <summary>The powers there are buttons for, in their order.</summary>
+        public System.Collections.Generic.IReadOnlyList<PowerType> Offered = All;
+        static readonly PowerType[] All = { PowerType.Nudge, PowerType.Gust, PowerType.Distract, PowerType.Beckon, PowerType.Drop };
+        static readonly PowerType[] ByFinger = { PowerType.Gust, PowerType.Distract, PowerType.Drop };
+        /// <summary>In a free village pushing is done by hand, and one light both stops people and leads them.</summary>
+        public static System.Collections.Generic.IReadOnlyList<PowerType> For(World w, bool round) => w != null && w.Mischief && !round ? ByFinger : All;
+        /// <summary>Where the finger is now, or was last; and whether it is a finger, not a mouse.</summary>
+        public Vector2 PointerAt { get; private set; }
+        public bool ByTouch { get; private set; }
         public event Action<PickResult> OnSelect;
         /// <summary>What to do next with the power in hand; null: there is nothing to do any more.</summary>
         public event Action<string> OnHint;
@@ -35,6 +50,8 @@ namespace GOA.Game
         int _dragProp = -1;
         int _beckonFirst = -1;   // Beckon: the villager chosen to walk over (first tap)
         bool _pressed;
+        bool _byHand;            // the hand has the finger
+        bool _shoving;           // in a challenge: the finger is pushing something, without a power having been chosen
         LineRenderer _line;
         Transform _ghost;
         Transform _hover, _area;
@@ -81,9 +98,11 @@ namespace GOA.Game
         {
             Active = Active == p ? null : p;
             _beckonFirst = -1;
-            Cancel();
-            OnHint?.Invoke(Active.HasValue ? HintFor(Active.Value) : null);
+            if (Active.HasValue || !_byHand) Cancel();     // what the finger is in the middle of goes on (a light that somebody follows)
+            OnHint?.Invoke(Active.HasValue ? Free ? FingerHint(Active.Value) : HintFor(Active.Value) : null);
         }
+
+        bool Free => Hand != null && Hand.On;
 
         public static string HintFor(PowerType p) => p switch
         {
@@ -94,6 +113,18 @@ namespace GOA.Game
             PowerType.Beckon => "Tap a villager, then tap the person they should go and talk to. The first walks over and they meet.",
             _ => World.IsMiracle(p) ? Miracles.Of(p).hint : ""
         };
+
+        /// <summary>The same in a free village, where a power stays under the finger.</summary>
+        public static string FingerHint(PowerType p) => p switch
+        {
+            PowerType.Gust => "Swipe across the village: the wind goes the way your finger goes.",
+            PowerType.Distract => "Put your finger down beside somebody. They stop, and follow the light wherever you lead it.",
+            PowerType.Drop => "Hold your finger on the village: the crow comes. Take it over somebody's head, and let go.",
+            _ => World.IsMiracle(p) ? Miracles.Of(p).hold : HintFor(p)
+        };
+
+        /// <summary>So many units of the interface as pixels, for the hand.</summary>
+        public float Reach(float r) => Px(r);
 
         /// <summary>Touch targets in screen pixels, grown on large or high-density screens (about 44pt minimum).</summary>
         static float Px(float r) => r * Mathf.Max(1f, Mathf.Min(Frame.Width, Frame.Height) / 640f);
@@ -145,14 +176,30 @@ namespace GOA.Game
 
         void Cancel()
         {
+            if (_byHand) { _byHand = false; Hand.Drop(); }
+            EndShove();
+            if (View) View.CrowOver = null;
             _pressed = false; Captured = false; _dragProp = -1;
             _line.positionCount = 0;
             _ghost.gameObject.SetActive(false);
             _area.gameObject.SetActive(false);
         }
 
+        // automatic play-throughs have no finger, so they pretend one
+        Vector2 _fakeAt; bool _fakeOn, _fakeWas, _fakeUsed;
+        /// <summary>A finger that is not there: where it is, and whether it is down.</summary>
+        public void Pretend(Vector2 at, bool down) { _fakeAt = at; _fakeOn = down; _fakeUsed = true; }
+
         bool PointerState(out Vector2 pos, out bool down, out bool held, out bool up)
         {
+            if (_fakeUsed)
+            {
+                pos = _fakeAt; down = _fakeOn && !_fakeWas; held = _fakeOn; up = !_fakeOn && _fakeWas;
+                _fakeWas = _fakeOn;
+                if (!_fakeOn && !up) _fakeUsed = false;
+                ByTouch = true;
+                return true;
+            }
             pos = default; down = held = up = false;
             var ts = Touchscreen.current;
             if (ts != null)
@@ -165,6 +212,7 @@ namespace GOA.Game
                 {
                     pos = p.position.ReadValue();
                     down = p.press.wasPressedThisFrame; held = p.press.isPressed; up = p.press.wasReleasedThisFrame;
+                    ByTouch = true;
                     return true;
                 }
             }
@@ -173,7 +221,7 @@ namespace GOA.Game
             {
                 pos = m.position.ReadValue();
                 down = m.leftButton.wasPressedThisFrame; held = m.leftButton.isPressed; up = m.leftButton.wasReleasedThisFrame;
-                if (down || held || up || Pointer.current == m) return true;
+                if (down || held || up || Pointer.current == m) { ByTouch = false; return true; }
             }
             // the very first touch on some phones arrives before a Touchscreen exists: fall back to the generic pointer
             var pt = Pointer.current;
@@ -191,11 +239,7 @@ namespace GOA.Game
             var kb = Keyboard.current;
             if (kb != null && Keys)
             {
-                if (kb.digit1Key.wasPressedThisFrame) Select(PowerType.Nudge);
-                if (kb.digit2Key.wasPressedThisFrame) Select(PowerType.Gust);
-                if (kb.digit3Key.wasPressedThisFrame) Select(PowerType.Distract);
-                if (kb.digit4Key.wasPressedThisFrame) Select(PowerType.Beckon);   // the order of the bar
-                if (kb.digit5Key.wasPressedThisFrame) Select(PowerType.Drop);
+                for (int i = 0; i < Offered.Count; i++) if (kb[Key.Digit1 + i].wasPressedThisFrame) Select(Offered[i]);   // the order of the bar
             }
             // Beckon: keep the first chosen villager ringed while the second is picked
             if (Active == PowerType.Beckon && _beckonFirst >= 0)
@@ -210,12 +254,15 @@ namespace GOA.Game
                 }
             }
             if (!PointerState(out var pos, out bool down, out bool held, out bool up)) { HasSnap = false; return; }
+            PointerAt = pos;
+            // the crow would be hidden by the very finger that holds it
+            if (ByTouch && Free && Active == PowerType.Drop) pos.y += Px(44);
             var cam = Rig.Cam;
             double t = Session.DisplayTime;
             UpdateHover(cam, pos, t);
             // on touch there is no hover: the snapped target shows while the finger is down
-            bool touch = Touchscreen.current != null && Touchscreen.current.primaryTouch.press.isPressed;
-            UpdateSnap(cam, pos, !touch || held);
+            UpdateSnap(cam, pos, !ByTouch || held);
+            if (Free && _pressed && held && Active == PowerType.Drop && HasSnap) View.CrowOver = SnapWorld;
 
             if (down)
             {
@@ -225,7 +272,16 @@ namespace GOA.Game
                 OnPress?.Invoke();
                 _downScreen = pos;
                 TerrainBuilder.Raycast(cam.ScreenPointToRay(pos), out _downWorld);
-                if (Active == PowerType.Nudge)
+                if (Free && Active != PowerType.Nudge && Active != PowerType.Beckon)
+                {
+                    if (Active == null) Captured = _byHand = Hand.Press(pos);
+                    else if (Active == PowerType.Distract) { Captured = _byHand = true; Hand.Light(); }
+                    else if (!Ready(Active.Value)) Captured = false;
+                    else if (World.IsMiracle(Active.Value)) { Captured = _byHand = true; Hand.Call(Active.Value); }
+                    else Captured = true;
+                    if (Active.HasValue && !Captured) { Cancel(); return; }
+                }
+                else if (Active == PowerType.Nudge)
                 {
                     var pick = View.Pick(cam, pos, t, true, Px(64));
                     if (pick.kind == PickKind.Prop)
@@ -236,27 +292,59 @@ namespace GOA.Game
                     }
                 }
                 else if (Active == PowerType.Gust) Captured = true;
+                else if (Active == null && !View.World.Mischief)
+                {
+                    // in a challenge, too, a push is a push with the finger, and takes no button first
+                    var pick = View.Pick(cam, pos, t, true, Px(40));
+                    if (pick.kind == PickKind.Prop && View.World.GetProp(pick.id) is Prop p && (Rolls(p) || (p.state == 0 && (p.type == PropType.Lantern || p.type == PropType.Cart)))) { _dragProp = p.id; Captured = true; }
+                }
             }
 
             if (_pressed && held)
             {
                 if (Active == PowerType.Nudge && _dragProp >= 0) PreviewNudge(cam, pos);
                 else if (Active == PowerType.Gust) PreviewGust(cam, pos);
+                else if (Active == null && _dragProp >= 0) PreviewShove(pos);
             }
 
             if (_pressed && up)
             {
                 bool tap = Vector2.Distance(pos, _downScreen) < Px(16);
-                Release(cam, pos, tap, t);
+                if (_byHand)
+                {
+                    _byHand = false;
+                    if (Hand.LetGo()) Touched(cam, pos, t);
+                }
+                else Release(cam, pos, tap || (Free && Captured), t);
                 Cancel();
             }
+        }
+
+        /// <summary>Whether a power that is about to be used can be: it says so when the finger comes down, not when it is lifted.</summary>
+        bool Ready(PowerType p)
+        {
+            var w = Session.Timeline.World;
+            string no = World.IsMiracle(p) ? Session.Score.Charged ? null : "Cause a little more trouble first: the miracle bar is not full."
+                : w.Energy + 1e-4f < World.CostOf(p) ? "Not enough divine energy yet. It comes back by itself." : null;
+            if (p == PowerType.Drop) foreach (var b in w.Birds) if (!b.landed) no = "The crow is on its way already.";
+            if (no != null) OnHint?.Invoke(no);
+            return no == null;
+        }
+
+        /// <summary>
+        /// Only a tap, on something that wants to be held. Somebody who stands nearer to the finger was meant instead.
+        /// </summary>
+        void Touched(Camera cam, Vector2 pos, double t)
+        {
+            if (View.SnapCitizen(cam, pos, Px(30), c => View.World.IsAwakeOutside(c), out int id, out var at)) { OnSelect?.Invoke(new PickResult { kind = PickKind.Citizen, id = id, point = at }); return; }
+            Hand.Tapped();
         }
 
         void UpdateHover(Camera cam, Vector2 pos, double t)
         {
             if (Snaps(Active)) return; // snapped targeting draws the ring
             _hoverMat.SetColor("_Color", new Color(0.6f, 1.1f, 1.6f));
-            if (IsOverUI(pos) || _pressed) { _hover.gameObject.SetActive(false); return; }
+            if (ByTouch || IsOverUI(pos) || _pressed) { _hover.gameObject.SetActive(false); return; }     // (a finger that has been lifted points at nothing)
             var pick = View.Pick(cam, pos, t, Active == PowerType.Nudge, Px(56));
             bool valid = pick.kind == PickKind.Citizen && (Active == null || Active == PowerType.Distract)
                       || pick.kind == PickKind.Prop && (Active == null || Active == PowerType.Nudge)
@@ -264,6 +352,7 @@ namespace GOA.Game
             _hover.gameObject.SetActive(valid);
             if (valid)
             {
+                if (pick.kind == PickKind.Prop && Free) _hoverMat.SetColor("_Color", new Color(1.5f, 1.2f, 0.6f));   // this can be taken
                 float r = pick.kind == PickKind.Building ? 5 : 1.1f;
                 var p = pick.kind == PickKind.Building ? TerrainBuilder.Ground(View.World.GetBuilding(pick.id).pos) : TerrainBuilder.Ground(pick.point.x, pick.point.z);
                 _hover.position = p + Vector3.up * 0.1f;
@@ -290,7 +379,7 @@ namespace GOA.Game
             if (Active == PowerType.Distract)
             {
                 if (!View.SnapCitizen(cam, pos, Px(110), c => w.IsAwakeOutside(c) && c.activity.kind != ActivityKind.Distracted, out id, out at)) return false;
-                label = "Distract " + w.GetCitizen(id).Name;
+                label = Free ? "Lead " + w.GetCitizen(id).firstName : "Distract " + w.GetCitizen(id).Name;
                 return true;
             }
             if (Active == PowerType.Beckon)
@@ -306,11 +395,11 @@ namespace GOA.Game
                 // drop at a villager's feet if one is near the pointer, so they will find it; else on the ground
                 if (View.SnapCitizen(cam, pos, Px(90), c => w.IsAwakeOutside(c), out id, out var feet))
                 {
-                    if (w.Mischief) { at = feet; label = $"Drop on {w.GetCitizen(id).Name}"; return true; }
+                    if (w.Mischief) { at = feet; label = Free ? $"Let go: on {w.GetCitizen(id).firstName}" : $"Drop on {w.GetCitizen(id).Name}"; return true; }
                     at = feet + (cam.transform.position - feet).normalized * 1.2f; at.y = feet.y;
                     label = "Drop beside " + w.GetCitizen(id).Name;
                 }
-                else if (TerrainBuilder.Raycast(cam.ScreenPointToRay(pos), out at)) label = "Drop here";
+                else if (TerrainBuilder.Raycast(cam.ScreenPointToRay(pos), out at)) label = Free ? "" : "Drop here";
                 else return false;
                 if (Vector2.Distance(new Vector2(at.x, at.z), new Vector2(VillageLayout.OakPos.x, VillageLayout.OakPos.z)) > 140) { label = "Too far from the crow's oak"; return true; }
                 return true;
@@ -320,7 +409,7 @@ namespace GOA.Game
                 if (!TerrainBuilder.Raycast(cam.ScreenPointToRay(pos), out at)) return false;
                 var m = Miracles.Of(Active.Value);
                 int n = 0;
-                foreach (var c in w.Citizens) if (w.IsAwakeOutside(c) && Vec2.Distance(w.PositionNow(c), new Vec2(at.x, at.z)) <= m.radius) n++;
+                foreach (var c in w.Citizens) if (w.IsAwakeOutside(c) && Vec2.Distance(w.PositionNow(c), new Vec2(at.x, at.z)) <= (Free ? Hand.ReachOf(m.power) : m.radius)) n++;
                 label = m.power == PowerType.Stampede ? m.name : $"{m.name}  ·  {(n == 0 ? "nobody here" : n == 1 ? "1 villager" : n + " villagers")}";
                 return true;
             }
@@ -332,6 +421,8 @@ namespace GOA.Game
             HasSnap = false;
             bool miracle = Active.HasValue && World.IsMiracle(Active.Value);
             if (!miracle && _area.gameObject.activeSelf) _area.gameObject.SetActive(false);
+            // (what the hand is leading about already needs no ring under the next person)
+            if (_byHand && Snaps(Active)) { _snapId = -1; _area.gameObject.SetActive(false); _hover.gameObject.SetActive(false); return; }
             if (!pointerActive || IsOverUI(pos) || !Snaps(Active)) { _snapId = -1; _area.gameObject.SetActive(false); return; }
             if (!SnapTarget(cam, pos, out _snapId, out _snapAt, out var label)) { _snapId = -1; return; }
             if (miracle)
@@ -339,7 +430,7 @@ namespace GOA.Game
                 var m = Miracles.Of(Active.Value);
                 _area.gameObject.SetActive(true);
                 _area.position = _snapAt + Vector3.up * 0.35f;
-                float ar = m.radius * (1 + Mathf.Sin(Time.unscaledTime * 4f) * 0.015f);
+                float ar = (Free ? Hand.ReachOf(m.power) : m.radius) * (1 + Mathf.Sin(Time.unscaledTime * 4f) * 0.015f);
                 _area.localScale = new Vector3(ar, 1, ar);
                 _areaMat.SetColor("_Color", m.color);
             }
@@ -391,6 +482,44 @@ namespace GOA.Game
             _ghost.localScale = Vector3.one * 0.9f;
         }
 
+        static bool Rolls(Prop p) => p.type == PropType.Pebble || p.type == PropType.GroundItem;
+
+        /// <summary>It is under the finger, but nothing has happened yet: in a challenge a push can be one of three, or the only one.</summary>
+        void PreviewShove(Vector2 pos)
+        {
+            var p = View.World.GetProp(_dragProp);
+            if (p == null || (!_shoving && Vector2.Distance(pos, _downScreen) < Px(16))) return;
+            if (!_shoving)
+            {
+                _shoving = true;
+                OnHint?.Invoke(Rolls(p) ? "Let go, and there it stays. Back where it was: never mind." : p.type == PropType.Cart ? "Let go, and down the lane it rolls. Back where it was: never mind." : "Let go, and it comes off its hook. Back where it was: never mind.");
+            }
+            if (!Rolls(p)) return;
+            var to = TerrainBuilder.Ground(Hand.Shove(p, pos));
+            _line.positionCount = 2;
+            _line.SetPosition(0, TerrainBuilder.Ground(p.pos) + Vector3.up * 0.3f);
+            _line.SetPosition(1, to + Vector3.up * 0.3f);
+            _ghost.gameObject.SetActive(true);
+            _ghost.position = to + Vector3.up * 0.08f;
+            _ghost.localScale = Vector3.one * 0.9f;
+        }
+
+        void EndShove()
+        {
+            if (!_shoving) return;
+            _shoving = false; Hand.Unshove();
+            OnHint?.Invoke(null);
+        }
+
+        void Shoved(Vector2 pos, bool back)
+        {
+            var p = View.World.GetProp(_dragProp);
+            var to = p != null && Rolls(p) ? Hand.Shove(p, pos) : p != null ? p.pos : default;
+            EndShove();
+            if (p == null || back || (Rolls(p) && Vec2.Distance(to, p.pos) < 1f)) return;
+            Session.Act(PlayerInput.Nudge(p.id, to), TerrainBuilder.Ground(to));
+        }
+
         void PreviewGust(Camera cam, Vector2 pos)
         {
             if (!TerrainBuilder.Raycast(cam.ScreenPointToRay(pos), out var hit)) return;
@@ -412,6 +541,10 @@ namespace GOA.Game
         {
             if (Session == null || Session.Timeline == null || !Session.AcceptsInput) return;
             OnPress?.Invoke();
+            PointerAt = pos; ByTouch = true;
+            if (Free && Active == null && Hand.Press(pos)) { if (Hand.LetGo()) Touched(Rig.Cam, pos, Session.DisplayTime); return; }
+            if (Free && Active == PowerType.Distract) { Hand.Light(); Hand.LetGo(); return; }
+            if (Free && Active.HasValue && World.IsMiracle(Active.Value)) { if (Ready(Active.Value)) { Hand.Call(Active.Value); Hand.LetGo(); } return; }
             _downScreen = pos;
             TerrainBuilder.Raycast(Rig.Cam.ScreenPointToRay(pos), out _downWorld);
             if (Active == PowerType.Nudge)
@@ -428,10 +561,11 @@ namespace GOA.Game
             var w = View.World;
             if (Active == null)
             {
+                if (_shoving) { Shoved(pos, tap); return; }
                 if (!tap) return;
                 var pick = View.Pick(cam, pos, t, false, Px(44));
                 // toys and pebbles are there to be pushed: no need to pick up a power first
-                if (w.Mischief && pick.kind == PickKind.Prop && w.GetProp(pick.id) is Prop toy && (World.IsToy(toy.type) || toy.type == PropType.Pebble)) { Push(toy); return; }
+                if (w.Mischief && !Free && pick.kind == PickKind.Prop && w.GetProp(pick.id) is Prop toy && (World.IsToy(toy.type) || toy.type == PropType.Pebble)) { Push(toy); return; }
                 OnSelect?.Invoke(pick);
                 return;
             }
@@ -471,8 +605,13 @@ namespace GOA.Game
                 {
                     if (!TerrainBuilder.Raycast(cam.ScreenPointToRay(pos), out var hit)) return;
                     var dir = hit - _downWorld; dir.y = 0;
-                    if (dir.magnitude < 1.5f) { OnHint?.Invoke("Drag to show which way the wind should blow."); return; }
-                    Session.Act(PlayerInput.GustAt(new Vec2(_downWorld.x, _downWorld.z), new Vec2(dir.x, dir.z)), _downWorld);
+                    if (dir.magnitude < 1.5f) { OnHint?.Invoke(Free ? FingerHint(PowerType.Gust) : "Drag to show which way the wind should blow."); return; }
+                    Vec2 origin = new Vec2(_downWorld.x, _downWorld.z), way = new Vec2(dir.x, dir.z);
+                    bool free = Free;
+                    var gust = PlayerInput.GustAt(origin, way);
+                    if (free) gust.amount = 1;       // what it takes along is seen rolling
+                    var wind = Session.Act(gust, _downWorld);
+                    if (free && wind.ok && wind.eventId >= 0) Hand.Blow(origin, way.Normalized, wind.eventId);
                     return;
                 }
                 case PowerType.Distract:
@@ -506,7 +645,9 @@ namespace GOA.Game
                 {
                     if (!tap || !SnapTarget(cam, pos, out int under, out var hit, out _)) return;
                     var spot = new Vec2(hit.x, hit.z);
-                    Session.Act(under >= 0 && w.Mischief ? PlayerInput.DropOn(under, spot) : PlayerInput.DropAt(spot), hit);
+                    var drop = under >= 0 && w.Mischief ? PlayerInput.DropOn(under, spot) : PlayerInput.DropAt(spot);
+                    if (Free) drop.amount = 1;       // it is there already, and only has to let go
+                    Session.Act(drop, hit);
                     return;
                 }
                 default:

@@ -129,6 +129,27 @@ namespace GOA.Game
         static string Learned() { CloseModals(); Profile.Data.guided = true; Profile.Touch(); return "knows how to play"; }
         static string Title() { CloseModals(); B.Session.ReturnToMenu(false); return "title"; }
 
+        /// <summary>What a finger could take hold of, and who is about: where on the screen, in parts of its width and its height from the top left.</summary>
+        static string Seen()
+        {
+            var s = B.Session; var w = s.World; var cam = B.Rig.Cam;
+            var sb = new StringBuilder(s.Hand.Describe());
+            void Spot(string what, Vector3 at)
+            {
+                var p = cam.WorldToViewportPoint(at);
+                if (p.z > 0 && p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1) sb.Append(FormattableString.Invariant($"|{what} {p.x:0.000} {1 - p.y:0.000} ({at.x:0.0} {at.z:0.0})"));
+            }
+            foreach (var p in w.Props)
+            {
+                if (!w.CanLift(p)) continue;
+                var at = TerrainBuilder.Ground(p.type == PropType.Cart ? w.CartPosition(s.DisplayTime) : p.pos) + Vector3.up * (p.type == PropType.Lantern ? 2.35f : 0.4f);
+                if (World.IsToy(p.type) && p.type != PropType.ChapelBell && B.View.Toy(p.id) is ToyView toy) at = toy.Place(toy.Next(0)).at;
+                Spot(p.type.ToString(), at);
+            }
+            foreach (var v in B.View.InSight) Spot((v.Down ? "down:" : "person:") + v.citizenId, v.transform.position + Vector3.up * 0.8f);
+            return sb.ToString();
+        }
+
         static string Charge() { B.Session.Score.Charge(1); return "charged"; }
         static string Points(int n) { B.Session.Score.Give(n); return $"{Profile.Data.points} points, {Profile.Title(Profile.Rank)}"; }
         /// <summary>As if the game had been left open since some other day.</summary>
@@ -243,6 +264,7 @@ namespace GOA.Game
                 "weather" => SetWeather(a[1]),
                 "toy" => Toy(a[1]),
                 "reach" => Reach(),
+                "seen" => Seen(),
                 "miracle" => Work((PowerType)System.Enum.Parse(typeof(PowerType), a[1], true), F(2), F(3)),
                 "charge" => Charge(),
                 "points" => Points(int.Parse(a[1])),

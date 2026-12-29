@@ -82,7 +82,10 @@ namespace GOA.Game
             PC.OnSelect += Inspect;
             // a press on the village puts lists away: they were only in front of it
             PC.OnPress += () => { ClosePick(); if (_root.ClassListContains("compact") && !_hud.ClassListContains("drawer-closed")) SetDrawer("drawer-closed"); };
-            PC.OnHint += m => Toast(m, true);
+            // (while a lesson has its card up, that says what to do, and nothing else does)
+            PC.OnHint += m => { if (_lessonCard == null || string.IsNullOrEmpty(m)) Toast(m, true); };
+            S.Hand.OnTapped += p => { Audio?.Ui("select"); if (_lesson == Lesson.Pebble) _lessonTapped = true; else Toast(Hand.HintFor(p), true); };
+            S.Hand.OnTaken += _ => { _toasts.Clear(); SweepCards(); ClearCards(); ClosePick(); if (_inspector.style.display == DisplayStyle.Flex) CloseInspector(); };
             svc.MockAds.Presenter = PresentMockAd;
             svc.Gate.Critical = () => S.IsCriticalMoment(PC);
 
@@ -194,6 +197,7 @@ namespace GOA.Game
                 _goalsDone = -1; _goalsSeen.Clear(); _goalSig = 0; _todaySig = "";
                 _runOverUntil = 0;       // what a run came to belongs to the village it was in
                 _root.EnableInClassList("no-mischief", !w.Mischief);
+                OfferPowers();
                 LessonFor();
                 if (_lesson == Lesson.None && !GameSettings.TutorialDone && S.Mode == SessionMode.Playing && S.Timeline.Scenario.isChallenge) Tutorial();
             }

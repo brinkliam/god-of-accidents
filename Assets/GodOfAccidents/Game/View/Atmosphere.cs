@@ -236,7 +236,13 @@ namespace GOA.Game
             // wind (sim wind plus any divine gust)
             var wd = new Vector2(w.WindDir.x, w.WindDir.z);
             float ws = w.WindStrength;
-            if (w.Gust != null && w.Gust.end > t) { wd = new Vector2(w.Gust.dir.x, w.Gust.dir.z); ws = Mathf.Max(ws, 1.2f); }
+            // (what a gust has loosened blows about for an hour; the lines in the air only show which way it went)
+            float lines = ws;
+            if (w.Gust != null && w.Gust.end > t)
+            {
+                wd = new Vector2(w.Gust.dir.x, w.Gust.dir.z); ws = Mathf.Max(ws, 1.2f);
+                lines = Mathf.Max(lines, 1.2f * Mathf.Clamp01(1.5f - (float)(t - w.Gust.start) / (9 * SimTime.Minute)));
+            }
             var target = new Vector4(wd.x, 0, wd.y, ws);
             _windSmoothed = _snap ? target : Vector4.Lerp(_windSmoothed, target, 1 - Mathf.Exp(-dt * 1.5f));
             _snap = false;
@@ -251,7 +257,7 @@ namespace GOA.Game
             bool warm = season == Season.Summer || season == Season.Spring;
             Fx.SetRate(_fireflies, Night > 0.5f && warm && !raining ? 22 : 0);
             Fx.SetRate(_butterflies, Night < 0.2f && warm && !raining ? 6 : 0);
-            Fx.SetRate(_windStreaks, ws > 0.65f ? (ws - 0.5f) * 70 : 0);
+            Fx.SetRate(_windStreaks, lines > 0.65f ? (lines - 0.5f) * 70 : 0);
             Fx.SetRate(_leaves, ws > 0.75f || (season == Season.Autumn && ws > 0.4f) ? 16 : 0);
             if (_windStreaks)
             {

@@ -120,7 +120,7 @@ namespace GOA.Game
                     foreach (var x in about) if (x.id != c.id && x.AgeYears(w.Time) >= 14 && (o == null || c.Rel(x.id)?.affinity < (c.Rel(o.id)?.affinity ?? 0))) o = x;
                     if (o == null) return null;
                     int id = o.id;
-                    return new Wish { other = id, points = 150, text = One(s, $"Somebody should take {o.firstName} down a peg.", $"{o.firstName} has been insufferable all week.", $"Just once, I would like to see {o.firstName} fall over."), how = $"Knock {o.Name} off their feet. A pebble in the road will do, or the crow.", power = PowerType.Drop, granted = (_, e) => Mine(e) && ScoreKeeper.IsFall(e) && e.actors.Length > 0 && e.actors[0] == id };
+                    return new Wish { other = id, points = 150, text = One(s, $"Somebody should take {o.firstName} down a peg.", $"{o.firstName} has been insufferable all week.", $"Just once, I would like to see {o.firstName} fall over."), how = $"Knock {o.Name} off their feet. Roll something at them, or throw it.", power = PowerType.Drop, granted = (_, e) => Mine(e) && ScoreKeeper.IsFall(e) && e.actors.Length > 0 && e.actors[0] == id };
                 }
                 case 1:
                     return new Wish { points = 120, text = One(s, "It has been a dull week. I could do with a good laugh.", "Nobody laughs in the street any more.", "My cheeks have forgotten how to smile."), how = "Make somebody fall where other people can see it.", granted = (_, e) => Mine(e) && e.type == SimEventType.Laughter };
@@ -128,7 +128,7 @@ namespace GOA.Game
                 {
                     var t = Toy(w, PropType.GoatGate);
                     if (t == null) return null;
-                    return new Wish { points = 150, toyId = t.id, power = PowerType.Nudge, text = One(s, "Those goats look bored to tears.", "I have a feeling about that goat gate."), how = "Nudge the goat gate by the pasture.", granted = (ww, e) => Mine(e) && e.type == SimEventType.Prank && Today.ToyAt(ww, e)?.type == PropType.GoatGate };
+                    return new Wish { points = 150, toyId = t.id, power = PowerType.Nudge, text = One(s, "Those goats look bored to tears.", "I have a feeling about that goat gate."), how = "Swing the goat gate by the pasture open.", granted = (ww, e) => Mine(e) && e.type == SimEventType.Prank && Today.ToyAt(ww, e)?.type == PropType.GoatGate };
                 }
                 case 3:
                 {
@@ -138,16 +138,16 @@ namespace GOA.Game
                         if (x.id != c.id && x.AgeYears(w.Time) >= 14 && c.AgeYears(w.Time) >= 14 && !w.AreFamily(c, x) && (c.Rel(x.id)?.affinity ?? 0) < 15 && Vec2.Distance(w.PositionNow(c), w.PositionNow(x)) < World.BeckonRange - 8) { o = x; break; }
                     if (o == null) return null;
                     int id = o.id, me = c.id;
-                    return new Wish { other = id, points = 150, power = PowerType.Beckon, text = One(s, $"I never know how to start talking to {o.firstName}.", $"I wonder what {o.firstName} is really like."), how = $"Beckon: tap {c.firstName}, then {o.firstName}.", granted = (_, e) => Mine(e) && Has(e, me) && Has(e, id) && (e.type == SimEventType.Meeting || e.type == SimEventType.Friendship || e.type == SimEventType.Courtship) };
+                    return new Wish { other = id, points = 150, power = PowerType.Distract, text = One(s, $"I never know how to start talking to {o.firstName}.", $"I wonder what {o.firstName} is really like."), how = $"Light: put your finger beside {c.firstName}, lead them to {o.firstName}, and let go.", granted = (_, e) => Mine(e) && Has(e, me) && Has(e, id) && (e.type == SimEventType.Meeting || e.type == SimEventType.Friendship || e.type == SimEventType.Courtship) };
                 }
                 case 4:
                 {
                     var t = Toy(w, PropType.ChapelBell);
                     if (t == null) return null;
-                    return new Wish { points = 150, toyId = t.id, power = PowerType.Nudge, text = One(s, "The bell once rang by itself, you know. Nobody believes me.", "Something ought to happen at the chapel for once."), how = "Nudge the bell rope at the chapel.", granted = (_, e) => Mine(e) && e.look == Look.Bell };
+                    return new Wish { points = 150, toyId = t.id, power = PowerType.Nudge, text = One(s, "The bell once rang by itself, you know. Nobody believes me.", "Something ought to happen at the chapel for once."), how = "Pull the bell rope at the chapel.", granted = (_, e) => Mine(e) && e.look == Look.Bell };
                 }
                 case 5:
-                    return new Wish { points = 220, text = One(s, "I dreamed that three people fell over at once.", "They say misfortunes come in threes. I have never seen it."), how = "Bowl over three people with one prank. Wait until a gold number is high.", granted = (_, e) => Mine(e) && e.type == SimEventType.Strike };
+                    return new Wish { points = 220, text = One(s, "I dreamed that three people fell over at once.", "They say misfortunes come in threes. I have never seen it."), how = "Bowl over three people with one push. A pebble keeps rolling, and so does a barrel.", granted = (_, e) => Mine(e) && e.type == SimEventType.Strike };
                 case 6:
                 {
                     if (!score.Charged) return null;
@@ -156,13 +156,13 @@ namespace GOA.Game
                 case 7:
                 {
                     int me = c.id;
-                    return new Wish { points = 160, power = PowerType.Drop, text = One(s, "If only something would fall out of the sky for me.", "I have been waiting for a sign from above."), how = $"Drop: tap {c.Name}. The crow will do the rest.", granted = (_, e) => Mine(e) && Has(e, me) && e.look == Look.Bonk };
+                    return new Wish { points = 160, power = PowerType.Drop, text = One(s, "If only something would fall out of the sky for me.", "I have been waiting for a sign from above."), how = $"Throw something at {c.firstName}'s head, or let the crow drop something on it.", granted = (_, e) => Mine(e) && Has(e, me) && e.look == Look.Bonk };
                 }
                 default:
                 {
                     var t = Toy(w, PropType.Laundry);
                     if (t == null) return null;
-                    return new Wish { points = 160, toyId = t.id, power = PowerType.Nudge, text = One(s, "This village could use a ghost.", "I would give a week's bread to see a real ghost."), how = "Nudge the washing line when somebody is close by.", granted = (_, e) => Mine(e) && e.look == Look.Sheet };
+                    return new Wish { points = 160, toyId = t.id, power = PowerType.Nudge, text = One(s, "This village could use a ghost.", "I would give a week's bread to see a real ghost."), how = "Pull a bedsheet off the line, and let go over somebody's head.", granted = (_, e) => Mine(e) && e.look == Look.Sheet };
                 }
             }
         }

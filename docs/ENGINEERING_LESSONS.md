@@ -14,6 +14,10 @@ Rules this project has already paid for. Each one came from a real bug; follow t
 - Someone interrupted outdoors must stay outdoors: give them an open node, never a door or a hall.
 - Every place where something can go wrong for somebody goes through one function (`Tumble`), so that dominoes, laughter
   and score work the same everywhere.
+- Somebody who has been knocked over gets up right beside what did it. Whatever lies about and trips people has to know whom
+  it has had already (`HasFound`, `Happening.hit`), or one small pebble keeps the same person busy until the evening, and the
+  score climbs by itself. Tests that ask whether somebody falls never notice. Ask how often the same person falls, too, and
+  whether everybody gets up again.
 - A number shown to the player is a promise. Work it out with the same reckoning the thing itself uses, for the moment it
   will happen, not by counting who stands near now. `EveryToyDoesWhatItsNumberPromises` measures it.
 - A power that has been paid for does something. Measure how often: one beckon in four led nowhere, because the walk was
@@ -55,6 +59,39 @@ Rules this project has already paid for. Each one came from a real bug; follow t
   remembered in the next world and crashed it, and a speed to go back to made a new village race.
 - What has been announced stays announced (`Timeline.ResultSeen`). A check that runs twice a second brought the results of
   a challenge back as often as they were closed.
+
+## Playing
+- The player's own hand does the work. Every time something new had to be easy, it became one more thing to tap, and in the
+  end the village played itself while somebody tapped numbers. Before anything gets a button or a number over it, ask what
+  a finger would do with it: push, pull, throw, lead, draw. "Tap it and watch" is the last choice, not the first.
+- Count what the player does, not only what happens. More people, more events and more points made it look livelier and
+  left less to do.
+- One complaint stands for its whole class. The one behind this chapter named a pebble, and it was not about the pebble:
+  list everything that is worked the same way, and change all of it.
+- Whoever holds something is playing, not reading. Cards, rings, numbers and swoops of the camera wait until the hand is
+  empty (`Hand.Busy`), and an open card goes away as soon as something is taken.
+- What follows a finger answers at once and keeps up. What the village makes of it may come a little later.
+- Try everything that can be held in every state it can be in: in its place, half taken, brought down by something else, and
+  with another thing thrown at it. Whatever ignores the finger in one of them feels broken in all of them.
+- Everything that can be held is told apart by looking and by trying, not by a ring round it. Now and then something the
+  player has never held catches the light, and that is all (`Hand.Glint`).
+- A thumb hides what it holds and never aims well: hold things a little above it, show where they would come down, and help
+  the throw.
+- A gesture has to work again and again without waiting. Whatever makes sense only once in ten minutes is a button.
+- What the finger is on in the picture is what it means. The ground under it lies behind whatever stands there: a push at
+  somebody's picture went past them, and a lantern held before a porch jumped onto the roof. Follow the look from the
+  camera, and ask people and houses first.
+- What is held never leaves the finger: not beside a house, not over one, not at the edge of the picture.
+- A finger is quicker than what it holds. Try every way in one swipe, too, and not only slowly: a pebble was still at the
+  wall when the finger had long passed the house, and stayed there. The same goes for whatever follows a finger on foot, and
+  for places where nothing is drawn but something is in the way: between two market stalls, or on a building site.
+- Near the edge the village moves along, but only once the finger goes that way. Somebody who takes hold of something that
+  happens to lie at the edge mostly wants to come away from there, and the first pebble of all lies at the edge.
+- A finger that has been lifted points at nothing. Marks under a pointer (a ring, a highlight) are for the mouse only.
+- Play the first minutes with a clumsy finger, too: miss, let go halfway, take the wrong thing, only tap, do nothing. A step
+  that waits for one thing to happen gets stuck on everything else that can happen instead.
+- A camera that goes to where it matters asks first whether the player can see that place already. If they can, it stays.
+- One page at a time. A second one right behind the first is closed without being read.
 
 ## Interface
 - Everything that pops up at the bottom goes into the one stack. Two pop-ups with places of their own will overlap one day.
@@ -114,6 +151,9 @@ Rules this project has already paid for. Each one came from a real bug; follow t
   graphics programs and hides 5 to 10 seconds, and every new player is a first visit.
 - Every question to the graphics chip can stop whoever asks. Long preparations go into a worker, and "is it done?" comes
   before "what came of it?".
+- A page on which a finger stays down for seconds says so: `user-select: none`, `-webkit-touch-callout: none` and
+  `touch-action: none` on the whole page, or a phone brings up its magnifying glass, a menu or its own scrolling in the middle
+  of a throw. Fields to type in keep `user-select: text`, because Safari lets nobody type there otherwise.
 - Files that keep their names from one release to the next need a stamp in their address, or a returning visitor gets old and
   new ones mixed for as long as the browser keeps them.
 - "Shown" is not "smooth". Look at the long tasks of the first half minute too: the music was computed one tune at a time and
@@ -140,6 +180,10 @@ Rules this project has already paid for. Each one came from a real bug; follow t
   whole flock for a picture.
 - Look at everything new with the settings a phone starts with, too. The new meadow was finished
   for a week before anybody noticed that phones did not draw it.
+- What multiplies while somebody plays (icons over heads, people, shadows under them) must not need a bigger graphics program
+  each time. In a computer's browser Unity makes a new one for every 32 more of a kind, and the picture stood still for half a
+  second just when a whole crowd fell over; phones have one size for all. Count the programs after playing, not only after
+  loading: the page can get ready only what its list knows (`sizes` in `tools/web/finish.mjs`).
 
 ## Unity
 - This project enters play mode without reloading its code: `[InitializeOnLoadMethod]` does not run again, and static
@@ -163,5 +207,6 @@ Rules this project has already paid for. Each one came from a real bug; follow t
   is a fault nobody has found yet.
 - If Windows' app protection blocks one of Unity's own tools (error 4551), its online check failed: wait and start the
   same build again. Leave the protection on, and never rename or copy a tool to get around it.
-- One Unity at a time, and only when there is room (`when_room.sh`); change no project files while it runs.
+- One Unity at a time, and only when there is room; change no project files while it runs. Another project's editor counts,
+  too: two of them once used up all the memory there was. Tell them apart by their `-projectPath`, not by their version.
 - Before a release, continue an old saved world in the browser: a fresh one never shows what old saves do.

@@ -32,6 +32,21 @@ namespace GOA.Tests
             return pred(w);
         }
 
+        /// <summary>The light is put down beside somebody, leads them to somebody else, and goes out there.</summary>
+        /// <returns>What it all goes back to. -1: they didn't get there.</returns>
+        public static int LightLeads(World w, Citizen c, Citizen to)
+        {
+            var light = w.Apply(PlayerInput.DistractCitizen(c.id));
+            if (!light.ok) return -1;
+            for (int i = 0; i < 40 && w.CanLead(c) && Vec2.Distance(w.PositionNow(c), w.PositionNow(to)) > 4; i++)
+            {
+                var way = w.PositionNow(to) - w.PositionNow(c);
+                w.Apply(PlayerInput.Hand(HandStep.Lead, c.id, way.Length > 40 ? w.PositionNow(c) + way.Normalized * 40 : w.PositionNow(to)));
+                w.AdvanceTo(w.Time + 90);
+            }
+            return w.Apply(PlayerInput.Hand(HandStep.Bring, c.id, w.PositionNow(to), default, to.id)).ok ? light.eventId : -1;
+        }
+
         public static int CountType(World w, SimEventType t)
         {
             int n = 0;

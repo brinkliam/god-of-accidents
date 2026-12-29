@@ -63,6 +63,15 @@ namespace GOA.Tests
             Assert.IsFalse(w.Props.Any(p => World.IsToy(p.type)));
         }
 
+        [Test, Timeout(600000)]
+        public void VillagesFromBeforeThereWereHandsLiveExactlyAsTheyDid()
+        {
+            // the same for the edition with the toys in it, measured before anything could be taken hold of
+            var w = new World(2026, ScenarioDef.Sandbox, 2);
+            w.AdvanceTo(World.StartTime + SimTime.Year);
+            Assert.AreEqual(16454513357041112891UL, w.StateHash());
+        }
+
         [Test]
         public void AnOldSaveGetsTheToysAndCanStillBeLivedAgain()
         {
@@ -460,6 +469,14 @@ namespace GOA.Tests
         static bool Grant(World w, Wish wish)
         {
             PlayerInput act;
+            if (wish.power == PowerType.Distract)
+            {
+                var led = Copy(w); led.Energy = 8; int from = led.Ledger.Count;
+                if (LightLeads(led, led.GetCitizen(wish.wisher), led.GetCitizen(wish.other)) < 0) return false;
+                led.AdvanceTo(led.Time + 60 * SimTime.Minute);
+                for (int i = from; i < led.Ledger.Count; i++) if (wish.granted(led, led.Ledger.Events[i])) return true;
+                return false;
+            }
             if (wish.toyId >= 0) act = PlayerInput.Nudge(wish.toyId, w.GetProp(wish.toyId).pos);
             else if (wish.power == PowerType.Drop) { int id = wish.other >= 0 ? wish.other : wish.wisher; act = PlayerInput.DropOn(id, w.PositionNow(w.GetCitizen(id))); }
             else if (wish.power == PowerType.Beckon) act = PlayerInput.BeckonTo(wish.wisher, wish.other);

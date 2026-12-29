@@ -2,7 +2,7 @@ using System;
 
 namespace GOA.Sim
 {
-    public enum InputKind { Power = 0, EnergyGrant = 1, Upgrade = 2 }
+    public enum InputKind { Power = 0, EnergyGrant = 1, Upgrade = 2, Hand = 3 }
 
     /// <summary>A single player input. A world is exactly (seed, scenario, ordered inputs).</summary>
     [Serializable]
@@ -12,7 +12,7 @@ namespace GOA.Sim
         public InputKind kind;
         public PowerType power;
         public int targetId = -1;
-        public int targetId2 = -1;   // Beckon: the villager they are called over to
+        public int targetId2 = -1;   // Beckon: the villager they are called over to. Hand: who or what the thing runs into
         public float x, z, dx, dz;
         public float amount;
 
@@ -25,10 +25,14 @@ namespace GOA.Sim
         public static PlayerInput DropAt(Vec2 pos) => new PlayerInput { power = PowerType.Drop, x = pos.x, z = pos.z };
         /// <summary>The crow aims for somebody's head.</summary>
         public static PlayerInput DropOn(int citizenId, Vec2 pos) => new PlayerInput { power = PowerType.Drop, targetId = citizenId, x = pos.x, z = pos.z };
-        public static PlayerInput Miracle(PowerType power, Vec2 at) => new PlayerInput { power = power, x = at.x, z = at.z };
+        /// <param name="led">The finger stays down, and it goes where the finger goes (see HandStep.Steer).</param>
+        public static PlayerInput Miracle(PowerType power, Vec2 at, bool led = false) => new PlayerInput { power = power, x = at.x, z = at.z, amount = led ? 1 : 0 };
         /// <summary>From here on this world lives by a newer edition of the rules.</summary>
         public static PlayerInput Upgrade(int rules) => new PlayerInput { kind = InputKind.Upgrade, amount = rules };
         public static PlayerInput Grant(float amount) => new PlayerInput { kind = InputKind.EnergyGrant, amount = amount };
+        /// <summary>Something in the player's own hand (World.Hand.cs): which thing, what became of it, where, how fast, and with whom.</summary>
+        public static PlayerInput Hand(HandStep step, int id, Vec2 at, Vec2 speed = default, int other = -1)
+            => new PlayerInput { kind = InputKind.Hand, power = PowerType.Nudge, amount = (int)step, targetId = id, targetId2 = other, x = at.x, z = at.z, dx = speed.x, dz = speed.z };
     }
 
     public struct PowerResult
@@ -57,6 +61,7 @@ namespace GOA.Sim
 
         public PowerResult Validate(PlayerInput input)
         {
+            if (input.kind == InputKind.Hand) return ValidateHand(input);
             if (input.kind != InputKind.Power) return new PowerResult { ok = true };
             if (!IsUnlocked(input.power)) return PowerResult.Fail("That power has not awakened yet.");
             if (Scenario.maxInterventions > 0 && InterventionCount >= Scenario.maxInterventions)
@@ -134,6 +139,7 @@ namespace GOA.Sim
                 return new PowerResult { ok = true, eventId = -1, message = $"+{input.amount:0} divine energy" };
             }
             if (input.kind == InputKind.Upgrade) { UpgradeTo((int)input.amount); return new PowerResult { ok = true, eventId = -1, message = "" }; }
+            if (input.kind == InputKind.Hand) return DoHand(input);
             Energy -= CostOf(input.power);
             InterventionCount++;
             SimEvent e;
@@ -165,23 +171,13 @@ namespace GOA.Sim
                 double h = SimTime.HourOfDay(Time);
                 bool lit = h >= 18 || h < 1;
                 var e = Intervention(PowerType.Nudge, "You nudged the tavern lantern", lit ? "The lit lantern swings, slips its hook, and falls." : "The cold lantern drops from its hook.", p.pos);
-                p.state = 1;
-                PropVersion[p.id]++;
-                var fall = Record(SimEventType.LanternFall, lit ? "A burning lantern falls" : "A lantern clatters to the porch",
-                    lit ? "Oil spills across the boards of the Crooked Kettle's porch, burning." : "It dents. Nobody minds much.", lit ? 2 : 0, C(e.id), null, p.pos);
-                if (lit) Schedule(Time + 4 * SimTime.Minute, TaskKind.LanternIgnite, p.id, fall.id);
-                else p.state = 2;
+                LanternFalls(p, e.id);
                 return e;
             }
             if (p.type == PropType.Cart)
             {
                 var e = Intervention(PowerType.Nudge, "You nudged the wheel chock", "The chock slides out from under the hay cart's wheel.", p.pos);
-                p.state = 1;
-                PropVersion[p.id]++;
-                var roll = Record(SimEventType.CartRoll, "The hay cart rolls loose!", "It gathers speed down the chapel lane toward the green.", 2, C(e.id), null, p.pos);
-                Cart = new CartRoll { from = p.pos, to = VillageLayout.CartEnd, start = Time, end = Time + (Mischief ? 11 : 3) * SimTime.Minute, causeEventId = roll.id }; // slow enough to watch
-                _cartHits.Clear();
-                Schedule(Time + 15, TaskKind.CartStep);
+                CartGoes(p, e.id);
                 return e;
             }
             var to = new Vec2(input.x, input.z);
@@ -189,11 +185,36 @@ namespace GOA.Sim
             var ev = Intervention(PowerType.Nudge, $"You nudged {what}", $"{Capital(what)} rolls {Vec2.Distance(p.pos, to):0.0} paces {Compass(to - p.pos)}.", to);
             p.pos = to;
             p.causeEventId = ev.id;
+            p.state = 0;
             PropVersion[p.id]++;
             RecheckTravellers();
-            if (Mischief && p.type == PropType.Pebble && StandingNear(to, 1.2f) is Citizen there)   // right under somebody's foot
-                Schedule(Time + 50, TaskKind.Encounter, there.id, (p.id << 10) | (PropVersion[p.id] & 1023), there.activitySerial);
+            UnderTheFootOf(p, to);
             return ev;
+        }
+
+        SimEvent LanternFalls(Prop p, int cause)
+        {
+            double h = SimTime.HourOfDay(Time);
+            bool lit = h >= 18 || h < 1;
+            p.state = 1;
+            PropVersion[p.id]++;
+            var fall = Record(SimEventType.LanternFall, lit ? "A burning lantern falls" : "A lantern clatters to the porch",
+                lit ? "Oil spills across the boards of the Crooked Kettle's porch, burning." : "It dents. Nobody minds much.", lit ? 2 : 0, C(cause), null, p.pos);
+            if (lit) Schedule(Time + 4 * SimTime.Minute, TaskKind.LanternIgnite, p.id, fall.id);
+            else p.state = 2;
+            return fall;
+        }
+
+        /// <summary>The chock is out: down the chapel lane it goes.</summary>
+        SimEvent CartGoes(Prop p, int cause)
+        {
+            p.state = 1;
+            PropVersion[p.id]++;
+            var roll = Record(SimEventType.CartRoll, "The hay cart rolls loose!", "It gathers speed down the chapel lane toward the green.", 2, C(cause), null, p.pos);
+            Cart = new CartRoll { from = p.pos, to = VillageLayout.CartEnd, start = Time, end = Time + (Mischief ? 11 : 3) * SimTime.Minute, causeEventId = roll.id }; // slow enough to watch
+            _cartHits.Clear();
+            Schedule(Time + 15, TaskKind.CartStep);
+            return roll;
         }
 
         SimEvent DoGust(PlayerInput input)
@@ -204,10 +225,11 @@ namespace GOA.Sim
             Gust = new WindGust { origin = origin, dir = dir, strength = 1f, start = Time, end = Time + 90 * SimTime.Minute, causeEventId = e.id };
 
             // light things on the ground are carried downwind
-            bool moved = false;
+            // (in a free village they roll before the player's eyes, and come to rest by hand: see World.Hand.cs)
+            bool moved = false, seen = Mischief && input.amount > 0;
             foreach (var p in Props)
             {
-                if (!p.active || p.type != PropType.GroundItem) continue;
+                if (seen || !p.active || p.type != PropType.GroundItem || p.state == OnItsWay) continue;
                 if (Vec2.Distance(p.pos, origin) > 25f) continue;
                 var to = p.pos + dir * 4f;
                 if (VillageLayout.DistanceToRiver(to) < VillageLayout.RiverHalfWidth) continue;
@@ -288,6 +310,12 @@ namespace GOA.Sim
             Schedule(Time + 30, TaskKind.BeckonCheck, aId, bId, cause);
         }
 
+        /// <summary>How long what the crow drops from right overhead takes to come down.</summary>
+        public const long Overhead = 48;
+
+        /// <summary>What the crow would bring if it were called now.</summary>
+        public ItemType CrowHas => NestProp() is Prop nest && nest.hoard != null && nest.hoard.Count > 0 ? nest.hoard[0] : ItemType.Feather;
+
         SimEvent DoDrop(PlayerInput input)
         {
             var to = new Vec2(input.x, input.z);
@@ -295,8 +323,11 @@ namespace GOA.Sim
             ItemType item = ItemType.Feather;
             if (nest != null && nest.hoard != null && nest.hoard.Count > 0) { item = nest.hoard[0]; nest.hoard.RemoveAt(0); }
             var e = Intervention(PowerType.Drop, "You sent the crow aloft", $"The crow leaves the old oak with something glinting in its beak.", to);
-            Birds.Add(new BirdFlight { from = VillageLayout.OakPos, to = to, start = Time, end = Time + 4 * SimTime.Minute, item = item, causeEventId = e.id, targetId = input.targetId });
-            Schedule(Time + 4 * SimTime.Minute, TaskKind.BirdArrive, Birds.Count - 1);
+            // the player may have flown it there already: then it only has to let go
+            bool overhead = Mischief && input.amount > 0;
+            long flight = overhead ? Overhead : 4 * SimTime.Minute;
+            Birds.Add(new BirdFlight { from = overhead ? to : VillageLayout.OakPos, to = to, start = Time, end = Time + flight, item = item, causeEventId = e.id, targetId = input.targetId });
+            Schedule(Time + flight, TaskKind.BirdArrive, Birds.Count - 1);
             return e;
         }
 

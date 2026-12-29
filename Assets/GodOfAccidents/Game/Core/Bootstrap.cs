@@ -101,6 +101,13 @@ namespace GOA.Game
             pc.Session = Session; pc.Rig = Rig; pc.View = View;
             pc.Init();
 
+            var hand = new GameObject("Hand").AddComponent<Hand>();
+            hand.Session = Session; hand.Rig = Rig; hand.View = View; hand.Powers = pc; hand.Audio = audio;
+            pc.Hand = Session.Hand = hand;
+            hand.OnTaken += Session.Took;
+            View.Loose = hand.BodyOf; View.DrawLoose = hand.Draw;
+            ToyView.Dong = (p, hard) => audio.At("dong", p, 0.3f + 0.6f * hard, 0.01f);
+
             var uiGo = new GameObject("UI");
             UI = uiGo.AddComponent<UIRoot>();
             var ps = Resources.Load<PanelSettings>("UI/GOA_PanelSettings");

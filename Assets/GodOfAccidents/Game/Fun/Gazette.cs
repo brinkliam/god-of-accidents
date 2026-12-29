@@ -148,14 +148,20 @@ namespace GOA.Game
                     Say("gust", n > 1 ? $"WIND KNOCKS DOWN {Down}" : One(id, "HATS OFF, SAYS WIND", "A FRESH BREEZE, WE THINK"), n > 0 ? $"{who} {(plural ? "were" : "was")} blown over on a perfectly calm day. {Blame(id)}" : "Several hats are still at large. " + Blame(id));
                     return;
                 case PowerType.Beckon: Say("beckon", One(id, "STRANGERS TALK, SHOCKING BOTH", "\"I JUST FELT LIKE WALKING OVER\""), "Neither can say who started it. They got on rather well."); return;
+                case PowerType.Distract when b != null && (b.type == SimEventType.Meeting || b.type == SimEventType.Friendship):
+                    Say("beckon", One(id, "FOLLOWED A LIGHT, FOUND A FRIEND", "LIGHT GOES OUT, TALK GOES ON"), "It went out just as they arrived, both of them say. They got on rather well."); return;
                 case PowerType.Distract: Say("distract", One(id, "VILLAGER STARES AT NOTHING, SEES EVERYTHING", "SOMETHING SHINY SEEN"), n > 0 ? $"{who} found the ground without looking for it." : "It was gone before anybody else could look."); if (n > 0) s.head = "EYES UP, FACE DOWN"; return;
                 case PowerType.Drop: Say("drop", One(id, "CROW DELIVERS", "BIRD DROPS SOMETHING, ON PURPOSE"), n > 0 ? $"{who} found it first, with a foot. {Blame(id)}" : "The crow gave no address. " + Blame(id)); return;
             }
 
-            var toy = Today.ToyAt(w, s.act);
-            if (toy != null)
-                switch (toy.type)
+            var thing = World.HeldIn(s.act) ?? Today.ToyAt(w, s.act)?.type;
+            if (thing != null)
+                switch (thing)
                 {
+                    case PropType.Pebble when n > 1: Say("nudge", One(id, $"ONE PEBBLE, {Down} BRUISES", $"PEBBLE BOWLS {Down}"), $"{who} never saw it coming, though it had not moved in years. {Blame(id)}"); return;
+                    case PropType.GroundItem when n > 0: Say("drop", One(id, "IT CAME OUT OF NOWHERE", "LOST PROPERTY FINDS SOMEBODY"), $"{who} found it first, with a hat. The owner has not come forward."); return;
+                    case PropType.Cart: Say("cart", n > 1 ? $"HAY CART TAKES {Down}" : "HAY CART LEAVES WITHOUT DRIVER", n > 0 ? $"{who} got out of the way too late. {Blame(id)}" : "It crossed the green at speed and greeted nobody. " + Blame(id)); return;
+                    case PropType.Lantern: Say("flame", b != null && b.type == SimEventType.FireStarted ? "LANTERN LEAVES HOOK, STARTS FIRE" : "LANTERN LEAVES HOOK", n > 0 ? $"{who} saw the light, and then a good many more. {Blame(id)}" : "Nobody was holding it, says everybody. " + Blame(id)); return;
                     case PropType.Barrels:
                         if (n == 0) Say("barrel", "BARRELS GO FOR A WALK", "They rolled the length of the lane and met nobody. \"A pity,\" says the cooper, and then: \"I mean, good.\"");
                         else Say("barrel", n > 3 ? $"BARRELS FLOOR {Down}" : "RUNAWAY BARRELS", $"{who} went down like skittles. The cooper swears they were wedged. {Blame(id)}");

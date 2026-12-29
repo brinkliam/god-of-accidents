@@ -34,6 +34,10 @@ namespace GOA.Sim
 
         public static float DistanceToRiver(Vec2 p) => Math.Abs(p.x - RiverX(p.z));
 
+        /// <summary>The stone bridge that carries the east road over the river: half of its length and of its width.</summary>
+        public const float BridgeHalfLength = RiverHalfWidth + 3f, BridgeHalfWidth = 1.7f;
+        public static bool OnBridge(Vec2 p) => Math.Abs(p.z) <= BridgeHalfWidth && Math.Abs(p.x - RiverX(0)) <= BridgeHalfLength;
+
         public static readonly FieldRect[] Fields =
         {
             new FieldRect(-30, -52, 30, 22, 0.05f),

@@ -269,7 +269,7 @@ namespace GOA.Sim
             if (b.type == BuildingType.Well)
             {
                 WellBroken = false;
-                foreach (var p in Props) if (p.type == PropType.Cart) { p.pos = p.originalPos; p.state = 0; PropVersion[p.id]++; }
+                foreach (var p in Props) if (p.type == PropType.Cart) { p.pos = p.originalPos; p.state = 0; PropVersion[p.id]++; if (Mischief && Cart != null && Cart.done) Cart = null; }
             }
             if (b.type == BuildingType.Mill) foreach (var c in Citizens) if (c.IsActive && c.occupation == Occupation.Miller) AssignWorkNode(c);
         }
@@ -342,12 +342,15 @@ namespace GOA.Sim
         {
             var lantern = Props[propId];
             if (lantern.state != 1) return;
-            var tavern = FirstBuilding(BuildingType.Tavern);
+            // it hangs at the tavern, but it need not come down there
+            bool atHome = Vec2.Distance(lantern.pos, lantern.originalPos) < 0.1f;
+            var tavern = atHome ? FirstBuilding(BuildingType.Tavern) : NextTo(lantern.pos, 3.2f);
+            if (tavern == null) { lantern.state = 2; return; }   // it burns itself out in the grass
             Citizen stamper = null; float best = float.MaxValue;
             foreach (var c in Citizens)
             {
                 if (!c.IsActive || c.activity == null || c.activity.kind == ActivityKind.Sleep || c.activity.kind == ActivityKind.OffMap) continue;
-                bool inTavern = c.activity.nodeId == Nav["Tavern"] && c.activity.kind != ActivityKind.Travel;
+                bool inTavern = c.activity.nodeId == (atHome ? Nav["Tavern"] : tavern.nodeId) && c.activity.kind != ActivityKind.Travel;
                 float d = Vec2.Distance(PositionNow(c), lantern.pos);
                 if (!inTavern && (d > 9f || IsIndoors(c))) continue;
                 double react = c.Has(Trait.Brave) ? 0.9 : c.Has(Trait.Timid) ? 0.25 : 0.55;
@@ -359,14 +362,35 @@ namespace GOA.Sim
             {
                 stamper.fame += 2;
                 var h = Record(SimEventType.Heroism, $"{stamper.Name} stamps out the lantern fire",
-                    $"{stamper.Name} smothers the burning oil before it reaches the thatch of the Crooked Kettle.", 2, C(fallEvent), C(stamper.id), lantern.pos);
-                Remember(stamper, "Stamped out a fire at the tavern", h.id);
+                    $"{stamper.Name} smothers the burning oil before it reaches the thatch of {(atHome ? "the Crooked Kettle" : tavern.name)}.", 2, C(fallEvent), C(stamper.id), lantern.pos);
+                Remember(stamper, atHome ? "Stamped out a fire at the tavern" : $"Stamped out a fire at {tavern.name}", h.id);
                 ScheduleToast(stamper, h.id);
                 lantern.state = 2; // smashed, out
                 return;
             }
             lantern.state = 2;
-            StartFire(tavern, C(fallEvent), "Burning oil from the fallen lantern creeps into the tavern's thatch.");
+            StartFire(tavern, C(fallEvent), atHome ? "Burning oil from the fallen lantern creeps into the tavern's thatch." : $"Burning oil from the tavern lantern creeps up the wall of {tavern.name}.");
+        }
+
+        /// <summary>The building whose wall is closest to a spot, if there is one that near and it can burn.</summary>
+        Building NextTo(Vec2 at, float within)
+        {
+            Building best = null;
+            foreach (var b in Buildings)
+            {
+                if (!IsFlammable(b)) continue;
+                float d = WallDistance(b, at);
+                if (d < within) { within = d; best = b; }
+            }
+            return best;
+        }
+
+        /// <summary>From a spot to the nearest wall of a building (nothing for a spot inside).</summary>
+        public static float WallDistance(Building b, Vec2 at)
+        {
+            float cs = (float)Math.Cos(b.rotation), sn = (float)Math.Sin(b.rotation), dx = at.x - b.pos.x, dz = at.z - b.pos.z;
+            float x = Math.Max(0, Math.Abs(dx * cs + dz * sn) - b.size.x / 2), z = Math.Max(0, Math.Abs(-dx * sn + dz * cs) - b.size.z / 2);
+            return (float)Math.Sqrt(x * x + z * z);
         }
 
         // ------------------------------------------------------------------ the runaway cart
@@ -423,8 +447,7 @@ namespace GOA.Sim
                 }
                 else if (Mischief && CanFall(c) && !Rand.Chance(0.15, Seed, c.id, Time, 0, (int)Salt.Hit))
                 {
-                    var e = Tumble(c, Cart.causeEventId, Look.Fly, Words(c.id, $"The hay cart sends {c.Name} flying", $"{c.Name} goes over the top of the hay cart", $"{c.Name} meets the hay cart"),
-                        Words(c.id + 1, "They land in the hay that fell off it.", "They will insist they jumped.", "There is hay everywhere."));
+                    var e = Tumble(c, Cart.causeEventId, Look.Fly, MetByCart(c), Words(c.id + 1, UnderHay));
                     CountToppled(PrankOf(e), e);
                 }
                 else
@@ -443,18 +466,21 @@ namespace GOA.Sim
                 cartProp.pos = Cart.to;
                 PropVersion[cartProp.id]++;
                 var well = FirstBuilding(BuildingType.Well);
-                if (well != null && well.Complete)
-                {
-                    var e = Record(SimEventType.WellBroken, "The cart smashes into the Old Well",
-                        "The windlass splinters and stones tumble into the shaft. The village must carry water from the river.", 2,
-                        C(Cart.causeEventId), null, well.pos, false);
-                    WellBroken = true;
-                    WellBrokenEventId = e.id;
-                    QueueConstruction(well, e.id, true);
-                }
+                if (well != null && well.Complete) WellBreaks(well, Cart.causeEventId);
                 return;
             }
             Schedule(Time + 15, TaskKind.CartStep);
+        }
+
+        SimEvent WellBreaks(Building well, int cause)
+        {
+            var e = Record(SimEventType.WellBroken, "The cart smashes into the Old Well",
+                "The windlass splinters and stones tumble into the shaft. The village must carry water from the river.", 2,
+                C(cause), null, well.pos, false);
+            WellBroken = true;
+            WellBrokenEventId = e.id;
+            QueueConstruction(well, e.id, true);
+            return e;
         }
 
         // ------------------------------------------------------------------ the crow

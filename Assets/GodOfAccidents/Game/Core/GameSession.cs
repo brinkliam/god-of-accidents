@@ -21,6 +21,7 @@ namespace GOA.Game
         public WorldView View;
         public CameraRig Rig;
         public ServicesHub Services;
+        public Hand Hand;
         public readonly ScoreKeeper Score = new ScoreKeeper();
         public readonly WishBook Wishes = new WishBook();
         public SessionMode Mode { get; private set; } = SessionMode.Menu;
@@ -164,6 +165,7 @@ namespace GOA.Game
             Wishes.Clear();
             Photo.Clear();
             FirstPrank = -1;
+            HoldsBreath = FirstPush = false;
             _replayWorld = null;
             _guideDay = -1;
             _nightUntil = 0;
@@ -379,6 +381,47 @@ namespace GOA.Game
 
         public void TogglePause() => SetSpeed(SpeedIndex == 0 ? Math.Max(1, _speedBeforeModal) : 0);
 
+        // ------------------------------------------------------------------ the player's own hand
+
+        /// <summary>
+        /// The very first throw: what will happen has been tried out beforehand, so the village holds its breath until
+        /// something has hit somebody.
+        /// </summary>
+        public bool HoldsBreath;
+        /// <summary>The very first push may be a clumsy one: it finds what it is meant for.</summary>
+        public bool FirstPush;
+
+        /// <summary>
+        /// What the hand does is told to the village here, without the fanfare of a power: it happens many times a minute, and
+        /// the player sees for themself how it went.
+        /// </summary>
+        public PowerResult Handle(PlayerInput input)
+        {
+            if (Mode != SessionMode.Playing || Busy || Timeline == null) return PowerResult.Fail("Not now.");
+            var r = Timeline.Act(input);
+            var step = (HandStep)(int)input.amount;
+            if (r.ok && HoldsBreath && (step == HandStep.Person || step == HandStep.Thing)) { HoldsBreath = false; SpeedIndex = 1; View.Wake(); }
+            return r;
+        }
+
+        /// <summary>The player has got hold of something: whoever paused the village wants to see what happens.</summary>
+        public void Took(Prop _) { if (SpeedIndex == 0 && !HoldsBreath) SetSpeed(1); Services.Ads.NotifyGameplay(); }
+
+        /// <summary>As long as something is in the hand or in the air, time goes by at a speed at which one can follow it.</summary>
+        public void AtHand()
+        {
+            _nightUntil = 0;
+            SlowTo(1, 1.5f);
+            if (_speedRestore >= 0) _restoreAt = Time.unscaledTime + 1.5f;
+        }
+
+        /// <summary>How fast loose things move: slower for a moment after a blow, and not at all while the village stands still.</summary>
+        public float Slow => SpeedIndex == 0 && !HoldsBreath ? 0 : _slowMo > 0 && !GameSettings.ReduceMotion ? Mathf.Lerp(1f, 0.3f, Mathf.Clamp01(_slowMo / 0.35f)) : 1;
+
+        bool HandBusy => Hand != null && Hand.Busy;
+        /// <summary>Whoever has only just let go of something is about to reach for the next thing: the camera stays where it is.</summary>
+        bool HandsStill => Hand == null || !Hand.On || Hand.Idle > 2.5f;
+
         public void SetModal(bool on)
         {
             if (on == _modal) return;
@@ -422,7 +465,10 @@ namespace GOA.Game
             if (Mode == SessionMode.Replay) StepReplay();
             else AdvanceBudgeted(w);
 
-            View.ShowOpportunities = Mode == SessionMode.Playing && !_modal && GameSettings.Hints;
+            if (Hand != null) Hand.Tick(dt);
+            // (markers are for challenges, where one only nudges; in a free village the things themselves are there to be touched)
+            View.ByHand = Hand != null && Hand.On;
+            View.ShowOpportunities = Mode == SessionMode.Playing && !_modal && GameSettings.Hints && !View.ByHand;
             View.Tick(DisplayTime, dt, speed, Rig.Cam);
             View.Atmosphere.Tick(w, DisplayTime, dt, GameSettings.Quality == 0);
 
@@ -667,7 +713,7 @@ namespace GOA.Game
                 bool prank = toy != null && World.IsToy(toy.type);
                 if (miracle || prank) SlowTo(1, 9f);
                 if (prank) { var (at, hold, leash) = ActionCam.For(toy); Director.Begin(Rig, at, hold, leash); }
-                else if (miracle) Director.Begin(Rig, TerrainBuilder.Ground(new Vec2(input.x, input.z)), ActionCam.HoldFor(input.power), ActionCam.LeashFor(input.power), 6f);
+                else if (miracle && input.amount <= 0) Director.Begin(Rig, TerrainBuilder.Ground(new Vec2(input.x, input.z)), ActionCam.HoldFor(input.power), ActionCam.LeashFor(input.power), 6f);
                 if (input.power == PowerType.Tremor) Rig.Shake(2.6f, 1.3f);
                 else Rig.Shake(input.power == PowerType.Gust || miracle ? 0.9f : 0.4f, 0.3f);
                 Services.Ads.NotifyGameplay();
@@ -721,16 +767,21 @@ namespace GOA.Game
                 // only big moments, at least two links from your act (an ordinary Distract never triggers the bars)
                 // (a strike or a miracle happens where the player is already looking: no need to grab the camera)
                 bool dramatic = e.depth >= 2 && e.type != SimEventType.Strike && e.type != SimEventType.Miracle && (e.magnitude >= 3 || DramaticTypes.Contains(e.type));
-                if (dramatic && e.hasPos && GameSettings.Cinematics && !Director.On && Time.unscaledTime - _lastDrama > 20f && !Rig.UserMovedRecently)
+                if (dramatic && e.hasPos && GameSettings.Cinematics && !Director.On && !HandBusy && Time.unscaledTime - _lastDrama > 20f && !Rig.UserMovedRecently && HandsStill)
                 {
                     // the dramatic moment: a low swoop onto the consequence, in slow motion
                     _lastDrama = _lastCinematic = Time.unscaledTime;
                     SlowForMoment();
-                    _slowMo = 2.6f;
+                    // (somebody who plays with their own hands and sees it anyway doesn't want the village pulled from under them)
                     var at = TerrainBuilder.Ground(e.pos);
-                    var (yaw, pitch) = Rig.Clearest(at, 28, Rig.Yaw + 35f, 32f);   // from the side, but never onto a roof
-                    Rig.FocusOn(at, 28, GameSettings.ReduceMotion ? 0.01f : 1.3f, yaw, pitch);
-                    OnDrama?.Invoke(e);
+                    if (Hand != null && Hand.On && Rig.Sees(at)) _slowMo = 1.4f;
+                    else
+                    {
+                        _slowMo = 2.6f;
+                        var (yaw, pitch) = Rig.Clearest(at, 28, Rig.Yaw + 35f, 32f);   // from the side, but never onto a roof
+                        Rig.FocusOn(at, 28, GameSettings.ReduceMotion ? 0.01f : 1.3f, yaw, pitch);
+                        OnDrama?.Invoke(e);
+                    }
                 }
                 OnChainLink?.Invoke(e);
             }
@@ -738,7 +789,8 @@ namespace GOA.Game
             if (big && Mode == SessionMode.Playing)
             {
                 OnTurningPoint?.Invoke(e);
-                if (GameSettings.Cinematics && !Director.On && Time.unscaledTime - _lastCinematic > 6 && e.hasPos && !Rig.UserMovedRecently)
+                if (GameSettings.Cinematics && !Director.On && !HandBusy && Time.unscaledTime - _lastCinematic > 6 && e.hasPos && !Rig.UserMovedRecently && HandsStill
+                    && !(Hand != null && Hand.On && Rig.Sees(TerrainBuilder.Ground(e.pos))))
                 {
                     _lastCinematic = Time.unscaledTime;
                     SlowForMoment();
@@ -771,7 +823,7 @@ namespace GOA.Game
             // Breaks by themselves: the chain has ended, or has been left. (What led to a victory was always "recent", so that
             // these two moments, the best there are, used to be closed.)
             if (Mode == SessionMode.Menu || Mode == SessionMode.Results) return false;
-            if (Round != null || pc != null && pc.Captured) return true;
+            if (Round != null || HandBusy || pc != null && pc.Captured) return true;
             if (Time.unscaledTime - _lastCinematic < 8 || Score.Combo > 0) return true;
             var w = World;
             if (w == null) return false;
@@ -874,7 +926,7 @@ namespace GOA.Game
         /// <summary>The longest that play goes on without being kept. The paper, the pause menu and leaving keep it at once.</summary>
         const float SaveEvery = 20;
 
-        bool Calm => Score.Combo == 0 && _slowMo <= 0 && !Director.On;
+        bool Calm => Score.Combo == 0 && _slowMo <= 0 && !Director.On && !HandBusy;
         /// <summary>What there would be to save: nothing new while time stands still and nobody acts.</summary>
         (string, int, int, long, int) Now => (_place, ActiveIndex, Timelines.Count, Timeline.World.Time, Timeline.Inputs.Count);
         (string, int, int, long, int) _saved;
@@ -887,6 +939,7 @@ namespace GOA.Game
         /// <summary>The page or the app is being left, perhaps for good: keep everything, now.</summary>
         public void Leaving()
         {
+            if (Mode == SessionMode.Playing && !Busy && Hand != null) Hand.Settle();
             // Only what is new: a page forgotten in another tab must not write over what has been played since.
             if (Mode == SessionMode.Menu || !Keeping || Now == _saved) Profile.Save(); else Save();
         }

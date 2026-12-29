@@ -24,7 +24,8 @@ namespace GOA.Game
         readonly List<Moment> _moments = new List<Moment>();
         Moment _moment;              // the one on the screen
         VisualElement _momentCard;
-        float _momentUntil, _momentNext;
+        float _momentFrom, _momentUntil, _momentNext;
+        bool _armed;                 // a power is chosen, and waits for the finger
 
         /// <summary>
         /// Show a card at the next quiet moment. <paramref name="kind"/>: there is only one waiting of each kind, the newer one.
@@ -42,8 +43,10 @@ namespace GOA.Game
             _moments.RemoveAt(least);
         }
 
+        float _handsAt = -9;   // when the player last had something in hand
+
         /// <summary>Nothing else has the player's attention.</summary>
-        bool Calm => Playing && _modal.childCount == 0 && !_timelineOpen && !S.Busy && S.Score.Combo < 2 && _lesson == Lesson.None && _pick == null && _bars <= 0
+        bool Calm => Playing && Time.unscaledTime > _handsAt + 1.4f && _modal.childCount == 0 && !_timelineOpen && !S.Busy && S.Score.Combo < 2 && _lesson == Lesson.None && _pick == null && _bars <= 0
                      && !Reading && !S.SkippingNight && Time.unscaledTime > _runOverUntil;
 
         /// <summary>On a small screen the page about somebody needs the room of the cards.</summary>
@@ -52,9 +55,14 @@ namespace GOA.Game
         void TickMoments()
         {
             float now = Time.unscaledTime;
+            // (something is held, or still rolls, or is about to be done: a card would lie right over it)
+            bool armed = PC != null && PC.Active.HasValue;
+            if (armed && !_armed) SweepCards();
+            _armed = armed;
+            if (armed || S.Hand != null && S.Hand.Busy || PC != null && PC.Captured) _handsAt = now;
             if (_moment != null && (_momentCard == null || _momentCard.parent == null || now > _momentUntil)) { _moment = null; _momentCard = null; _momentNext = now + 0.6f; }
             // cards make room for the page about somebody and for the list of miracles
-            Show(_stack, _pick == null && !Reading && !_timelineOpen);
+            Show(_stack, _pick == null && !Reading && !_timelineOpen && !armed);
             for (int i = _moments.Count - 1; i >= 0; i--) if (now > _moments[i].stale) _moments.RemoveAt(i);
             if (_moment != null || _moments.Count == 0 || now < _momentNext || !Calm || HasCard(_stack)) return;
             Moment next = null;
@@ -62,7 +70,7 @@ namespace GOA.Game
             _moments.Remove(next);
             var card = next.show();
             if (card == null) return;
-            _moment = next; _momentCard = card; _momentUntil = now + next.seconds + 1f;
+            _moment = next; _momentCard = card; _momentFrom = now; _momentUntil = now + next.seconds + 1f;
         }
 
         /// <summary>The column at the bottom has a card in it that somebody opened by hand.</summary>
@@ -82,7 +90,16 @@ namespace GOA.Game
         /// <summary>The player has set something off: what was on the screen has been seen, and yesterday's news can go.</summary>
         void SweepCards()
         {
-            if (_moment != null && _moment.kind != "paper") _momentCard?.RemoveFromHierarchy();
+            if (_moment != null && _moment.kind != "paper" && _momentCard?.parent != null)
+            {
+                _momentCard.RemoveFromHierarchy();
+                // what nobody has had the time to read comes again
+                if (_moment.weight > Weight.Small && Time.unscaledTime - _momentFrom < 1.4f)
+                {
+                    if (_moment.kind == "rank") _rankShown = _rankBefore;
+                    Soon(_moment.kind, _moment.weight, _moment.seconds, 60f, _moment.show);
+                }
+            }
             _chainLayer.Clear();
             _moments.RemoveAll(m => m.weight <= Weight.Small);
         }

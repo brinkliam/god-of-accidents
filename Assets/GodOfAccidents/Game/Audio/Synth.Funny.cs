@@ -107,6 +107,49 @@ namespace GOA.Game
             Normalize(d, 0.62f); return Clip("thud", d);
         }
 
+        /// <summary>Something round on a hard lane: a rumble with a knock in it at every turn. How fast it goes is a matter of the pitch.</summary>
+        public static Sound Rolling()
+        {
+            const float Len = 1.5f;
+            var d = Noise(Len, 71); LowPass(d, 420); HighPass(d, 60);
+            var grit = Noise(Len, 72); HighPass(grit, 1400); LowPass(grit, 4200);
+            for (int i = 0; i < d.Length; i++)
+            {
+                float t = i / (float)Rate, turn = 0.62f + 0.38f * Mathf.Sin(t / Len * 2 * Mathf.PI * 9) + 0.18f * Mathf.Sin(t / Len * 2 * Mathf.PI * 23);
+                d[i] = (d[i] * 2.4f + grit[i] * 0.12f) * turn;
+            }
+            for (int k = 0; k < 9; k++)
+            {
+                var knock = Tone(0.09f, t => 190 - t * 500, t => Mathf.Exp(-t * 60), 0.4f);
+                AddAt(d, knock, (k + 0.3f) * Len / 9, k % 3 == 0 ? 0.32f : 0.18f);
+            }
+            Normalize(d, 0.6f); return Clip("roll", d, true);
+        }
+
+        /// <summary>It leaves the hand, fast.</summary>
+        public static Sound Whip()
+        {
+            var d = Noise(0.26f, 73); float y = 0;
+            for (int i = 0; i < d.Length; i++)
+            {
+                float t = i / (float)Rate, u = t / 0.26f, cut = Mathf.Lerp(700, 3600, Mathf.Sin(u * Mathf.PI)), rc = 1f / (2 * Mathf.PI * cut), a = (1f / Rate) / (rc + 1f / Rate);
+                y += a * (d[i] - y); d[i] = y * Hump(t, 0.26f);
+            }
+            HighPass(d, 350); Normalize(d, 0.42f); return Clip("whip", d);
+        }
+
+        /// <summary>Into the river with it.</summary>
+        public static Sound Plop()
+        {
+            var d = Buffer(0.55f);
+            AddAt(d, Tone(0.16f, t => 260 + 2600 * t * t * 18, t => Mathf.Min(1, t * 200) * Mathf.Exp(-t * 20), 0.12f), 0.03f, 0.9f);
+            AddAt(d, Tone(0.1f, t => 520 + 1800 * t, t => Mathf.Min(1, t * 200) * Mathf.Exp(-t * 34)), 0.17f, 0.35f);
+            var n = Noise(0.5f, 74); HighPass(n, 900); LowPass(n, 5200);
+            for (int i = 0; i < n.Length; i++) { float t = i / (float)Rate; n[i] *= Mathf.Min(1, t * 120) * Mathf.Exp(-t * 11) * 0.55f; }
+            AddAt(d, n, 0);
+            Normalize(d, 0.5f); return Clip("plop", d);
+        }
+
         public static Sound Slip()
         {
             var d = Buffer(0.62f);

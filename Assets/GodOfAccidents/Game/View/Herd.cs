@@ -126,7 +126,7 @@ namespace GOA.Game
     {
         sealed class Animal
         {
-            public Beast kind; public Vector2 pos, target; public float yaw, speed, v, phase, graze, grazeWant, wait, size, wag;
+            public Beast kind; public Vector2 pos, target; public float yaw, speed, v, phase, graze, grazeWant, wait, size, wag, bolt;
             public Color tint; public Func<Vector2> roam;
         }
 
@@ -380,6 +380,19 @@ namespace GOA.Game
         public void Away(Beast b, int n) => _away[(int)b] = n;
         public void AllHome() => Array.Clear(_away, 0, _away.Length);
 
+        /// <summary>Something comes rolling or flying: whoever is near runs, to a place where they live that is further away from it.</summary>
+        public void Scare(Vector3 from, float reach)
+        {
+            var at = new Vector2(from.x, from.z);
+            foreach (var a in _animals)
+            {
+                if (a.bolt > 0.8f || (a.pos - at).sqrMagnitude > reach * reach) continue;
+                float best = -1;
+                for (int i = 0; i < 5; i++) { var p = a.roam(); float d = (p - at).sqrMagnitude; if (d > best) { best = d; a.target = p; } }
+                a.bolt = 1.8f; a.wait = 0; a.grazeWant = 0;
+            }
+        }
+
         public void Begin() => _crowd.Begin();
         public void Draw() => _crowd.Draw();
 
@@ -391,7 +404,7 @@ namespace GOA.Game
                 if (left[(int)a.kind] > 0) { left[(int)a.kind]--; a.wait = 1; continue; }
                 Wander(a, step, night);
                 var at = TerrainBuilder.Ground(a.pos.x, a.pos.y);
-                Walk(a.kind, at, a.yaw, a.phase, Mathf.Clamp01(a.v / a.speed) * 0.5f, a.graze, a.wag, a.size, a.tint);
+                Walk(a.kind, at, a.yaw, a.phase, a.bolt > 0 ? 1f : Mathf.Clamp01(a.v / a.speed) * 0.5f, a.graze, a.wag, a.size, a.tint);
             }
         }
 
@@ -408,11 +421,13 @@ namespace GOA.Game
                 a.grazeWant = a.kind == Beast.Dog ? 0 : UnityEngine.Random.value < 0.8f ? 1 : 0;
                 a.target = a.roam();
             }
-            a.v = Mathf.MoveTowards(a.v, going ? a.speed : 0, step * a.speed * 2.5f);
+            a.bolt -= step;
+            float full = a.bolt > 0 ? Mathf.Max(3.4f, a.speed * 4) : a.speed;
+            a.v = Mathf.MoveTowards(a.v, going ? full : 0, step * full * 2.5f);
             if (going)
             {
                 float want = Mathf.Atan2(d.x, d.y) * Mathf.Rad2Deg;
-                a.yaw = Mathf.MoveTowardsAngle(a.yaw, want, step * 170f);
+                a.yaw = Mathf.MoveTowardsAngle(a.yaw, want, step * (a.bolt > 0 ? 520f : 170f));
                 float off = Mathf.Abs(Mathf.DeltaAngle(a.yaw, want));
                 float r = a.yaw * Mathf.Deg2Rad;
                 a.pos += new Vector2(Mathf.Sin(r), Mathf.Cos(r)) * (a.v * step * Mathf.Clamp01(1.2f - off / 90f));

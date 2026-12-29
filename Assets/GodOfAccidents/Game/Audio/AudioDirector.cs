@@ -13,7 +13,7 @@ namespace GOA.Game
     public sealed class AudioDirector : MonoBehaviour
     {
         readonly Dictionary<string, AudioClip> _clips = new Dictionary<string, AudioClip>();
-        AudioSource _wind, _river, _rain, _fire, _crickets, _ui;
+        AudioSource _wind, _river, _rain, _fire, _crickets, _ui, _roll;
         AudioSource _musicA, _musicB, _jig;
         readonly AudioSource[] _ticks = new AudioSource[3];
         readonly Dictionary<string, float> _lastAt = new Dictionary<string, float>();
@@ -35,6 +35,7 @@ namespace GOA.Game
             _fire = Src("Fire", true, 0); _crickets = Src("Crickets", true, 0);
             _musicA = Src("MusicA", true, 0); _musicB = Src("MusicB", true, 0);
             _jig = Src("Jig", true, 0);
+            _roll = Src("Roll", true, 0.6f); _roll.minDistance = 40; _roll.maxDistance = 260; _roll.rolloffMode = AudioRolloffMode.Linear;
             for (int i = 0; i < _ticks.Length; i++) { _ticks[i] = Src("Tick" + i, false, 0); _ticks[i].volume = 1; }
             for (int i = 0; i < 10; i++) { var s = Src("Sfx" + i, false, 1); s.minDistance = 12; s.maxDistance = 260; s.rolloffMode = AudioRolloffMode.Linear; _pool.Add(s); }
             StartCoroutine(Generate());
@@ -64,6 +65,7 @@ namespace GOA.Game
         void OrderEverything()
         {
             Want("begin", () => Synth.Arpeggio("begin", new[] { 293.66f, 369.99f, 440f, 587.33f, 739.99f }, 0.09f, 0.9f));
+            Want("roll", Once(Synth.Rolling), c => Loop(_roll, c)); Want("whip", Synth.Whip);
             Want("barrels", Synth.Barrels); Want("whee", Synth.Whee); Want("bonk", Synth.Bonk); Want("thud", Synth.Thud); Want("slip", Synth.Slip);
             Want("mallet", Synth.Mallet); Want("laugh0", () => Synth.Laugh(0)); Want("laugh1", () => Synth.Laugh(1)); Want("tada", Synth.Tada);
             Want("pop", Synth.Pop); Want("gust", Synth.Whoosh); Want("hail", Synth.Hail); Want("nudge", Synth.Tok); Want("distract", Synth.Sparkle);
@@ -71,7 +73,8 @@ namespace GOA.Game
             Want("tp_yours", () => Synth.Arpeggio("tp_yours", new[] { 293.66f, 440f, 587.33f, 739.99f, 880f, 1174.66f }, 0.12f, 1.8f));
             Want("boing", Synth.Boing); Want("splat", Synth.Splat); Want("grumble", Synth.Grumble); Want("crash", Synth.Crash); Want("drop", Synth.Caw);
             Want("baa", Synth.Baa); Want("oink", Synth.Oink); Want("buzz", Synth.Buzz); Want("ghost", Synth.Ghost); Want("flutter", Synth.Flutter);
-            Want("bell", Synth.Bell("bell", 392, 4.5f));
+            Want("plop", Synth.Plop);
+            Want("bell", Synth.Bell("bell", 392, 4.5f)); Want("dong", Synth.Bell("dong", 392, 1.7f));
             Want("charged", () => Synth.Arpeggio("charged", new[] { 659.25f, 987.77f, 1318.51f }, 0.07f, 0.7f, 0.4f));
             Want("rank", () => Synth.Arpeggio("rank", new[] { 392f, 523.25f, 659.25f, 783.99f, 1046.5f, 1318.51f }, 0.1f, 1.5f, 0.5f));
             Want("tick", Synth.Tick); Want("gong", () => Synth.Arpeggio("gong", new[] { 1046.5f, 1046.5f, 1046.5f }, 0.13f, 1.1f, 0.5f));    // the clock of a round, and the bell at its end
@@ -226,6 +229,14 @@ namespace GOA.Game
             s.PlayOneShot(c, vol * Sfx);
         }
 
+        float _rollSpeed; LooseKind _rolling;
+        /// <summary>The loudest thing that rolls right now, and how fast (0: nothing does).</summary>
+        public void Roll(float speed, Vector3 at, LooseKind kind)
+        {
+            _rollSpeed = speed;
+            if (speed > 0) { _roll.transform.position = at; _rolling = kind; }
+        }
+
         /// <summary>What went off, when only its place is known.</summary>
         PropType ToyAt(Vec2 at)
         {
@@ -243,6 +254,8 @@ namespace GOA.Game
                     switch (e.look)
                     {
                         case Look.Fly: At("whee", pos.Value, 0.8f, W); break;
+                        case Look.Bowled: At("bonk", pos.Value, 0.8f, W); At("whee", pos.Value, 0.5f, W); break;
+                        case Look.Splat: At("splat", pos.Value, 1, W); At("thud", pos.Value, 0.5f, W); break;
                         case Look.Bonk: At("bonk", pos.Value, 1, W); break;
                         case Look.Butt: At("baa", pos.Value, 0.9f, W); At("bonk", pos.Value, 0.6f, W); break;
                         case Look.Slip: At("slip", pos.Value, 0.9f, W); break;
@@ -311,6 +324,11 @@ namespace GOA.Game
                     At("bird" + Random.Range(0, 4), p, 0.35f + zoom * 0.4f);
                 }
             }
+
+            // a pebble rattles, a barrel rumbles, a cart rumbles more
+            float heavy = _rolling == LooseKind.Cart ? 0.55f : _rolling == LooseKind.Barrel ? 0.75f : 1.35f;
+            _roll.volume = Mathf.Lerp(_roll.volume, Mathf.InverseLerp(0.3f, 14, _rollSpeed) * (_rolling == LooseKind.Pebble ? 0.35f : 0.7f) * Sfx, 1 - Mathf.Exp(-dt * 14));
+            _roll.pitch = Mathf.Lerp(_roll.pitch, heavy * Mathf.Lerp(0.6f, 1.45f, Mathf.InverseLerp(0, 22, _rollSpeed)), 1 - Mathf.Exp(-dt * 10));
 
             // dance fever has its own band, and everything else keeps quiet for it
             bool jig = false;

@@ -165,6 +165,8 @@ namespace GOA.Game
             S.Wishes.OnGranted += WishGranted;
             S.OnWelcomeBack += WelcomeBack;
             S.OnActed += LessonActed;
+            S.Hand.OnTaken += LessonTook;
+            S.Hand.OnHit += LessonHit;
             S.OnPaper += MorningPaper;
             Today.OnTaskDone += TaskDone;
             Today.OnAllDone += AllTasksDone;
@@ -209,7 +211,7 @@ namespace GOA.Game
             float now = Time.unscaledTime;
             bool playing = Playing, mischief = playing && S.World.Mischief;
             TickWords();
-            TickBadges(mischief && _modal.childCount == 0 && !_timelineOpen && !S.Busy && (!PC.Active.HasValue || PC.Active == PowerType.Nudge) && !(S.Round != null && S.Round.TimeUp));
+            TickBadges(S.Round != null && _modal.childCount == 0 && !_timelineOpen && !S.Busy && (!PC.Active.HasValue || PC.Active == PowerType.Nudge) && !(S.Round != null && S.Round.TimeUp));
             TickLesson();
             TickPaper();
 
@@ -348,7 +350,9 @@ namespace GOA.Game
                 case Look.Bonk: return One(e.id, "BONK!", "TOK!", "DONK!");
                 case Look.Butt: return One(e.id, "BAAAM!", "BUTTED!");
                 case Look.Slip: return One(e.id, "WHOOPS!", "SLIIIP!");
-                case Look.Fall: return One(e.id, "OOF!", "THUMP!", "SPLAT!", "OUCH!");
+                case Look.Fall: return One(e.id, "OOF!", "THUMP!", "OUCH!");
+                case Look.Bowled: return One(e.id, "WHAM!", "BOWLED!", "KNOCKOUT!");
+                case Look.Splat: return One(e.id, "SPLAT!", "SPLOSH!", "JUICY!");
                 case Look.Sheet: return "BOO!";
                 case Look.Bees: return "BZZZ!";
                 case Look.Frog: return "RIBBIT!";
@@ -416,7 +420,7 @@ namespace GOA.Game
                 float roof = counter.width > 0 && x < counter.xMax + 4 && x + size.x > counter.xMin - 4 ? Mathf.Max(top, counter.yMax + 2) : top;
                 var at = new Rect(x, Mathf.Clamp(p.Value.y - size.y - rise, roof, Mathf.Max(roof, bottom - size.y)), size.x, size.y);
                 // and one above the other, never through each other: moving out of one's way can put it in another's, so look again
-                float lift = 0;
+                float lift = _captionPlace.width > 0 && at.Overlaps(_captionPlace) ? at.yMax - _captionPlace.yMin : 0;
                 for (int k = i + 1, looks = 0; k < _words.Count && looks < 40; k++, looks++)
                 {
                     var o = _words[k].place;
@@ -440,6 +444,8 @@ namespace GOA.Game
             if (n > _shownCombo) { Audio?.Combo(n); _runBump = 0; }
             _shownCombo = n;
             if (!e.hasPos || S.SpeedIndex > 2 || Rig.Distance > 170) return;
+            // (taking a melon off its stall is worth something, but the word belongs to whoever it finds)
+            if ((e.type == SimEventType.Prank || e.type == SimEventType.Miracle) && S.Hand != null && S.Hand.On && Sounds(e).Length == 0) return;
             var at = TerrainBuilder.Ground(e.pos) + Vector3.up * 2.7f;
             bool strike = e.type == SimEventType.Strike;
             // when it rains accidents, a word for one in three says it better than a word for each
@@ -536,7 +542,7 @@ namespace GOA.Game
                 if (!World.IsToy(p.type)) continue;
                 if (!_badges.TryGetValue(p.id, out var b) || b.prop != p) { if (b != null) b.e.RemoveFromHierarchy(); _badges[p.id] = b = NewBadge(p); }
                 int n = S.View.Reach(p);
-                if (_lesson != Lesson.None && _lesson != Lesson.Numbers && (_lesson != Lesson.Barrels || p.id != S.FirstPrank)) n = 0;
+                if (_lesson != Lesson.None) n = 0;
                 b.reach = n;
                 bool crowd = World.Gathers(p.type);   // not people who go down, but people who come running
                 if (n <= (crowd ? 3 : 0)) { Show(b.e, false); continue; }
@@ -689,6 +695,7 @@ namespace GOA.Game
         void OpenPick()
         {
             bool ready = S.Score.Charged;
+            _toasts.Clear();
             _pick = Panel("pick");
             _pick.Add(L(ready ? "CHOOSE A MIRACLE" : $"MIRACLE BAR  ·  {Mathf.FloorToInt(Profile.Data.charge * 100)}%", "h2"));
             if (!ready)
@@ -773,11 +780,13 @@ namespace GOA.Game
         int _rankShown;   // the last rank there has been a card for
 
         /// <summary>However many ranks a good run was worth, there is one card: the title reached and every miracle on the way.</summary>
+        int _rankBefore;
+
         VisualElement RankCard()
         {
             int rank = Profile.Rank, from = _rankShown;
             if (rank <= from) return null;
-            _rankShown = rank;
+            _rankBefore = from; _rankShown = rank;
             _bannerLayer.Q(className: "codex-reveal")?.RemoveFromHierarchy();
             var wrap = Div("codex-reveal"); wrap.pickingMode = PickingMode.Ignore;
             var card = Div("codex-card", "rank-card");
@@ -831,9 +840,11 @@ namespace GOA.Game
             if (home && !d.giftTaken) b.Add(Btn("Today's gift", () => { CloseModal(dim); ShowGift(); }, "btn-primary"));
 
             b.Add(L("RECORDS", "h2"));
-            void Line(string what, long n) => b.Add(Row(L(what, "small"), Spacer(), L(n > 0 ? N(n) : "-", "small", "gold")));
+            void Line(string what, long n, string unit = "") => b.Add(Row(L(what, "small"), Spacer(), L(n > 0 ? N(n) + unit : "-", "small", "gold")));
+            Line("Longest roll", d.farRoll, " m"); Line("Furthest throw", d.farThrow, " m"); Line("Most skips on the water", d.skips);
             Line("Best day", d.bestDay); Line("Longest run", d.bestCombo); Line("Best run", d.bestRun); Line("Villagers toppled", d.toppled); Line("Strikes", d.strikes);
-            Line("Laughs", d.laughs); Line("Wishes granted", d.wishes); Line("Miracles worked", d.miracles); Line("Best Rush", d.rushBest);
+            Line("Laughs", d.laughs); Line("Wishes granted", d.wishes); Line("Miracles worked", d.miracles);
+            if (Rush.Open || d.rushBest > 0) Line("Best Rush", d.rushBest);
 
             if (_paper != null && !_paper.Quiet) b.Add(Btn("Read the last paper", () => { CloseModal(dim); ShowPaper(_paper, true); }, "btn-ghost"));
 
@@ -924,11 +935,11 @@ namespace GOA.Game
                 S.NewGame(S.Timeline.Scenario, S.Timeline.Seed, true, S.Place);
                 return;
             }
-            bool news = !d.guided && Opening.FromBefore(S.Timeline);
-            if (!d.guided) LessonLearned();
+            bool before = !d.guided && Opening.FromBefore(S.Timeline), news = before || (d.guided && !d.hands);
+            LessonLearned();
             if (news)
             {
-                Modal("New in Thistlewick", out var b, () => { if (!Profile.Data.giftTaken) ShowGift(); }, 480);
+                Modal("New in Thistlewick", out var b, GiftLater, 480);
                 void Item(string icon, string title, string text)
                 {
                     var words = new VisualElement(); words.style.flexShrink = 1; words.style.marginLeft = 12;
@@ -936,11 +947,12 @@ namespace GOA.Game
                     var row = Row(new UIIcon(icon, 38), words); row.style.marginTop = 8; row.style.flexShrink = 0;
                     b.Add(row);
                 }
-                Item("nudge", "Things to push", "Barrels, bees, goats, the bell, the washing line... Just tap them.");
-                Item("star", "Gold numbers", "How many people a prank would catch right now. Wait for a high one.");
-                Item("frog", "Miracles", "Trouble fills the bar on the right. Then make it rain frogs.");
-                Item("wish", "Wishes, ranks and a daily gift", "Villagers ask for things. Mischief makes you famous.");
-                var go = Btn("Let's go", () => { CloseAllModals(); if (!Profile.Data.giftTaken) ShowGift(); }, "btn-primary");
+                Item("nudge", "Grab things", "Pebbles, barrels, melons, the washing, even the beehive. Hold, push, and let go with a flick.");
+                Item("bell", "Pull, swing and shove", "The bell rope, the goat gate, the hay cart. The goats run after your finger.");
+                Item("gust", "Wind, light and crow", "Swipe the wind. Lead people about with the light. Carry the crow over somebody's head.");
+                if (before) Item("wish", "Miracles, wishes and a daily gift", "Trouble fills the bar on the right. Then make it rain frogs.");
+                else Item("frog", "Miracles", "They follow your finger now. Lead the rain of frogs, the dance or the whole herd about.");
+                var go = Btn("Let's go", () => { CloseAllModals(); GiftLater(); }, "btn-primary");
                 go.style.marginTop = 12;
                 b.Add(go);
                 return;
@@ -948,58 +960,67 @@ namespace GOA.Game
             if (!d.giftTaken) ShowGift();
         }
 
+        /// <summary>One page at a time: today's present waits until they have played for a while. (Meanwhile the dot by their rank tells of it.)</summary>
+        void GiftLater() { _giftDue = !Profile.Data.giftTaken; _giftFrom = Time.unscaledTime + 45; }
+
         // ------------------------------------------------------------------ the first prank
 
-        enum Lesson { None, Barrels, Watching, Numbers, Trying, Miracle, MiracleWatching, Last }
+        enum Lesson { None, Pebble, Watching, Grab, Trying, Miracle, MiracleWatching, Last }
         Lesson _lesson;
         float _lessonAt;
         VisualElement _lessonCard;
         Label _lessonText;
         UIIcon _arrow;
-        bool _lessonRunSeen;
         int _lessonOther;       // how often they did something else than what the card asks for
+        int _lessonHits;        // how often what they threw has hit somebody or something
+        bool _lessonDid;        // something has come of what they did, in this lesson or an earlier one
+        int _lessonMisses;      // how often the first pebble went past everything
+        bool _lessonTapped;     // they have only tapped it
+        float _lessonQuiet;     // when the last of what they set off was over
+        Vec2 _lessonPlace;      // where the pebble lay to begin with
+        Prop _lessonProp;       // what the card talks about
 
         /// <summary>
-        /// Somebody's first game starts with their first prank: the village stands still at a moment when pushing the
-        /// barrels is sure to go well, and there is nothing else on the screen to tap.
+        /// Somebody's first game starts with their own finger on a pebble. The village holds its breath at a moment when
+        /// knocking the barrels over is sure to go well, and there is nothing else on the screen to tap.
         /// </summary>
         void LessonFor()
         {
             EndLesson();
+            _lessonDid = false; _lessonMisses = 0;
             if (S.Mode != SessionMode.Playing) return;
-            if (S.World.Mischief && S.FirstPrank >= 0 && !Profile.Data.guided) StartLesson(Lesson.Barrels);
+            if (S.World.Mischief && S.FirstPrank >= 0 && !Profile.Data.guided) StartLesson(Lesson.Pebble);
         }
 
         void StartLesson(Lesson l)
         {
             _lesson = l;
-            _lessonAt = Time.unscaledTime;
-            _lessonRunSeen = false;
-            _lessonOther = 0;
+            _lessonAt = _lessonQuiet = Time.unscaledTime;
+            _lessonTapped = false;
+            _lessonOther = _lessonHits = 0;
+            S.FirstPush = l == Lesson.Pebble;
             _fairBy = 0;
             _lessonCard?.RemoveFromHierarchy(); _lessonCard = null; _lessonText = null;
             ClosePick();
             if (_inspector.style.display == DisplayStyle.Flex) CloseInspector();   // one thing at a time
-            _hud.EnableInClassList("lesson", l == Lesson.Barrels || l == Lesson.Watching || l == Lesson.Numbers || l == Lesson.Trying);
+            _hud.EnableInClassList("lesson", l == Lesson.Pebble || l == Lesson.Watching || l == Lesson.Grab || l == Lesson.Trying);
             switch (l)
             {
-                case Lesson.Barrels:
+                case Lesson.Pebble:
                 {
-                    var p = S.World.GetProp(S.FirstPrank);
-                    int n = S.World.InReach(p);
-                    // the barrels, the well they will roll to, and a house or two behind: the first picture anybody sees of the village
-                    var at = TerrainBuilder.Ground(p.pos) + new Vector3(1.2f, 0, -3.5f);
-                    var (yaw, pitch) = Rig.Clearest(at, 43, 180, 43);
-                    Rig.FocusOn(Rig.Above(at, 43, yaw, pitch, 0.08f), 43, 0.01f, yaw, pitch);
-                    Card("You are the god of accidents.", $"{(n == 1 ? "Somebody is" : n + " people are")} about to walk past those barrels. Give them a tap.", null, 40);
+                    _lessonProp = PebbleBy(S.World.GetProp(S.FirstPrank));
+                    _lessonPlace = _lessonProp.pos;
+                    S.HoldsBreath = true;
+                    FirstPicture(0.01f);
+                    Card("You are the god of accidents.", PushIt, null, 40);
                     break;
                 }
-                case Lesson.Numbers:
+                case Lesson.Grab:
                 {
-                    // here they are: look at the best of them while reading about it
-                    var toy = BestToy();
-                    if (toy != null) LookAt(TerrainBuilder.Ground(toy.pos), 32, 1.3f, 0.12f);
-                    Card("That was you.", "Nobody will ever know. A gold number says how many people a prank would catch right now. Wait for a high one, then tap it.", "Next", 40, () => StartLesson(Lesson.Miracle));
+                    // something else that is loose, where people are
+                    _lessonProp = BestToy();
+                    if (_lessonProp != null) LookAt(TerrainBuilder.Ground(_lessonProp.pos), 36, 1.3f, 0.12f);
+                    Card(_lessonDid ? "That was you." : "Everything here is loose.", (_lessonDid ? "Nobody will ever know. " : "") + GrabIt(_lessonProp), "Next", 40, () => StartLesson(Lesson.Miracle));
                     break;
                 }
                 case Lesson.Miracle:
@@ -1012,7 +1033,7 @@ namespace GOA.Game
                     S.SetSpeed(_fairBy > 0 ? 3 : 0);
                     LookAt(CrowdPlace(), 40, 1.3f, 0);
                     Rig.Follow = CrowdPlace;           // people walk on while somebody is reading
-                    Card("Trouble makes miracles.", "Every mishap fills the bar. This one is on the house: tap the frog.", null, -1);
+                    Card("Trouble makes miracles.", TapFrog, null, -1);
                     break;
                 }
                 case Lesson.Last:
@@ -1023,14 +1044,48 @@ namespace GOA.Game
             }
         }
 
-        /// <summary>The toy that would catch the most people right now (a bell only calls them).</summary>
+        const string PushIt = "Put your finger on the pebble, and push it into those barrels.", TapFrog = "Every mishap fills the bar. This one is on the house: tap the frog.";
+
+        static string GrabIt(Prop p) => p == null ? "Everything loose is yours to grab." : p.type switch
+        {
+            PropType.MelonStall => p.state != 0 ? "Now hold one of the melons, and let go over somebody's head." : "Now hold a melon, drag it away, and let go over somebody's head.",
+            PropType.Laundry => "Now hold a bedsheet, pull it off the line, and let go over somebody's head.",
+            PropType.ShopSign => "Now hold the shop sign, pull it off, and throw it.",
+            PropType.Beehive => "Now hold the beehive, and carry it to where the people are.",
+            PropType.GoatGate => "Now hold the goat gate, and swing it open. The goats run after your finger.",
+            _ => p.state != 0 ? "Now hold one of the barrels, and roll it at somebody." : "Now hold a barrel, pull it off the stack, and roll it at somebody.",
+        };
+
+        /// <summary>
+        /// The pebble, the barrels it is meant for, the well they will roll to, and a house or two behind: the first picture
+        /// anybody sees of the village.
+        /// </summary>
+        void FirstPicture(float seconds)
+        {
+            var at = TerrainBuilder.Ground(S.World.GetProp(S.FirstPrank).pos) + new Vector3(3.5f, 0, -2.6f);
+            var (yaw, pitch) = Rig.Clearest(at, 43, 180, 43);
+            Rig.FocusOn(Rig.Above(at, 43, yaw, pitch, 0.08f), 43, GameSettings.ReduceMotion ? 0.01f : seconds, yaw, pitch);
+        }
+
+        /// <summary>The pebble that lies closest to something.</summary>
+        Prop PebbleBy(Prop to)
+        {
+            Prop best = null;
+            foreach (var p in S.World.Props) if (p.type == PropType.Pebble && p.active && (best == null || Vec2.Distance(p.pos, to.pos) < Vec2.Distance(best.pos, to.pos))) best = p;
+            return best;
+        }
+
+        /// <summary>Something loose with people close by, and something they haven't had in the hand yet if there is any.</summary>
         Prop BestToy()
         {
             Prop best = null; int most = 0;
             foreach (var p in S.World.Props)
             {
-                if (!World.IsToy(p.type) || World.Gathers(p.type) || p.state != 0) continue;
-                int n = S.World.InReach(p);
+                if (!World.IsToy(p.type) || World.Gathers(p.type) || !S.World.CanLift(p)) continue;
+                int n = 0;
+                foreach (var c in S.World.Citizens) if (S.World.IsAwakeOutside(c) && Vec2.Distance(S.World.PositionNow(c), p.pos) < 15) n++;
+                if (n == 0) continue;
+                if ((S.Hand.Kinds & (1 << (int)p.type)) == 0) n += 4;
                 if (n > most) { most = n; best = p; }
             }
             return best;
@@ -1110,7 +1165,7 @@ namespace GOA.Game
 
         void LessonLearned()
         {
-            Profile.Data.guided = true;
+            Profile.Data.guided = Profile.Data.hands = true;
             Profile.Touch(); Profile.Save();
             GameSettings.TutorialDone = true;
         }
@@ -1118,7 +1173,7 @@ namespace GOA.Game
         void FinishLesson()
         {
             EndLesson();
-            if (!Profile.Data.giftTaken) ShowGift();
+            GiftLater();
         }
 
         /// <summary>They would rather play than read on. The introduction steps aside, and the gift comes once nothing is going on.</summary>
@@ -1135,6 +1190,7 @@ namespace GOA.Game
         {
             if (_fairBy > 0 && S.SpeedIndex == 3) S.SetSpeed(1);
             _fairBy = 0;
+            S.HoldsBreath = S.FirstPush = false;
             _lesson = Lesson.None;
             _lessonCard?.RemoveFromHierarchy(); _lessonCard = null; _lessonText = null;
             _hud.RemoveFromClassList("lesson");
@@ -1144,11 +1200,32 @@ namespace GOA.Game
         void LessonActed(PowerResult r, PlayerInput i)
         {
             if (!r.ok || _lesson == Lesson.None) return;
-            if (_lesson == Lesson.Barrels) { StartLesson(Lesson.Watching); S.SetSpeed(1); }
-            else if (_lesson == Lesson.Numbers) StartLesson(Lesson.Trying);   // even better than reading about it
-            else if (_lesson == Lesson.Miracle && World.IsMiracle(i.power)) { StartLesson(Lesson.MiracleWatching); S.SetSpeed(1); }
+            if (_lesson == Lesson.Miracle && World.IsMiracle(i.power)) { StartLesson(Lesson.MiracleWatching); S.SetSpeed(1); }
             else if (_lesson == Lesson.Miracle) { _fairBy = 0; S.SetSpeed(1); if (++_lessonOther > 1) LeaveLesson(); }   // time stood still for the card, not for them
             else if (_lesson == Lesson.Last) LeaveLesson();
+        }
+
+        /// <summary>They have got hold of something: better than reading about it.</summary>
+        void LessonTook(Prop p)
+        {
+            if (_lesson == Lesson.Pebble)
+            {
+                if (p.type == PropType.Pebble) { if (p != _lessonProp) { _lessonProp = p; _lessonPlace = p.pos; } _lessonTapped = false; return; }
+                // they have taken something else: just as good a beginning
+                S.HoldsBreath = false; S.SetSpeed(1); S.View.Wake();
+                StartLesson(Lesson.Watching);
+            }
+            else if (_lesson == Lesson.Grab) { StartLesson(Lesson.Trying); _lessonProp = p; }
+            else if (_lesson == Lesson.Miracle) { _fairBy = 0; if (++_lessonOther > 1) LeaveLesson(); }
+            else if (_lesson == Lesson.Last) LeaveLesson();
+        }
+
+        void LessonHit(Prop p, int citizen, int hits)
+        {
+            _lessonHits++;
+            _lessonDid = true;
+            // (Time goes on by itself: see GameSession.Handle. With somebody bowled over on the way to them, the barrels are still to come.)
+            if (_lesson == Lesson.Pebble && citizen < 0) StartLesson(Lesson.Watching);
         }
 
         void TickLesson()
@@ -1156,27 +1233,50 @@ namespace GOA.Game
             if (_lesson == Lesson.None) return;
             if (!Playing || _modal.childCount > 0 || _timelineOpen) { Show(_arrow, false); if (_lessonCard != null) Show(_lessonCard, false); if (!Playing) EndLesson(); return; }
             if (_lessonCard != null) Show(_lessonCard, true);
-            float t = Time.unscaledTime - _lessonAt;
+            float now = Time.unscaledTime, t = now - _lessonAt;
+            if (S.Hand.Busy || (S.Score.Combo > 0 && t < 40)) _lessonQuiet = now;
+            float quiet = now - _lessonQuiet;
             if (_lesson == Lesson.Watching || _lesson == Lesson.Trying || _lesson == Lesson.MiracleWatching)
             {
-                if (S.Score.Combo > 0) _lessonRunSeen = true;
-                bool settled = _lessonRunSeen && S.Score.Combo == 0;
-                if ((settled && t > 5f) || t > 18f) StartLesson(_lesson == Lesson.Watching ? Lesson.Numbers : _lesson == Lesson.Trying ? Lesson.Miracle : Lesson.Last);
+                // (whoever is busy throwing things is left to it for a while)
+                if (_lesson == Lesson.Trying ? t > 9f && quiet > 2.5f : t > 5f && quiet > 0.8f)
+                    StartLesson(_lesson == Lesson.Watching ? Lesson.Grab : _lesson == Lesson.Trying ? Lesson.Miracle : Lesson.Last);
+            }
+            else if (_lesson == Lesson.Pebble && quiet > 0.9f)
+            {
+                // they have let go. Did it hit anybody? Then that was that. It went past? There it is again, and nothing has happened.
+                if (_lessonHits > 0) StartLesson(Lesson.Watching);
+                else if (Vec2.Distance(_lessonProp.pos, _lessonPlace) > 1.2f)
+                {
+                    S.Hand.Return(_lessonProp, _lessonPlace);
+                    _lessonMisses++;
+                    _lessonQuiet = now;
+                    FirstPicture(0.9f);
+                }
             }
             // the bouncing arrow
             Vector2? tip = null;
-            if (_lesson == Lesson.Barrels) { var p = S.World.GetProp(S.FirstPrank); if (p != null) tip = OnLayer(_bannerLayer, TerrainBuilder.Ground(p.pos) + Vector3.up * (ToyView.Lift(p.type) + 2.6f)); }
-            else if (_lesson == Lesson.Numbers)
+            if (_lesson == Lesson.Pebble)
             {
-                Badge top = null;
-                foreach (var b in _badges.Values) if (b.e.style.display == DisplayStyle.Flex && !b.away && (top == null || b.reach > top.reach)) top = b;
-                if (top != null) tip = OnLayer(_bannerLayer, TerrainBuilder.Ground(top.prop.pos) + Vector3.up * (ToyView.Lift(top.prop.type) + 1.5f)) - new Vector2(0, 26);
+                // first to the pebble, and once it is in the hand, to where it should go
+                var barrels = S.World.GetProp(S.FirstPrank);
+                bool holding = S.Hand.Held != null;
+                if (_lessonText != null)
+                    _lessonText.text = _lessonHits > 0 ? holding ? "Got one! Now into the barrels!" : "Got one!"
+                        : holding || S.Hand.Busy ? "That's it. Into the barrels!"
+                        : _lessonTapped ? "Hold the pebble with your finger and drag it. It rolls along."
+                        : _lessonMisses > 0 ? "Nearly! Once more: push the pebble into those barrels."
+                        : t > 14f ? "Hold the pebble with your finger and drag it. It rolls along." : PushIt;
+                if (_lessonCard != null) _lessonCard.EnableInClassList("lesson-aside", holding || S.Hand.Busy || _lessonHits > 0);
+                if (holding && barrels != null) tip = OnLayer(_bannerLayer, TerrainBuilder.Ground(barrels.pos) + Vector3.up * (ToyView.Lift(barrels.type) + 1.8f));
+                else if (!S.Hand.Busy && _lessonHits == 0 && _lessonProp != null) tip = OnLayer(_bannerLayer, TerrainBuilder.Ground(_lessonProp.pos) + Vector3.up * 0.9f);
             }
+            else if (_lesson == Lesson.Grab && _lessonProp != null) tip = OnLayer(_bannerLayer, TerrainBuilder.Ground(_lessonProp.pos) + Vector3.up * (ToyView.Lift(_lessonProp.type) + 1.2f));
             else if (_lesson == Lesson.Miracle)
             {
                 if (_fairBy > 0 && (S.World.Time >= _fairBy || t > 6f || AtTheFair)) { _fairBy = 0; S.SetSpeed(0); }
                 bool aiming = PC.Active == PowerType.FrogRain;
-                if (_lessonText != null) _lessonText.text = aiming ? FairIsOn ? "The whole village is at the fair. Tap right in the middle of them." : "Now tap right where the people are." : "Every mishap fills the bar. This one is on the house: tap the frog.";
+                if (_lessonText != null) _lessonText.text = aiming ? FairIsOn ? "The whole village is at the fair. Hold your finger down among them, and lead the rain about." : "Now hold your finger down where the people are, and lead the rain about." : TapFrog;
                 if (aiming) tip = OnLayer(_bannerLayer, CrowdPlace() + Vector3.up * 2.4f);
                 else if (!PC.Active.HasValue) { var r = _miracle.worldBound; if (r.width > 1) tip = new Vector2(r.center.x, r.yMin) - _bannerLayer.worldBound.position; }
             }

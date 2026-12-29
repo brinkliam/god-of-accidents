@@ -71,6 +71,16 @@ export async function open({ width = 412, height = 915, dpr = 2.625, mobile = tr
       if (mobile) { await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at }); await sleep(hold); await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); }
       else { await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }); await sleep(hold); await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }); }
     },
+    /** A finger that goes from one spot to the next in equal times and is lifted while it still moves; naming the last spot twice holds it still first. */
+    async drag(points, ms = 600, during = null) {
+      const put = (type, x, y) => mobile ? send('Input.dispatchTouchEvent', { type: { down: 'touchStart', move: 'touchMove', up: 'touchEnd' }[type], touchPoints: type === 'up' ? [] : [{ x, y, id: 1 }] })
+        : send('Input.dispatchMouseEvent', { type: { down: 'mousePressed', move: 'mouseMoved', up: 'mouseReleased' }[type], x, y, button: 'left', buttons: type === 'up' ? 0 : 1, clickCount: 1 });
+      const at = u => { const i = Math.min(points.length - 2, Math.floor(u * (points.length - 1))), k = u * (points.length - 1) - i; return [0, 1].map(j => points[i][j] + (points[i + 1][j] - points[i][j]) * k); };
+      await put('down', ...points[0]);
+      const begin = Date.now(); let u = 0;
+      while (u < 1) { await sleep(12); u = Math.min(1, (Date.now() - begin) / ms); await put('move', ...at(u)); if (during) await during(u); }
+      await put('up', ...points[points.length - 1]);
+    },
     async shot(name) { const r = await send('Page.captureScreenshot', { format: 'jpeg', quality: 82 }); fs.writeFileSync(path.join(shots, name + '.jpg'), Buffer.from(r.data, 'base64')); return name; },
     async until(text, max = 60000) { const end = Date.now() + max; while (Date.now() < end) { if (await p.js(text)) return true; await sleep(100); } return false; },
     async dev(command) { const n = log.length; await p.js(`unityInstance.SendMessage('GOA','Dev',${JSON.stringify(command)})`); for (let i = 0; i < 100; i++) { const a = log.slice(n).find(l => l.includes('[GOA dev]')); if (a) return a.replace('[GOA dev] ', '').trim(); await sleep(50); } return 'no answer'; },

@@ -186,16 +186,55 @@ namespace GOA.Game
 
         Label _snapLabel;
 
+        Label _reachLabel; string _farWas = ""; float _farBump;
+        Rect _captionPlace;     // the comic words keep out of it
+        bool _captionBeside;
+
+        /// <summary>How far the pebble has rolled, beside the pebble; whom somebody is being led to, beside the light.</summary>
+        void TickHandLabel()
+        {
+            if (_reachLabel == null)
+            {
+                _reachLabel = new Label { pickingMode = PickingMode.Ignore, usageHints = UsageHints.DynamicTransform };
+                _reachLabel.AddToClassList("word"); _reachLabel.AddToClassList("far");
+                _floating.Add(_reachLabel);
+            }
+            var h = S.Hand;
+            var p = h != null && h.Caption.Length > 0 && S.Mode == SessionMode.Playing && _modal.childCount == 0 && !_timelineOpen ? OnLayer(_floating, h.CaptionAt) : null;
+            Show(_reachLabel, p.HasValue);
+            _captionPlace = default;
+            if (!p.HasValue) { _farWas = ""; return; }
+            if (h.CaptionBest && !_farWas.EndsWith("!")) _farBump = 0;
+            _farBump += Time.unscaledDeltaTime;
+            if (_farWas != h.Caption) _reachLabel.text = _farWas = h.Caption;
+            _reachLabel.EnableInClassList("far-best", h.CaptionBest); _reachLabel.EnableInClassList("far-small", h.CaptionSmall);
+            var size = _reachLabel.layout.size; var area = _floating.layout;
+            if (float.IsNaN(size.x)) return;
+            float s = h.CaptionBest && !GameSettings.ReduceMotion ? 1 + 0.35f * Mathf.Exp(-_farBump * 5f) : 1;
+            float x = p.Value.x - size.x / 2, y = p.Value.y - size.y;
+            _captionBeside = y < (_captionBeside ? 184 : 162);
+            if (_captionBeside)     // the goal and the run of luck lie up there, and the finger is below: beside it, then
+            {
+                var thing = OnLayer(_floating, h.CaptionAt - Vector3.up * (h.CaptionSmall ? 3.4f : 1.6f)) ?? p.Value;
+                x = thing.x < area.width / 2 ? thing.x + 26 : thing.x - 26 - size.x;
+                y = Mathf.Max(162, thing.y - size.y / 2);
+            }
+            _captionPlace = new Rect(Mathf.Clamp(x, 6, Mathf.Max(6, area.width - size.x - 6)), Mathf.Clamp(y, 104, Mathf.Max(104, area.height - 150)), size.x, size.y);
+            _reachLabel.style.translate = new Translate(_captionPlace.x, _captionPlace.y);
+            _reachLabel.style.scale = new Scale(new Vector3(s, s, 1));
+        }
+
         /// <summary>Names the villager or spot a tap would hit before the player confirms it.</summary>
         void TickSnapLabel()
         {
+            TickHandLabel();
             if (_snapLabel == null)
             {
                 _snapLabel = L("", "snap-label");
                 _snapLabel.pickingMode = PickingMode.Ignore;
                 _bannerLayer.Add(_snapLabel);
             }
-            bool show = PC != null && PC.HasSnap && S.Mode == SessionMode.Playing && Rig != null && Rig.Cam != null;
+            bool show = PC != null && PC.HasSnap && PC.SnapLabel.Length > 0 && S.Mode == SessionMode.Playing && Rig != null && Rig.Cam != null;
             Show(_snapLabel, show);
             if (!show) return;
             var sp = Rig.Cam.WorldToScreenPoint(PC.SnapWorld + Vector3.up * 3.2f);

@@ -81,7 +81,7 @@ namespace GOA.Tests
             var t = NewSandbox(seed);
             var c = t.World.Citizens.First(x => Outside(t.World, x));
             Assert.IsTrue(t.Act(PlayerInput.DistractCitizen(c.id)).ok);
-            Assert.IsTrue(Done(t.World, "Use a divine power"));
+            Assert.IsTrue(Done(t.World, "Cause your first accident"));
         }
 
         [Test]

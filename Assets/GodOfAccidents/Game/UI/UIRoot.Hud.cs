@@ -125,7 +125,7 @@ namespace GOA.Game
             {
                 var pb = new VisualElement(); pb.AddToClassList("power");
                 pb.Add(new UIIcon(icon, 34));
-                pb.Add(L(name, "power-name"));
+                pb.Add(_powerNames[p] = L(name, "power-name"));
                 var cost = new VisualElement(); cost.AddToClassList("power-cost");
                 for (int d = 0; d < (int)World.CostOf(p); d++) { var dot = new VisualElement(); dot.AddToClassList("power-cost-dot"); cost.Add(dot); }
                 pb.Add(cost);
@@ -238,7 +238,7 @@ namespace GOA.Game
                 bool allDone = !challenge && doneCount == c.steps.Count;
                 _objHead.text = allDone ? "Everything on the list is done. There are new tasks under Today every day, and every new world is different." : c.headline;
                 _objective.Q<Label>("objTitle").text = challenge ? S.Timeline.Scenario.title.ToUpperInvariant()
-                    : $"{(allDone ? "ALL GOALS" : doneCount < 6 ? "FIRST STEPS" : "BIGGER DREAMS")}  ·  {doneCount}/{c.steps.Count}";
+                    : $"{(allDone ? "ALL GOALS" : doneCount < 7 ? "FIRST STEPS" : "BIGGER DREAMS")}  ·  {doneCount}/{c.steps.Count}";
                 if (!challenge && _goalsDone >= 0 && doneCount > _goalsDone)
                     foreach (var st in c.steps) if (st.done && !_goalsSeen.Contains(st.text)) GoalDone(st.text);
                 _goalsDone = doneCount;
@@ -260,6 +260,24 @@ namespace GOA.Game
                     if (!challenge && !done && shownOpen == 1 && i < c.hints.Count && !string.IsNullOrEmpty(c.hints[i]))
                         _objSteps.Add(L("How: " + c.hints[i], "goal-hint"));
                 }
+            }
+        }
+
+        readonly Dictionary<PowerType, Label> _powerNames = new Dictionary<PowerType, Label>();
+
+        /// <summary>
+        /// Which powers this world has buttons for. In a free village pushing is what the player's own hand is for, and the
+        /// others are called what one holds: the wind, a light, the crow.
+        /// </summary>
+        void OfferPowers()
+        {
+            PC.Offered = PowerController.For(S.World, S.Round != null);
+            bool hands = !PC.Offered.Contains(PowerType.Nudge);
+            foreach (var (p, _, name) in PowerDefs)
+            {
+                Show(_powerButtons[p], PC.Offered.Contains(p));
+                _powerNames[p].text = !hands ? name : p == PowerType.Gust ? "Wind" : p == PowerType.Distract ? "Light" : p == PowerType.Drop ? "Crow" : name;
+                _powerButtons[p].tooltip = hands ? PowerController.FingerHint(p) : PowerController.HintFor(p);
             }
         }
 
@@ -513,8 +531,8 @@ namespace GOA.Game
             b.Add(L(p.label.Length > 0 ? char.ToUpper(p.label[0]) + p.label.Substring(1) : p.type.ToString(), "h1"));
             string hint = p.type switch
             {
-                PropType.Pebble => "A small stone by the road. Nudge it into someone's path and see who stumbles.",
-                PropType.Lantern => p.state == 0 ? "Lit from dusk until after midnight. A nudge would bring it down - burning, if it's lit." : "It has fallen.",
+                PropType.Pebble => "A small stone by the road. Push it, and see how far it goes. Or who it meets.",
+                PropType.Lantern => p.state == 0 ? "Lit from dusk until after midnight. Whoever takes it off its hook had better not drop it." : "It has fallen.",
                 PropType.Cart => p.state == 0 ? "Parked on the slope above the chapel lane, held by one wooden chock." : "It has already rolled.",
                 PropType.Beehive => "Very full, and very cross. A push sends the bees after whoever is near.",
                 PropType.Barrels => "Stacked by an optimist. A push sends them rolling down the lane.",
@@ -532,7 +550,8 @@ namespace GOA.Game
                 var ev = w.Ledger.Get(p.causeEventId);
                 if (ev != null) { b.Add(L("HOW IT GOT HERE", "h2")); b.Add(Btn(ev.title, () => ShowEvent(ev), "btn-ghost")); }
             }
-            if (World.IsToy(p.type) && p.state != 0) b.Add(L("It has just gone off. Somebody will put it right soon.", "small"));
+            if (World.IsToy(p.type) && p.state != 0 && !(S.Hand.On && S.World.CanLift(p))) b.Add(L("It has just gone off. Somebody will put it right soon.", "small"));
+            else if (S.Hand.On) b.Add(L(Hand.HintFor(p), "small", "gold"));
             else if (World.IsToy(p.type)) b.Add(Btn("Push it", () => PC.Push(p), "btn-primary"));
             else if (p.nudgeable) b.Add(Btn("Nudge it", () => { PC.Select(PowerType.Nudge); RefreshPowers(); }, "btn-primary"));
         }

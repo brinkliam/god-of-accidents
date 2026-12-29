@@ -52,7 +52,7 @@ namespace GOA.Game
                 down.Add(g); mid += g;
             }
             if (down.Count == 0) return;
-            int worth = down.Count * (fall ? 10 : 4) + (e.look == Look.Fly || e.look == Look.Butt || e.look == Look.Bonk ? 4 : 0);
+            int worth = down.Count * (fall ? 10 : 4) + (e.look == Look.Fly || e.look == Look.Butt || e.look == Look.Bonk || e.look == Look.Bowled || e.look == Look.Splat ? 4 : 0);
             int act = e.roots[e.roots.Length - 1];
             if (_due >= 0 && _for.act != act || Time.unscaledTime < _next) return;   // it is busy with something else
 

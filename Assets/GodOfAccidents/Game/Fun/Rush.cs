@@ -11,6 +11,12 @@ namespace GOA.Game
     /// </summary>
     public static class Rush
     {
+        /// <summary>
+        /// Whether it can be started from the title and from the morning paper. Not yet: in a round things are still pushed by
+        /// tapping gold numbers, while everywhere else they are taken hold of. It opens when it is played by hand, too.
+        /// </summary>
+        public static readonly bool Open = false;
+
         public readonly struct Village
         {
             public readonly ulong seed;             // it also decides the day of the year (see World.Generate)

@@ -40,9 +40,11 @@ namespace GOA.Game
         public static bool WorthBeginningAgain(Timeline t)
         {
             if (t.Scenario.id != "sandbox" || t.World.Time >= World.StartTime + SimTime.Day || FromBefore(t)) return false;
-            int done = 0;
-            foreach (var i in t.Inputs) if (i.kind == InputKind.Power) done++;
-            return done < 5;
+            int done = 0, hits = 0;
+            foreach (var i in t.Inputs)
+                if (i.kind == InputKind.Power) done++;
+                else if (i.kind == InputKind.Hand && ((HandStep)(int)i.amount == HandStep.Person || (HandStep)(int)i.amount == HandStep.Thing)) hits++;
+            return done < 5 && hits < 15;
         }
 
         /// <summary>

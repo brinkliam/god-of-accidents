@@ -157,6 +157,7 @@ namespace GOA.Game
             for (int s = -1; s <= 1; s++)
             {
                 var from = at + Vector3.up + side * (s * 3.5f);
+                if (s == 0) from.y = Mathf.Max(from.y, RoofAt(from));     // what happens in a house is seen by its roof
                 float weight = s == 0 ? 0.6f : 0.2f;
                 for (float d = 1.5f; d < distance; d += 2f)
                 {
@@ -166,6 +167,14 @@ namespace GOA.Game
                 }
             }
             return hidden;
+        }
+
+        /// <summary>The player can see this place well as it is: near enough, away from the edges, and with no house before it.</summary>
+        public bool Sees(Vector3 at)
+        {
+            if (Distance > 72) return false;
+            var p = Cam.WorldToViewportPoint(at + Vector3.up);
+            return p.z > 0 && p.x > 0.1f && p.x < 0.9f && p.y > 0.26f && p.y < 0.88f && Hidden(at, Distance, Yaw, Pitch) < 0.5f;
         }
 
         void Update()
@@ -225,6 +234,9 @@ namespace GOA.Game
         }
 
         void UserInput() { _lastUserInput = Time.unscaledTime; _cineT = -1; }
+
+        /// <summary>The village moves along under a finger that has something in it. It feels like the player's own doing, but it isn't their choice of a view.</summary>
+        public void Carry(Vector3 metres) { Follow = null; _cineT = -1; Target += metres; _targetS += metres * 0.35f; }
 
         /// <summary>A short camera jolt, scaled by how far out the camera is.</summary>
         public void Shake(float amplitude, float seconds) { if (GameSettings.ReduceMotion) return; _shakeAmp = Mathf.Max(_shakeAmp * (_shake > 0 ? 1 : 0), amplitude); _shake = Mathf.Max(_shake, seconds); }

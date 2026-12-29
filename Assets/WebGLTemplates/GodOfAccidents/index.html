@@ -15,7 +15,10 @@
   <meta name="twitter:card" content="summary_large_image">
   <title>{{{ PRODUCT_NAME }}}</title>
   <style>
-    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #1d1628; touch-action: none; overscroll-behavior: none; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #1d1628; touch-action: none; overscroll-behavior: none;
+      /* things are held under a finger for seconds: no magnifying glass, no menu, no blue flash */
+      -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+    input, textarea { -webkit-user-select: text; user-select: text; }   /* (Safari would not let anybody type otherwise) */
     #stage { position: fixed; inset: 0; }
     /* the canvas always fills the window; Unity matches its render size to this box (x devicePixelRatio) */
     #unity-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; background: #1d1628; outline: none; }

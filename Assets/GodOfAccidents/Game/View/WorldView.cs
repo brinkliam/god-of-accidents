@@ -34,6 +34,20 @@ namespace GOA.Game
         readonly List<Vector2> _feet = new List<Vector2>();   // where everybody in sight stands, for the pigeons
         /// <summary>The flock on the square goes up.</summary>
         public Action<Vector3> OnFlutter;
+        /// <summary>Everybody who can be seen, as they are drawn right now.</summary>
+        public readonly List<CitizenView> InSight = new List<CitizenView>();
+        /// <summary>A pebble, trinket, lantern or cart that the player has got hold of, or has just thrown (null: it lies where the village says).</summary>
+        public Func<int, Body> Loose = _ => null;
+        /// <summary>Draws the rest of what is loose: it needs the herd between its Begin and its Draw.</summary>
+        public Action<Herd, Mayhem, float> DrawLoose;
+        /// <summary>The player's own hand does the work: no rings to tap on.</summary>
+        public bool ByHand;
+        /// <summary>The light that somebody follows, while the finger has it: whose it is, and where.</summary>
+        public (int citizen, Vector3 at)? LightHeld;
+        /// <summary>The player is holding the crow over this spot, with what it carries.</summary>
+        public Vector3? CrowOver;
+        /// <summary>Where a bedsheet comes from that the player has thrown over somebody.</summary>
+        public Vector3? SheetFrom;
         float _simSpeed;
         readonly List<Transform> _flock = new List<Transform>();
         ParticleSystem _gustFx;
@@ -105,6 +119,36 @@ namespace GOA.Game
             return top;
         }
 
+        /// <summary>How high whatever is built here really is, as it is drawn: roof, porch, awning, chimney (the lowest number there is where nothing is).</summary>
+        public float Top(Vector3 p)
+        {
+            float top = float.MinValue;
+            foreach (var b in _buildings) top = Mathf.Max(top, b.Top(p.x, p.z));
+            return top;
+        }
+
+        /// <summary>
+        /// Where a look from the camera meets a house on its way to the ground, and how high that house is there. Less than
+        /// that high: it is a wall, or the edge of a roof, that one sees.
+        /// </summary>
+        public bool MeetsHouse(Ray look, Vector3 ground, out Vector3 at, out float top)
+        {
+            at = ground; top = float.MinValue;
+            float steep = -look.direction.y;
+            if (steep < 0.05f) return false;
+            // (nothing in the village is higher than this, and the rest of the way there is only air)
+            float end = Vector3.Distance(look.origin, ground);
+            for (float d = Mathf.Max(0, end - 22f / steep); d < end; d += 0.25f)
+            {
+                var p = look.GetPoint(d);
+                float high = Top(p);
+                if (p.y > high) continue;
+                at = p; top = high;
+                return true;
+            }
+            return false;
+        }
+
         /// <summary>The valley itself. Who lives in it comes with the first <see cref="Bind"/>.</summary>
         public void Init(World w, float quality)
         {
@@ -140,6 +184,7 @@ namespace GOA.Game
             _crowd = new Crowd(); _sprites = new Sprites(); _herd = new Herd(); _herd.Settle();
             _pigeons = new Pigeons(_herd) { OnFlutter = p => OnFlutter?.Invoke(p) };
             CitizenView.Crowd = _crowd; CitizenView.Sprites = _sprites; CitizenView.Herd = _herd;
+            CitizenView.Wall = p => RoofAt(p) > p.y + 1f;
         }
 
         /// <summary>Attach to a (possibly different) world - used for replays and branches.</summary>
@@ -209,6 +254,19 @@ namespace GOA.Game
             {
                 k.Box(new Vector3(rx, bridgeY + 0.6f, s * 1.6f), new Vector3(VillageLayout.RiverHalfWidth * 2 + 6, 0.12f, 0.12f), Palette.Timber);
                 for (int i = -4; i <= 4; i++) k.Box(new Vector3(rx + i * 2f, bridgeY + 0.35f, s * 1.6f), new Vector3(0.14f, 0.7f, 0.14f), Palette.Timber);
+            }
+            for (int s = -1; s <= 1; s += 2)
+            {
+                // planks up to it from the road, on either bank
+                const int Steps = 6;
+                for (int i = 0; i < Steps; i++)
+                {
+                    float a = rx + s * (VillageLayout.BridgeHalfLength + TerrainBuilder.BridgeRamp * i / Steps), b = rx + s * (VillageLayout.BridgeHalfLength + TerrainBuilder.BridgeRamp * (i + 1f) / Steps);
+                    float ya = TerrainBuilder.Floor(a, 0) - 0.02f, yb = TerrainBuilder.Floor(b, 0) - 0.02f;
+                    k.M = Matrix4x4.TRS(new Vector3((a + b) / 2, (ya + yb) / 2 - 0.12f, 0), Quaternion.Euler(0, 0, Mathf.Atan2(yb - ya, b - a) * Mathf.Rad2Deg), Vector3.one);
+                    k.Box(Vector3.zero, new Vector3(Mathf.Abs(b - a) + 0.06f, 0.24f, 3.4f), Palette.Timber * (i % 2 == 0 ? 1.18f : 1.3f));
+                }
+                k.M = Matrix4x4.identity;
             }
             k.Box(new Vector3(rx - 4, bridgeY - 0.8f, 0), new Vector3(1.2f, 1.6f, 3.6f), Palette.Stone);
             k.Box(new Vector3(rx + 4, bridgeY - 0.8f, 0), new Vector3(1.2f, 1.6f, 3.6f), Palette.Stone);
@@ -387,7 +445,7 @@ namespace GOA.Game
             CitizenView.CameraPos = cam ? cam.transform.position : Vector3.zero;
             if (cam) CitizenView.CameraFacing = cam.transform.rotation;
             float step = simSpeed <= 0 ? 0 : dt * Mathf.Clamp(simSpeed / 120f, 1f, 2.2f);   // how much acting time passes
-            _crowd.Begin(); _sprites.Begin(); _herd.Begin(); _feet.Clear();
+            _crowd.Begin(); _sprites.Begin(); _herd.Begin(); _feet.Clear(); InSight.Clear();
             // villagers
             foreach (var c in w.Citizens)
             {
@@ -399,6 +457,7 @@ namespace GOA.Game
                 }
                 if (!c.IsActive) { if (v) { Destroy(v.gameObject); } _citizens.Remove(c.id); continue; }
                 v.Tick(w, c, t, dt, simSpeed);
+                if (v.Visible) InSight.Add(v);
                 if (v.Visible && v.transform.position.x < 12 && v.transform.position.x > -12) _feet.Add(new Vector2(v.transform.position.x, v.transform.position.z));
             }
 
@@ -406,6 +465,7 @@ namespace GOA.Game
             _map.Tick(w, t, Atmosphere ? Atmosphere.Night : 0);
             TickProps(t, dt, step);
             _mayhem.Tick(w, t, step);
+            DrawLoose?.Invoke(_herd, _mayhem, dt);
             if (_mayhem.Bolting(w, t, out var bolts)) _pigeons.Scare(bolts, 5f);
             _pigeons.Tick(step, Atmosphere && Atmosphere.Night > 0.5f, _feet);
             _herd.Tick(step, Atmosphere && Atmosphere.Night > 0.6f);
@@ -492,7 +552,7 @@ namespace GOA.Game
                     continue;
                 }
                 if (!_props.TryGetValue(p.id, out var pv)) { pv = new PropView(p, _dynamic); _props[p.id] = pv; }
-                pv.Tick(w, p, t, dt, Atmosphere ? Atmosphere.Night : 0, Selected.kind == PickKind.Prop && Selected.id == p.id);
+                pv.Tick(w, p, t, dt, Atmosphere ? Atmosphere.Night : 0, Selected.kind == PickKind.Prop && Selected.id == p.id, Loose(p.id));
             }
         }
 
@@ -528,7 +588,49 @@ namespace GOA.Game
                 }
             }
             float pulse = 2f + Mathf.Sin(Time.time * 4) * 0.8f;
-            foreach (var e in _glimmers) if (e.l) e.l.intensity = pulse;
+            foreach (var e in _glimmers)
+            {
+                if (e.l) e.l.intensity = pulse;
+                if (!e.ps) continue;
+                bool held = LightHeld.HasValue && LightHeld.Value.citizen == e.g.citizenId;
+                var to = held ? LightHeld.Value.at : TerrainBuilder.Ground(e.g.pos) + Vector3.up * 1.9f;
+                if ((to - e.ps.transform.position).sqrMagnitude > 1e-4f) e.ps.transform.position = Vector3.Lerp(e.ps.transform.position, to, 1 - Mathf.Exp(-Time.unscaledDeltaTime * (held ? 18 : 3)));
+            }
+        }
+
+        const float CrowHigh = 4.6f;
+        float _crowIn, _crowLeft; Vector3 _crowFrom;
+        GameObject _load; ItemType? _loadIs;
+
+        /// <summary>What the crow has in its claws, and what falls when it lets go.</summary>
+        void CrowLoad(BirdFlight active, double t)
+        {
+            bool falls = active != null && active.end - active.start <= World.Overhead;
+            var item = active != null ? active.item : World.CrowHas;
+            bool show = CrowOver.HasValue || falls;
+            if (show && (_load == null || _loadIs != item))
+            {
+                if (_load) Destroy(_load);
+                _load = new GameObject("CrowLoad"); _load.transform.SetParent(_dynamic, false);
+                _load.AddComponent<MeshFilter>().sharedMesh = PropView.ItemMesh(item);
+                _load.AddComponent<MeshRenderer>().sharedMaterial = Mats.Stylized("props", rim: 0.3f);
+                _load.transform.localScale = Vector3.one * 1.8f;      // small things, seen from far above
+                _loadIs = item;
+            }
+            if (_load == null) return;
+            if (_load.activeSelf != show) _load.SetActive(show);
+            if (!show) return;
+            var at = _crow.position + Vector3.down * 0.55f;
+            if (falls)
+            {
+                float u = Mathf.Clamp01((float)((t - active.start) / (active.end - active.start)));
+                at = Vector3.Lerp(at, TerrainBuilder.Ground(active.to) + Vector3.up * (active.targetId >= 0 ? 1.7f : 0.1f), u * u);
+                _load.transform.rotation = Quaternion.Euler(u * 420, u * 200, 0);
+            }
+            else _load.transform.rotation = _crow.rotation;
+            _load.transform.position = at;
+            var g = TerrainBuilder.Ground(at.x, at.z);
+            _sprites.Shadow(g, 0.75f, 0.42f);
         }
 
         void TickBirds(double t, float dt)
@@ -538,7 +640,25 @@ namespace GOA.Game
             foreach (var b in World.Birds) if (!b.landed && b.end > t && b.start <= t) active = b;
             var oak = TerrainBuilder.Ground(VillageLayout.OakPos) + new Vector3(1.5f, 11.5f, 0.5f);
             Vector3 pos; Quaternion rot; float flap;
-            if (active != null)
+            if (CrowOver.HasValue)
+            {
+                // it comes at once, in a wide sweep, and then stays over the finger
+                if (_crowIn <= 0) _crowFrom = _crow.position;
+                _crowIn = Mathf.Min(1, _crowIn + Time.unscaledDeltaTime * 2.2f);
+                float u = _crowIn * _crowIn * (3 - 2 * _crowIn);
+                var over = CrowOver.Value + Vector3.up * (CrowHigh + Mathf.Sin(Time.unscaledTime * 5) * 0.12f);
+                pos = Vector3.Lerp(_crowIn < 1 ? _crowFrom : _crow.position, over, _crowIn < 1 ? u : 1 - Mathf.Exp(-Time.unscaledDeltaTime * 16));
+                var way = pos - _crow.position; way.y = 0;
+                rot = Quaternion.Slerp(_crow.rotation, way.magnitude > 0.02f ? Quaternion.LookRotation(way) : Quaternion.Euler(0, _crow.eulerAngles.y, 0), 1 - Mathf.Exp(-Time.unscaledDeltaTime * 9));
+                flap = Mathf.Sin(Time.unscaledTime * 17) * 52;
+            }
+            else if (active != null && active.end - active.start <= World.Overhead)
+            {
+                // it has let go, and looks after it
+                pos = _crow.position; rot = _crow.rotation; flap = Mathf.Sin(Time.time * 17) * 52;
+                _crowIn = 0; _crowLeft = 1;
+            }
+            else if (active != null)
             {
                 float u = Mathf.Clamp01((float)((t - active.start) / (active.end - active.start)));
                 var a = oak; var b = TerrainBuilder.Ground(active.to) + Vector3.up * 2.5f;
@@ -554,11 +674,23 @@ namespace GOA.Game
                 pos = oak + new Vector3(Mathf.Cos(a) * 6, 4 + Mathf.Sin(a * 2) * 1.5f, Mathf.Sin(a) * 6);
                 rot = Quaternion.LookRotation(new Vector3(-Mathf.Sin(a), 0, Mathf.Cos(a)));
                 flap = Mathf.Sin(Time.time * 6) * 25;
+                if (_crowIn > 0) { _crowIn = 0; _crowLeft = 1; }
+                if (_crowLeft > 0)
+                {
+                    // home again, not from one picture to the next
+                    _crowLeft -= Time.unscaledDeltaTime * 0.45f;
+                    var on = Vector3.MoveTowards(_crow.position, pos, Time.unscaledDeltaTime * 34);
+                    if ((on - _crow.position).sqrMagnitude > 1e-5f) rot = Quaternion.Slerp(_crow.rotation, Quaternion.LookRotation(on - _crow.position), 1 - Mathf.Exp(-Time.unscaledDeltaTime * 6));
+                    if ((on - pos).sqrMagnitude < 0.01f) _crowLeft = 0;
+                    pos = on; flap = Mathf.Sin(Time.time * 13) * 45;
+                }
             }
             _crow.position = pos; _crow.rotation = rot;
+            CrowLoad(active, t);
             _crowWingL.localRotation = Quaternion.Euler(0, 0, -flap);
             _crowWingR.localRotation = Quaternion.Euler(0, 0, flap);
 
+            var eye = CitizenView.CameraPos;
             for (int i = 0; i < _flock.Count; i++)
             {
                 float a = Time.time * 0.25f + i * 0.4f;
@@ -573,6 +705,10 @@ namespace GOA.Game
                 var p = c + off;
                 var next = Path(a + 0.01f) + off;
                 if (low) next.y += TerrainBuilder.Height(next.x, next.z);
+                // one that crosses right in front of the camera is only a big dark shape
+                bool near = (p - eye).sqrMagnitude < (low ? 16 * 16 : 30 * 30);
+                if (_flock[i].gameObject.activeSelf == near) _flock[i].gameObject.SetActive(!near);
+                if (near) continue;
                 _flock[i].position = p;
                 _flock[i].rotation = Quaternion.LookRotation(next - p);
                 float f = Mathf.Sin(Time.time * 12 + i) * 45;
@@ -584,7 +720,7 @@ namespace GOA.Game
         void TickGust(double t)
         {
             var g = World.Gust;
-            bool on = g != null && g.end > t;
+            bool on = g != null && g.end > t && t - g.start < 10 * SimTime.Minute;
             Fx.SetRate(_gustFx, on ? 220 : 0);
             if (on)
             {
@@ -736,7 +872,8 @@ namespace GOA.Game
                 // gold when somebody is standing right where it would hurt
                 mat.SetColor("_Color", !valid ? new Color(0.22f, 0.22f, 0.26f) : crowd > 0 ? Palette.Fate * (0.85f + 0.12f * Mathf.Min(4, crowd)) : new Color(0.5f, 1.3f, 1.7f));
             }
-            if (Armed == PowerType.Nudge)
+            if (ByHand) { }
+            else if (Armed == PowerType.Nudge)
             {
                 foreach (var p in World.Props)
                 {
@@ -843,10 +980,17 @@ namespace GOA.Game
                     foreach (var tv in _toys) if (World.GetProp(tv.Key) is Prop sign && sign.type == PropType.ShopSign && e.hasPos && Vec2.Distance(sign.pos, e.pos) < 5f) tv.Value.Bonked();
                     return;
                 case Look.Fly: a?.Fly(2.4f, fate); return;
+                case Look.Bowled: a?.Fly(1.5f, fate); return;
+                case Look.Splat:
+                    if (!a) return;
+                    a.Fall(1, fate); a.Melon(7f); a.Feel(Feeling.Dizzy, 3.4f);
+                    _mayhem.Juice(a.HeadPosition, 26);
+                    return;
                 case Look.Butt: a?.Fly(1.8f, fate); return;
                 case Look.Frog: if (a) { a.Wear(true, 9f); a.Act("confused", 2.8f, fate, "no", 2.4f); a.Feel(Feeling.Shout, 3f); } return;
                 case Look.Sheet:
                     if (!a) return;
+                    if (SheetFrom.HasValue) { _mayhem.SendSheet(SheetFrom.Value, a); return; }
                     foreach (var p in World.Props) if (p.type == PropType.Laundry) { _mayhem.SendSheet(TerrainBuilder.Ground(p.pos) + Vector3.up * 1.9f, a); return; }
                     a.Wear(false, 5f);
                     return;
@@ -936,9 +1080,19 @@ namespace GOA.Game
                 case SimEventType.Strike:
                     if (!e.hasPos) break;
                     _mayhem.Confetti(at + Vector3.up * 2.2f, 80);
-                    RippleFx.Spawn(at, Palette.Fate * 1.3f, 14); RippleFx.Spawn(at, Palette.Fate, 8);
+                    Ring(at, Palette.Fate * 1.3f, 14, true); Ring(at, Palette.Fate, 8);
                     break;
             }
+        }
+
+        /// <summary>
+        /// A ring running out over the ground: here something has happened. Whoever did it with their own finger was looking
+        /// there anyway, and a village full of rings is one nobody can see: only what matters gets one then, and a small one.
+        /// </summary>
+        void Ring(Vector3 at, Color c, float size, bool matters = false)
+        {
+            if (!ByHand) RippleFx.Spawn(at, c, size);
+            else if (matters) RippleFx.Spawn(at, c * 0.8f, Mathf.Min(size * 0.4f, 7f));
         }
 
         public void OnSimEvent(SimEvent e)
@@ -946,7 +1100,7 @@ namespace GOA.Game
             ActOut(e);
             if (!e.hasPos) return;
             var p = TerrainBuilder.Ground(e.pos);
-            if (GameSession.IsNews(e)) { RippleFx.Spawn(p, Palette.FateCool, e.type == SimEventType.TownEvent ? 22 : 9); Burst(_sparkles, p + Vector3.up * 2f, 30); }
+            if (GameSession.IsNews(e)) { Ring(p, Palette.FateCool, e.type == SimEventType.TownEvent ? 22 : 9, true); Burst(_sparkles, p + Vector3.up * 2f, 30); }
             switch (e.type)
             {
                 case SimEventType.Intervention:
@@ -958,45 +1112,45 @@ namespace GOA.Game
                         PowerType.Drop => new Color(0.9f, 0.9f, 1.1f), PowerType.Beckon => new Color(1.5f, 0.75f, 0.55f), PowerType.FrogRain => new Color(0.5f, 1.5f, 0.5f),
                         PowerType.DanceFever => new Color(1.6f, 0.6f, 1.4f), PowerType.ShootingStar => new Color(0.7f, 1.1f, 1.9f), _ => Palette.Fate
                     };
-                    RippleFx.Spawn(p, col, e.power == PowerType.Gust ? 16 : 10);
-                    RippleFx.Spawn(p, col * 0.7f, e.power == PowerType.Gust ? 9 : 5);
+                    Ring(p, col, e.power == PowerType.Gust ? 16 : 10);
+                    Ring(p, col * 0.7f, e.power == PowerType.Gust ? 9 : 5);
                     Burst(_sparkles, p + Vector3.up, 60);
                     if (e.power == PowerType.Nudge) Burst(_dust, p, 5);
-                    if (World.IsMiracle(e.power)) { RippleFx.Spawn(p, col, 26); RippleFx.Spawn(p, col * 0.8f, 18); Burst(_sparkles, p + Vector3.up * 2f, 140); }
+                    if (World.IsMiracle(e.power)) { Ring(p, col, 26, true); Ring(p, col * 0.8f, 18); Burst(_sparkles, p + Vector3.up * 2f, 140); }
                     if (e.power == PowerType.Tremor) { Burst(_dust, p, 60); DebrisFx.Spawn(p + Vector3.up * 0.3f, Palette.Stone, 12, 6f); }
                     break;
                 }
                 case SimEventType.Prank:
                     Burst(_dust, p, 18);
-                    RippleFx.Spawn(p, Palette.Fate, 7);
+                    Ring(p, Palette.Fate, 7);
                     break;
                 case SimEventType.Tumble:
                     Burst(_dust, p, 7);
                     break;
                 case SimEventType.Quarrel:
                     Burst(_dust, p, 8);
-                    RippleFx.Spawn(p, new Color(1.6f, 0.35f, 0.25f), 4);
+                    Ring(p, new Color(1.6f, 0.35f, 0.25f), 4);
                     break;
                 case SimEventType.Mishap:
                 case SimEventType.FoodLoss:
                     Burst(_dust, p, 14);
-                    if (e.causes.Length > 0 || e.roots.Length > 0) RippleFx.Spawn(p, Palette.FateCool, 5);
+                    if (e.causes.Length > 0 || e.roots.Length > 0) Ring(p, Palette.FateCool, 5);
                     break;
                 case SimEventType.Meeting:
                 case SimEventType.Friendship:
                 case SimEventType.Courtship:
                     Burst(_sparkles, p + Vector3.up * 1.6f, e.magnitude >= 2 ? 35 : 15);
-                    if (e.roots.Length > 0) RippleFx.Spawn(p, Palette.Fate, 5);
+                    if (e.roots.Length > 0) Ring(p, Palette.Fate, 5);
                     break;
                 case SimEventType.Rivalry:
                 case SimEventType.Brawl:
                     Burst(_dust, p, 8);
-                    RippleFx.Spawn(p, new Color(1.6f, 0.35f, 0.25f), 5);
+                    Ring(p, new Color(1.6f, 0.35f, 0.25f), 5);
                     break;
                 case SimEventType.FireStarted:
                 case SimEventType.FireSpread:
                     Burst(_dust, p, 20);
-                    RippleFx.Spawn(p, new Color(1.9f, 0.7f, 0.2f), 12);
+                    Ring(p, new Color(1.9f, 0.7f, 0.2f), 12, true);
                     break;
                 case SimEventType.FireExtinguished:
                     Burst(_splash, p + Vector3.up * 1.5f, 120);
@@ -1017,7 +1171,7 @@ namespace GOA.Game
                 case SimEventType.BuildingDestroyed:
                     Burst(_dust, p, 70);
                     DebrisFx.Spawn(p + Vector3.up * 2f, Palette.Timber, 22, 7f);
-                    RippleFx.Spawn(p, new Color(1.6f, 0.6f, 0.25f), 14);
+                    Ring(p, new Color(1.6f, 0.6f, 0.25f), 14);
                     break;
                 case SimEventType.CartRoll:
                     Burst(_dust, p, 40);
@@ -1032,18 +1186,40 @@ namespace GOA.Game
                 case SimEventType.Spark:
                 case SimEventType.Apprenticeship:
                     Burst(_sparkles, p + Vector3.up * 1.5f, e.magnitude >= 3 ? 60 : 25);
-                    if (e.magnitude >= 3) RippleFx.Spawn(p, Palette.Fate, 7);
+                    if (e.magnitude >= 3) Ring(p, Palette.Fate, 7);
                     break;
                 case SimEventType.Invention:
                 case SimEventType.Election:
                 case SimEventType.Marriage:
                 case SimEventType.Birth:
                     Burst(_sparkles, p + Vector3.up * 2, 90);
-                    RippleFx.Spawn(p, e.roots.Length > 0 ? Palette.Fate : Palette.FateCool, 16);
+                    Ring(p, e.roots.Length > 0 ? Palette.Fate : Palette.FateCool, 16);
                     break;
             }
         }
 
+
+        /// <summary>What lies about whole after something else has brought it down.</summary>
+        public System.Collections.Generic.List<Fallen> Lying(Prop p) => Toy(p.id)?.Lying(_mayhem.Rolled) ?? new System.Collections.Generic.List<Fallen>();
+        /// <summary>A pebble, trinket, lantern or cart as it is drawn (null: it has not been drawn yet).</summary>
+        public Transform Single(int id) => _props.TryGetValue(id, out var p) ? p.Body : null;
+        /// <summary>Time has stood still until now, and in the next picture it goes on: whoever falls may fall.</summary>
+        public void Wake() => _simSpeed = Mathf.Max(_simSpeed, 120);
+        /// <summary>The toy that stands here as it is drawn (null: it has not been drawn yet).</summary>
+        internal ToyView Toy(int id) => _toys.TryGetValue(id, out var t) ? t : null;
+        public CitizenView Person(int id) => _citizens.TryGetValue(id, out var v) && v && v.Visible ? v : null;
+
+        public void BurstMelon(Vector3 at) => _mayhem.Burst(at);
+        /// <summary>Something catches the light for a moment.</summary>
+        public void Glint(Vector3 at, float size) => _sparkles.Emit(new ParticleSystem.EmitParams { position = at, startSize = 0.55f * size, startLifetime = 0.8f, velocity = Vector3.up * 0.25f }, 1);
+        public void Dust(Vector3 at, int n) => Burst(_dust, at, n);
+        public void Splash(Vector3 at, int n)
+        {
+            Burst(_splash, at, n);
+            RippleFx.Spawn(at, new Color(0.55f, 0.85f, 1.1f) * 0.8f, 2.5f + n * 0.03f);
+        }
+        /// <summary>Something loose comes past: pigeons go up, sheep and hens run.</summary>
+        public void Startle(Vector3 at, float reach) { _pigeons.Scare(at, reach); _herd.Scare(at, reach); }
 
         /// <summary>A golden burst at a point (codex discoveries).</summary>
         public void Celebrate(Vector3 at)
@@ -1189,6 +1365,53 @@ namespace GOA.Game
                 _mr.sharedMaterials = _mats;
             }
 
+            // a map of how high it is, one number for each patch this wide (metres); drawn up when somebody first asks
+            const float Patch = 0.3f;
+            float[] _tops; int _wide, _deep; Vector2 _corner;
+
+            /// <summary>How high it is here (the lowest number there is: it doesn't reach this far).</summary>
+            public float Top(float x, float z)
+            {
+                float dx = x - _b.pos.x, dz = z - _b.pos.z, far = Mathf.Max(_b.size.x, _b.size.z) * 0.75f + 4;
+                if (dx * dx + dz * dz > far * far || !_mr.enabled || !_mf.sharedMesh) return float.MinValue;
+                if (_tops == null) Survey(_mf.sharedMesh);
+                var at = _go.transform.position;
+                var p = _go.transform.InverseTransformPoint(new Vector3(x, at.y, z));
+                int i = Mathf.FloorToInt((p.x - _corner.x) / Patch), j = Mathf.FloorToInt((p.z - _corner.y) / Patch);
+                if (i < 0 || j < 0 || i >= _wide || j >= _deep) return float.MinValue;
+                float high = _tops[j * _wide + i];
+                return high == float.MinValue ? high : at.y + high * _go.transform.localScale.y;
+            }
+
+            void Survey(Mesh mesh)
+            {
+                var size = mesh.bounds;
+                _corner = new Vector2(size.min.x, size.min.z);
+                _wide = Mathf.CeilToInt(size.size.x / Patch) + 1; _deep = Mathf.CeilToInt(size.size.z / Patch) + 1;
+                _tops = new float[_wide * _deep];
+                for (int i = 0; i < _tops.Length; i++) _tops[i] = float.MinValue;
+                var v = mesh.vertices; var t = mesh.triangles;
+                int I(float x) => Mathf.Clamp(Mathf.FloorToInt((x - _corner.x) / Patch), 0, _wide - 1);
+                int J(float z) => Mathf.Clamp(Mathf.FloorToInt((z - _corner.y) / Patch), 0, _deep - 1);
+                for (int k = 0; k + 2 < t.Length; k += 3)
+                {
+                    Vector3 a = v[t[k]], b = v[t[k + 1]], c = v[t[k + 2]];
+                    float det = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
+                    if (Mathf.Abs(det) < 1e-5f) continue;      // a wall is a line from above
+                    int i0 = I(Mathf.Min(a.x, Mathf.Min(b.x, c.x))), i1 = I(Mathf.Max(a.x, Mathf.Max(b.x, c.x)));
+                    int j0 = J(Mathf.Min(a.z, Mathf.Min(b.z, c.z))), j1 = J(Mathf.Max(a.z, Mathf.Max(b.z, c.z)));
+                    for (int j = j0; j <= j1; j++)
+                        for (int i = i0; i <= i1; i++)
+                        {
+                            float x = _corner.x + (i + 0.5f) * Patch, z = _corner.y + (j + 0.5f) * Patch;
+                            float p = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / det, q = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / det, r = 1 - p - q;
+                            if (p < -0.001f || q < -0.001f || r < -0.001f) continue;
+                            int n = j * _wide + i;
+                            _tops[n] = Mathf.Max(_tops[n], p * a.y + q * b.y + r * c.y);
+                        }
+                }
+            }
+
             public void Tick(World w, double t, float dt, float night)
             {
                 var b = _b;
@@ -1201,6 +1424,7 @@ namespace GOA.Game
                     _key = key;
                     var r = BuildingFactory.Build(b);
                     _mf.sharedMesh = r.mesh;
+                    _tops = null;
                     _height = r.height;
                     _chimney = r.chimney;
                     if (_spinner) UnityEngine.Object.Destroy(_spinner.gameObject);
@@ -1274,6 +1498,7 @@ namespace GOA.Game
             readonly ParticleSystem _glint;
             readonly Transform _wheelA, _wheelB;
             float _spin;
+            Quaternion? _turn;       // as the player left it
             static Mesh _pebble, _lantern, _cart, _wheel;
 
             public PropView(Prop p, Transform parent)
@@ -1286,7 +1511,18 @@ namespace GOA.Game
                 switch (p.type)
                 {
                     case PropType.Pebble:
-                        if (_pebble == null) { var k = new MeshKit(); k.Blob(new Vector3(0, 0.12f, 0), new Vector3(0.3f, 0.2f, 0.26f), new Color(0.62f, 0.6f, 0.58f), 11, 0.25f, 1); _pebble = k.ToMesh("Pebble"); }
+                        if (_pebble == null)
+                        {
+                            // a round, pale one with a white vein right through it, so that one sees it roll
+                            var k = new MeshKit(); float r = Make.Of(LooseKind.Pebble).radius;
+                            k.Blob(Vector3.zero, new Vector3(r * 1.03f, r * 0.94f, r), new Color(0.70f, 0.67f, 0.63f), 11, 0.1f, 2);
+                            k.M = Matrix4x4.TRS(Vector3.zero, Quaternion.Euler(24, 0, 31), Vector3.one);
+                            k.Blob(Vector3.zero, new Vector3(r * 1.06f, r * 0.2f, r * 1.06f), new Color(0.97f, 0.95f, 0.90f), 5, 0.05f, 2);
+                            k.M = Matrix4x4.TRS(new Vector3(0, r * 0.62f, r * 0.42f), Quaternion.Euler(34, 0, 0), Vector3.one);
+                            k.Blob(Vector3.zero, new Vector3(r * 0.36f, r * 0.2f, r * 0.30f), new Color(0.52f, 0.49f, 0.47f), 3, 0.1f, 1);
+                            k.M = Matrix4x4.identity;
+                            _pebble = k.ToMesh("Pebble");
+                        }
                         mf.sharedMesh = _pebble;
                         break;
                     case PropType.Lantern:
@@ -1332,6 +1568,8 @@ namespace GOA.Game
                 }
             }
 
+            public Transform Body => _go.transform;
+
             Transform Wheel(Vector3 at)
             {
                 var g = new GameObject("Wheel");
@@ -1342,7 +1580,7 @@ namespace GOA.Game
                 return g.transform;
             }
 
-            static Mesh ItemMesh(ItemType t)
+            public static Mesh ItemMesh(ItemType t)
             {
                 var k = new MeshKit();
                 switch (t)
@@ -1365,40 +1603,48 @@ namespace GOA.Game
                 return k.ToMesh("Item");
             }
 
-            public void Tick(World w, Prop p, double t, float dt, float night, bool selected)
+            /// <param name="loose">Where it is while the player has it, or while it still rolls (null: it lies where the village says).</param>
+            public void Tick(World w, Prop p, double t, float dt, float night, bool selected, Body loose)
             {
-                bool show = p.active && !(p.type == PropType.Lantern && p.state == 2);
+                bool show = p.active && !(p.type == PropType.Lantern && (p.state == 2 || (p.state > World.ByHand && loose == null)));
                 if (_go.activeSelf != show) _go.SetActive(show);
                 if (!show) return;
                 var g = TerrainBuilder.Ground(p.type == PropType.Cart ? w.CartPosition(t) : p.pos);
+                if (loose != null) { _turn = loose.turn; g = new Vector3(loose.at.x, loose.at.y - loose.Make.radius, loose.at.z); }
                 switch (p.type)
                 {
                     case PropType.Pebble:
-                        _go.transform.position = g;
-                        _go.transform.rotation = Quaternion.Euler(0, p.id * 47, 0);
+                        _go.transform.position = g + Vector3.up * Make.Of(LooseKind.Pebble).radius * 0.94f;
+                        _go.transform.rotation = _turn ?? Quaternion.Euler(p.id * 31, p.id * 47, p.id * 73);
                         _go.transform.localScale = Vector3.one * (selected ? 1.25f : 1f);
+                        if (CitizenView.BlobShadows) CitizenView.Sprites?.Shadow(TerrainBuilder.Ground(g.x, g.z), 0.36f, 0.40f);
                         break;
                     case PropType.Lantern:
-                        if (p.state == 0) { _go.transform.position = g + Vector3.up * 2.35f; _go.transform.rotation = Quaternion.Euler(Mathf.Sin(Time.time * 1.3f) * 3, 0, 0); }
+                        if (loose != null) { _go.transform.position = loose.at; _go.transform.rotation = loose.turn; }
+                        else if (p.state == 0) { _go.transform.position = g + Vector3.up * 2.35f; _go.transform.rotation = Quaternion.Euler(Mathf.Sin(Time.time * 1.3f) * 3, 0, 0); }
                         else { _go.transform.position = g + new Vector3(0.3f, 0.15f, 0.2f); _go.transform.rotation = Quaternion.Euler(80, 30, 0); }
                         double h = SimTime.HourOfDay(t);
-                        bool lit = (h >= 18 || h < 1) && p.state == 0;
-                        if (_light) _light.intensity = lit ? 2.2f + Mathf.Sin(Time.time * 9) * 0.15f : 0;
+                        bool lit = (h >= 18 || h < 1) && (p.state == 0 || loose != null);
+                        // on the ground, still burning: the oil runs out of it
+                        bool burns = loose == null && p.state == 1 && (h >= 18 || h < 1) && t - p.placedTime < 6 * SimTime.Minute;
+                        if (_light) _light.intensity = lit ? 2.2f + Mathf.Sin(Time.time * 9) * 0.15f : burns ? 3f + Mathf.Sin(Time.time * 23) * 0.9f : 0;
                         break;
                     case PropType.Cart:
                     {
                         _go.transform.position = g;
                         var dir = new Vector3(VillageLayout.CartEnd.x - VillageLayout.CartStart.x, 0, VillageLayout.CartEnd.z - VillageLayout.CartStart.z);
                         float tilt = p.state == 2 ? 14 : 0;
-                        _go.transform.rotation = Quaternion.LookRotation(dir) * Quaternion.Euler(-tilt, 0, tilt * 0.5f);
-                        if (w.Cart != null && !w.Cart.done) _spin += dt * 600;
+                        if (w.Cart != null || (loose == null && Vec2.Distance(p.pos, p.originalPos) < 0.5f)) _turn = null;   // back in its place
+                        _go.transform.rotation = (_turn ?? Quaternion.LookRotation(dir)) * Quaternion.Euler(-tilt, 0, tilt * 0.5f);
+                        if (loose != null) _spin = loose.spin;
+                        else if (w.Cart != null && !w.Cart.done) _spin += dt * 600;
                         if (_wheelA) _wheelA.localRotation = Quaternion.Euler(_spin, 0, 0);
                         if (_wheelB) _wheelB.localRotation = Quaternion.Euler(_spin, 0, 0);
                         break;
                     }
                     case PropType.GroundItem:
-                        _go.transform.position = g + Vector3.up * 0.04f;
-                        _go.transform.rotation = Quaternion.Euler(0, (float)(t * 0.01) % 360, 0);
+                        _go.transform.position = g + Vector3.up * (loose != null ? loose.Make.radius : 0.04f);
+                        _go.transform.rotation = loose != null ? loose.turn : Quaternion.Euler(0, (float)(t * 0.01) % 360, 0);
                         break;
                 }
             }

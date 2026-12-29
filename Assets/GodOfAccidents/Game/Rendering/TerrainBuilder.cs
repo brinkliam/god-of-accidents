@@ -105,7 +105,19 @@ namespace GOA.Game
             return h;
         }
 
-        public static Vector3 Ground(float x, float z) => new Vector3(x, Height(x, z), z);
+        /// <summary>How high the planks of the bridge lie, and how long the ramps at its ends are.</summary>
+        public const float BridgeDeck = WaterLevel + 1.075f, BridgeRamp = 4.5f;
+
+        /// <summary>What people, animals and loose things stand on: the ground, or the planks of the bridge.</summary>
+        public static float Floor(float x, float z)
+        {
+            float h = Height(x, z);
+            if (h >= BridgeDeck || Mathf.Abs(z) > VillageLayout.BridgeHalfWidth) return h;
+            float past = Mathf.Abs(x - VillageLayout.RiverX(0)) - VillageLayout.BridgeHalfLength;
+            return past > BridgeRamp ? h : Mathf.Max(h, Mathf.Lerp(BridgeDeck, h, past / BridgeRamp));
+        }
+
+        public static Vector3 Ground(float x, float z) => new Vector3(x, Floor(x, z), z);
         public static Vector3 Ground(Vec2 p) => Ground(p.x, p.z);
 
         public static Vector3 Normal(float x, float z)
@@ -399,6 +411,23 @@ namespace GOA.Game
 #endif
 
         /// <summary>March a ray against the height field. Returns false if it never hits the ground.</summary>
+        /// <summary>
+        /// Where on the village a finger points: like <see cref="Raycast"/>, but it stays on the planks of the bridge and on the
+        /// water instead of reaching through them.
+        /// </summary>
+        public static bool Touch(Ray ray, out Vector3 hit)
+        {
+            if (ray.direction.y < -0.02f)
+            {
+                var deck = ray.GetPoint((BridgeDeck - ray.origin.y) / ray.direction.y);
+                if (VillageLayout.OnBridge(new Vec2(deck.x, deck.z))) { hit = deck; return true; }
+            }
+            if (!Raycast(ray, out hit)) return false;
+            float water = RiverSurface(hit.z);
+            if (hit.y < water && ray.direction.y < -0.02f && Roller.IsWater(hit.x, hit.z)) hit = ray.GetPoint((water - ray.origin.y) / ray.direction.y);
+            return true;
+        }
+
         public static bool Raycast(Ray ray, out Vector3 hit, float maxDist = 1500)
         {
             hit = default;

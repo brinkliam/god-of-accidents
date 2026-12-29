@@ -21,8 +21,12 @@ namespace GOA.Game
 
         public bool On { get; private set; }
 
+        /// <summary>For how many seconds people who lie about in a heap are worth looking at, and for how many of them more than anything else.</summary>
+        const float Heap = 7f, Best = 2.5f;
+
         struct Spot { public Vector3 at; public float when, weight; }
         readonly List<Spot> _hot = new List<Spot>();
+        readonly List<Spot> _fallen = new List<Spot>();
         Vector3 _at, _goal, _speed, _homeAt;
         float _homeDist, _homeYaw, _homePitch, _dist, _yaw, _pitch;
         float _clock;        // seconds that the village has been moving: a pause doesn't count
@@ -48,7 +52,7 @@ namespace GOA.Game
             }
             On = true;
             rig.TakeOver();
-            _hot.Clear();
+            _hot.Clear(); _fallen.Clear();
             _goal = _anchor = at; _leash = leash; _room = room;
             _begunAt = Time.unscaledTime;
             _lastSeen = _clock;
@@ -71,6 +75,7 @@ namespace GOA.Game
             _hot.Add(new Spot { at = at, when = _clock, weight = Mathf.Clamp(worth / 25f, 0.4f, 4f) * (talk ? 0.35f : 1f) });
             _lastSeen = _clock;
             if (_hot.Count > 60) _hot.RemoveAt(0);
+            if (ScoreKeeper.IsFall(e)) { _fallen.Add(new Spot { at = at, when = _clock }); if (_fallen.Count > 60) _fallen.RemoveAt(0); }
         }
 
         /// <summary>Once a frame while the village moves. <paramref name="t"/>: the moment on the screen.</summary>
@@ -145,13 +150,26 @@ namespace GOA.Game
                 }
                 if (sum > 0) Offer(mid / sum, sum);
             }
+            // eighteen people on their backs are a better picture than one melon that rolls away from them
+            foreach (var h in _fallen)
+            {
+                if (now - h.when > Heap) continue;
+                float sum = 0; var mid = Vector3.zero;
+                foreach (var o in _fallen)
+                {
+                    if (now - o.when > Heap || Flat(o.at - h.at) > Together) continue;
+                    float v = 0.5f * (1 - Mathf.Max(0, now - o.when - Best) / (Heap - Best));
+                    sum += v; mid += o.at * v;
+                }
+                if (sum > 0.8f) Offer(mid / sum, sum);
+            }
             foreach (var r in w.Runners)
             {
                 if (r.done || t < r.start || t >= r.end || !Ours(w, r.causeEventId)) continue;
                 // where it will be in a moment, so the camera is there with it
                 var p = w.RunnerPosition(r, t + 90);
-                float worth = r.aim >= 0 ? 1.1f : 0.35f;
-                foreach (var c in w.Citizens) if (c.IsActive && w.IsAwakeOutside(c) && !r.hit.Contains(c.id) && Vec2.Distance(w.PositionAt(c, t), p) < 7f) worth += 0.8f;
+                float worth = r.aim >= 0 ? 1.1f : 0.35f; int near = 0;
+                foreach (var c in w.Citizens) if (near < 3 && c.IsActive && w.IsAwakeOutside(c) && !r.hit.Contains(c.id) && Vec2.Distance(w.PositionAt(c, t), p) < 7f) { worth += 0.8f; near++; }
                 if (worth > 1f) _lastSeen = now;
                 Offer(TerrainBuilder.Ground(p), worth);
             }

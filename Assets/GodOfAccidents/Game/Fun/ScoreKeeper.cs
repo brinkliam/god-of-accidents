@@ -56,7 +56,7 @@ namespace GOA.Game
         {
             switch (e.look)
             {
-                case Look.Fly: case Look.Bonk: case Look.Butt: return 30;
+                case Look.Fly: case Look.Bonk: case Look.Butt: case Look.Bowled: case Look.Splat: return 30;
                 case Look.Slip: return 25;
                 case Look.Fall: return 20;
                 case Look.Sheet: return 40;

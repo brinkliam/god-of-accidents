@@ -126,16 +126,20 @@ namespace GOA.Sim
         }
 
         /// <summary>Light, optional direction for sandbox worlds. Never wins or fails anything.
-        /// A ladder of twelve: each comes with a tip on how to make it happen.</summary>
+        /// A ladder of fifteen: the first ones are for the hands, and each comes with a tip on how to make it happen.</summary>
         static void OptionalGoals(World w, ChallengeStatus s)
         {
             s.state = ChallengeState.None;
             s.headline = "Optional goals - play however you like.";
-            bool chain3 = false, chain6 = false, meet = false, spark = false, friends = false, romance = false, apprentice = false, invention = false;
+            bool chain3 = false, chain6 = false, meet = false, spark = false, friends = false, romance = false, apprentice = false, invention = false, strike = false, butted = false;
+            int held = 0, kinds = 0;       // which kinds of things have been in the player's hands, and how many
             foreach (var e in w.Ledger.Events)
             {
                 if (e.type == SimEventType.Invention) invention = true;
+                if (e.IsIntervention && kinds < Grabs && World.HeldIn(e) is PropType had && (held & (1 << (int)had)) == 0) { held |= 1 << (int)had; kinds++; }
                 if (e.roots.Length == 0) continue;
+                if (e.type == SimEventType.Strike) strike = true;
+                if (e.look == Look.Butt) butted = true;
                 if (e.depth >= 3) chain3 = true;
                 if (e.depth >= 6) chain6 = true;
                 if (e.type == SimEventType.Meeting) meet = true;
@@ -144,24 +148,30 @@ namespace GOA.Sim
                 if (e.type == SimEventType.Courtship || e.type == SimEventType.Marriage) romance = true;
                 if (e.type == SimEventType.Apprenticeship) apprentice = true;
             }
-            s.Add("Use a divine power (tap a glowing marker)", w.InterventionCount > 0,
-                "Pick a power at the bottom, then tap one of the glowing rings.");
+            s.Add("Cause your first accident", w.InterventionCount > 0,
+                "Hold a pebble or a barrel and push it into somebody's way. That is all it takes.");
+            s.Add("Bowl three people over with one push", strike,
+                "Find three who stand close together, on the square or on the green. Hold a pebble or a barrel, take a run-up, and let go with a flick.");
+            s.Add("Let the goats loose on somebody", butted,
+                "Hold the gate of the goat pasture, in the south-east, and swing it open. The goats run after your finger: lead them to somebody.");
+            s.Add($"Grab {Grabs} different kinds of things", kinds >= Grabs,
+                $"{(kinds == 0 ? "" : $"That is {kinds} so far. ")}Pebbles, barrels, melons, the washing, the beehive, the shop sign, the goat gate, the bell rope, the hay cart, the tavern lantern: hold it, and see what it does.");
             s.Add("Start a chain reaction three links long", chain3,
-                "Nudge the tavern lantern in the evening (a hero stamps it out and the tavern drinks to them), or Nudge the hay cart's wheel chock and wait for the builders to start mending the well next morning.");
+                "Roll a barrel or throw a melon at somebody where others can see it: they go down, and the others laugh. Or shove the hay cart down the lane into the well, and wait for the builders next morning.");
             s.Add("Bring two strangers together", meet,
-                "Beckon: tap one villager, then someone they don't know. The first walks over and they meet.");
+                "Pick the Light and put your finger down beside a villager. Lead them to somebody they don't know, and let go there.");
             s.Add("Turn a meeting you caused into a friendship", friends,
-                "Beckon the same two people together again. Two good talks make friends.");
+                "Lead the same two people together again with the Light. Two good talks make friends.");
             s.Add("Wake a spark of wonder in a young mind", spark,
-                "Beckon a Curious child over to the tinkerer or a scholar (tap villagers to see who is Curious).");
+                "Lead a Curious child to the tinkerer or a scholar with the Light (tap villagers to see who is Curious).");
             s.Add("Grow the hamlet into a village", w.Era >= Era.Village,
                 "Reach 40 people or one invention. Speed time up with the fast-forward button.");
             s.Add("Kindle a romance", romance,
-                "Beckon two single grown-ups of about the same age together (tap a villager to see if they're single). Romantic ones fall fastest. If nothing sparks, beckon the same two together again: it grows on them.");
+                "Lead one single grown-up to another of about the same age with the Light (tap a villager to see if they're single). Romantic ones fall fastest. If nothing sparks, bring the same two together again: it grows on them.");
             s.Add("Set a youngster on a new path (an apprenticeship)", apprentice,
-                "Beckon a Curious youngster (7-19) to the tinkerer or a scholar who is Kind, Curious or lonely.");
+                "Lead a Curious youngster (7-19) with the Light to the tinkerer or a scholar who is Kind, Curious or lonely.");
             s.Add("A chain reaction six links long", chain6,
-                "On a dry night, once the tavern has emptied (about 11pm), Nudge its lantern, then Gust from the tavern toward the nearest cottage. Watch the fire, the rebuilding and the toasts that follow.");
+                "On a dry night, once the tavern has emptied (about 11pm), take its lantern off the hook and let it drop on the porch. Then swipe the Wind from the tavern toward the nearest cottage. Watch the fire, the rebuilding and the toasts that follow.");
             s.Add("A village of 50 souls", w.Population >= 50,
                 "Weddings and full bellies grow families. Kindle a romance or two, then let the seasons turn.");
             s.Add("See an invention change the vale", invention,
@@ -171,6 +181,8 @@ namespace GOA.Sim
             int done = 0; foreach (var st in s.steps) if (st.done) done++;
             if (done == s.steps.Count) s.headline = "Every goal reached. The vale is yours to play with.";
         }
+
+        const int Grabs = 6;
 
         static int Stars(World w)
         {
