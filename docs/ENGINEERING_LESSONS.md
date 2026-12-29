@@ -144,6 +144,11 @@ Rules this project has already paid for. Each one came from a real bug; follow t
   that, the end of the row is pushed out of the page. The layout check (`lint`) reports what a page cuts off at its side.
 - A list that opens lies on nothing else that is there to be read or pressed, on the lowest screen as well. Where there is no
   height for its rows, they go into two columns.
+- A button that opens and closes something asks whether it can be seen, not whether it exists. The card of a wish was there, behind
+  the open drawer, and the press that was meant to show it closed it. What was asked for last is seen: what would hide it goes
+  first (`MakeRoom`), or stands beside it where there is room for both.
+- Look at pairs, too: open each of the things that can stay open while each of the others is, in both orders. Going through the
+  pages one at a time, at every size, had found none of that.
 - What gets the room that is left over needs an answer for "none". The chronicle stood there as a heading without entries, or as a
   stub of a few pixels. It hides now until one entry fits, and is measured again for every new entry: in a full list one goes as
   one comes, so that the size of the list never tells.

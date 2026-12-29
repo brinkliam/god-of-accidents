@@ -115,8 +115,8 @@ namespace GOA.Game
             _wish.RegisterCallback<ClickEvent>(_ =>
             {
                 Audio?.Ui("select");
-                if (_wishCard?.parent != null) _wishCard.RemoveFromHierarchy();
-                else if (S.Wishes.Current != null) { ClosePick(); ClearCards(); SetDrawer("drawer-closed"); ShowWishCard(S.Wishes.Current, 20f); }
+                if (WishShown) _wishCard.RemoveFromHierarchy();
+                else if (S.Wishes.Current != null) { MakeRoom(); ClearCards(); ShowWishCard(S.Wishes.Current, 20f); }
             });
             bar.Insert(0, _wish);
             Show(_wish, false);
@@ -269,7 +269,7 @@ namespace GOA.Game
             {
                 _wishName.text = S.World.GetCitizen(wish.wisher)?.firstName ?? "Wish";
                 _wishName.EnableInClassList("power-name-long", _wishName.text.Length > 7);
-                _wish.EnableInClassList("power-on", _wishCard?.parent != null);
+                _wish.EnableInClassList("power-on", WishShown);
             }
             double hour = SimTime.HourOfDay((long)S.DisplayTime);
             bool night = (hour >= 21.5 || hour < 5.5) && _lesson == Lesson.None;
@@ -694,8 +694,22 @@ namespace GOA.Game
 
         void Arm(PowerType p) { if (S.Round == null) _favourite = p; ClosePick(); if (PC.Active != p) PC.Select(p); RefreshPowers(); }
 
+        /// <summary>
+        /// Something has been asked for that comes up at the bottom. What would hide it goes first: the list of miracles and a power
+        /// that was about to be used, and on a small screen the drawer and the page about somebody, too.
+        /// </summary>
+        void MakeRoom()
+        {
+            ClosePick();
+            if (PC.Active.HasValue) { PC.Select(null); RefreshPowers(); }
+            if (!_root.ClassListContains("compact")) return;
+            SetDrawer("drawer-closed");
+            if (Reading) CloseInspector();
+        }
+
         void OpenPick()
         {
+            MakeRoom();
             bool ready = S.Score.Charged;
             _toasts.Clear();
             if (_momentCard?.parent == _bannerLayer) SweepCards();      // ("a miracle is ready", says the one about a new rank, and would lie on the list)
@@ -729,6 +743,9 @@ namespace GOA.Game
         void ClosePick() { _pick?.RemoveFromHierarchy(); _pick = null; }
 
         // ------------------------------------------------------------------ wishes
+
+        /// <summary>The card of the wish can be seen: it may just as well be there and wait until something else has gone.</summary>
+        bool WishShown => _wishCard?.parent != null && _stack.style.display != DisplayStyle.None;
 
         VisualElement ShowWishCard(Wish w, float seconds)
         {

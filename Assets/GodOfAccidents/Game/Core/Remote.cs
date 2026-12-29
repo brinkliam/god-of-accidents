@@ -94,7 +94,7 @@ namespace GOA.Game
         {
             if (B == null || B.UI == null || B.Session == null) return;
             if (_pc == null) { _pc = FindAnyObjectByType<PowerController>(); Prepare(); }
-            MoveFinger();
+            MoveFinger(); MoveSwipe();
             _frames++; _frameTime += Time.unscaledDeltaTime;
             // without a window nothing else holds it back (the setting for it only counts in one), and the computer has other things to do
             double spare = 0.031 - (Time.realtimeSinceStartupAsDouble - _lastPicture);
@@ -138,6 +138,7 @@ namespace GOA.Game
                 case "press": return PressOn(line.Substring(6));
                 case "drag": return Drag(a, false);   // drag <seconds> <x> <y> <x> <y> ...: a finger on the village, in pixels of the picture; other commands go on meanwhile
                 case "pull": return Drag(a, true);    // the same along the ground of the village, in metres
+                case "swipe": return Swipe(a);         // swipe <seconds> <x> <y> <x> <y>: a real finger on a page, for whatever can be scrolled
                 case "list": return "\n" + B.UI.Describe(_size.y);
                 case "lint": return B.UI.Lint();
                 case "at": // where on the picture a spot in the village is: at <x> <z>
@@ -290,6 +291,36 @@ namespace GOA.Game
             if (_wayOnGround) p = B.Rig.Cam.WorldToScreenPoint(TerrainBuilder.Ground(p.x, p.y) + Vector3.up * 0.3f); else p.y = _size.y - p.y;
             _pc.Pretend(p, t < _wayTime);
             if (t >= _wayTime) _way.Clear();
+        }
+
+        VisualElement _swiped; Vector2 _swipeFrom, _swipeTo; float _swipeAt, _swipeTime;
+
+        /// <summary>A finger on a page, not a mouse: only a finger pulls what is on it along.</summary>
+        string Swipe(string[] a)
+        {
+            _swipeTime = F(a[1]); _swipeFrom = new Vector2(F(a[2]), F(a[3])); _swipeTo = new Vector2(F(a[4]), F(a[5])); _swipeAt = Time.unscaledTime;
+            _swiped = B.UI.ElementAt(_swipeFrom);
+            if (_swiped == null) return "nothing is there";
+            Touched(_swipeFrom, UnityEngine.TouchPhase.Began);
+            return "finger on " + string.Join(".", _swiped.GetClasses());
+        }
+
+        void MoveSwipe()
+        {
+            if (_swiped == null) return;
+            float u = Mathf.Clamp01((Time.unscaledTime - _swipeAt) / Mathf.Max(0.01f, _swipeTime));
+            Touched(Vector2.Lerp(_swipeFrom, _swipeTo, u), UnityEngine.TouchPhase.Moved);
+            if (u < 1) return;
+            Touched(_swipeTo, UnityEngine.TouchPhase.Ended);
+            _swiped = null;
+        }
+
+        void Touched(Vector2 at, UnityEngine.TouchPhase phase)
+        {
+            if (_swiped.panel == null) return;      // (its page has been closed in the meantime)
+            var touch = new UnityEngine.Touch { fingerId = 0, position = at * (_swiped.panel.visualTree.worldBound.height / _size.y), phase = phase, type = TouchType.Direct, tapCount = 1 };
+            using EventBase e = phase == UnityEngine.TouchPhase.Began ? PointerDownEvent.GetPooled(touch) : phase == UnityEngine.TouchPhase.Moved ? PointerMoveEvent.GetPooled(touch) : PointerUpEvent.GetPooled(touch);
+            e.target = _swiped; _swiped.SendEvent(e);
         }
 
         /// <summary>A tap at a spot of the picture (pixels from the top left): on the interface if something is there, else in the village.</summary>

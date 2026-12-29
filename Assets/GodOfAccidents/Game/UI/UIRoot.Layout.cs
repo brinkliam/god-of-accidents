@@ -326,9 +326,11 @@ namespace GOA.Game
 
         void SetDrawer(string mode)
         {
-            bool closing = _hud.ClassListContains(mode);
+            bool closing = mode == "drawer-closed" || _hud.ClassListContains(mode);
             foreach (var m in new[] { "drawer-goals", "drawer-today", "drawer-chron", "drawer-closed" }) _hud.RemoveFromClassList(m);
             _hud.AddToClassList(closing ? "drawer-closed" : mode);
+            _root.EnableInClassList("drawer-open", !closing);
+            if (!closing) ClosePick();      // (the list of miracles needs the same room)
             _tabGoals?.EnableInClassList("btn-on", !closing && mode == "drawer-goals");
             _tabToday?.EnableInClassList("btn-on", !closing && mode == "drawer-today");
             _tabChron?.EnableInClassList("btn-on", !closing && mode == "drawer-chron");
