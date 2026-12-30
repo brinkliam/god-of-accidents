@@ -112,10 +112,13 @@ namespace GOA.Game
             _wish = Div("power", "orb-wish");
             _wish.Add(new UIIcon("wish", 32));
             _wishName = L("", "power-name"); _wish.Add(_wishName);
+            // what a press on it means is settled when the finger comes down: until it comes up, a card can have come or gone by itself
+            bool there = false;
+            _wish.RegisterCallback<PointerDownEvent>(_ => there = WishShown);
             _wish.RegisterCallback<ClickEvent>(_ =>
             {
                 Audio?.Ui("select");
-                if (WishShown) _wishCard.RemoveFromHierarchy();
+                if (there) _wishCard?.RemoveFromHierarchy();
                 else if (S.Wishes.Current != null) { MakeRoom(); ClearCards(); ShowWishCard(S.Wishes.Current, 20f); }
             });
             bar.Insert(0, _wish);
@@ -148,11 +151,13 @@ namespace GOA.Game
             _bannerLayer.Add(_arrow);
             Show(_arrow, false);
 
-            // a press anywhere else puts the list of miracles away
+            // a press anywhere else puts the list of miracles away (these two buttons see to it themselves, when the finger comes up:
+            // until then, whatever had been waiting behind the list must not come into the picture)
             _root.RegisterCallback<PointerDownEvent>(e =>
             {
-                if (_pick == null || !(e.target is VisualElement v) || _pick.Contains(v) || _miracle.Contains(v) || v == _pick || v == _miracle) return;
-                ClosePick();
+                if (_pick == null || !(e.target is VisualElement v)) return;
+                bool On(VisualElement b) => v == b || b.Contains(v);
+                if (!On(_pick) && !On(_miracle) && !On(_wish)) ClosePick();
             }, TrickleDown.TrickleDown);
 
             S.Score.OnPoints += Scored;
@@ -712,7 +717,6 @@ namespace GOA.Game
             MakeRoom();
             bool ready = S.Score.Charged;
             _toasts.Clear();
-            if (_momentCard?.parent == _bannerLayer) SweepCards();      // ("a miracle is ready", says the one about a new rank, and would lie on the list)
             _pick = Panel("pick");
             _pick.Add(L(ready ? "CHOOSE A MIRACLE" : $"MIRACLE BAR  ·  {Mathf.FloorToInt(Profile.Data.charge * 100)}%", "h2"));
             if (!ready)

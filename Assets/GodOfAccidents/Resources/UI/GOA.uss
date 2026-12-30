@@ -477,7 +477,7 @@ Label { color: rgb(248, 242, 228); font-size: var(--t15, 15px); white-space: nor
 .badge-away { opacity: 0.9; }
 
 /* standing */
-.rank { position: absolute; right: 12px; top: 86px; width: 236px; padding: 6px 12px 8px 12px; border-radius: 14px;
+.rank { position: absolute; right: 12px; top: 86px; min-width: 236px; max-width: 310px; padding: 6px 12px 8px 12px; border-radius: 14px;
     background-color: rgba(22, 18, 30, 0.85); border-width: 1px; border-color: rgba(242, 196, 109, 0.45); }
 .rank:hover { border-color: rgb(255, 222, 150); }
 .rank Label { margin: 0; padding: 0; white-space: nowrap; }
@@ -491,7 +491,7 @@ Label { color: rgb(248, 242, 228); font-size: var(--t15, 15px); white-space: nor
 .rank-track-big { height: 14px; border-radius: 7px; margin: 4px 3px; }
 .rank-track-big .rank-fill { height: 14px; border-radius: 7px; }
 .menu-rank { font-size: var(--t19, 19px); color: rgb(255, 200, 104); -unity-text-align: middle-center; margin-top: 12px; }
-.portrait .rank { right: 8px; top: 6px; width: 200px; min-height: 44px; padding: 5px 11px 6px 11px; }
+.portrait .rank { right: 8px; top: 6px; min-width: 200px; max-width: 262px; min-height: 44px; padding: 5px 11px 6px 11px; }
 .portrait .rank-title { font-size: var(--t14, 14px); }
 .portrait .rank-points { font-size: var(--t14, 14px); }
 

@@ -327,21 +327,25 @@ namespace GOA.Game
         string Tap(Vector2 at)
         {
             var hit = B.UI.ElementAt(at);
-            if (hit is TimelineGraph) return Finger(hit, at);
-            if (hit != null) return Click(hit);
+            if (hit != null) return Press(hit, at);
             _pc.TapAt(new Vector2(at.x, _size.y - at.y));
             return "in the village";
         }
 
-        /// <summary>A finger put down and taken away again, for what listens to more than clicks.</summary>
-        string Finger(VisualElement hit, Vector2 at)
+        /// <summary>
+        /// A finger put down, and taken away again a tenth of a second later. The game goes on in between, and what it does then can
+        /// change what the press means at its end: with a click that has no length, nobody finds out.
+        /// </summary>
+        string Press(VisualElement hit, Vector2 at)
         {
-            var e = new Event { mousePosition = at * (hit.panel.visualTree.worldBound.height / _size.y), button = 0, clickCount = 1 };
-            e.type = EventType.MouseDown; using (var down = PointerDownEvent.GetPooled(e)) { down.target = hit; hit.SendEvent(down); }
-            e.type = EventType.MouseUp; using (var up = PointerUpEvent.GetPooled(e)) { up.target = hit; hit.SendEvent(up); }
-            return "finger on " + string.Join(".", hit.GetClasses());
+            _swiped = hit; _swipeFrom = _swipeTo = at; _swipeAt = Time.unscaledTime; _swipeTime = 0.1f;
+            Touched(at, UnityEngine.TouchPhase.Began);
+            _wait = Mathf.Max(_wait, Time.unscaledTime + 0.16f);     // (what comes next waits until the finger is gone)
+            var b = hit as Button ?? hit.GetFirstAncestorOfType<Button>();
+            return b != null ? "button \"" + b.text + "\"" : "element " + string.Join(".", hit.GetClasses()) + " \"" + (hit as TextElement)?.text + "\"";
         }
 
+        /// <summary>For what no finger reaches: it lies further down on a page that scrolls, or under something else.</summary>
         static string Click(VisualElement hit)
         {
             for (var v = hit; v != null; v = v.parent)
@@ -359,7 +363,10 @@ namespace GOA.Game
         string PressOn(string words)
         {
             var hit = B.UI.WithText(words);
-            return hit == null ? "nothing says \"" + words + "\"" : Click(hit);
+            if (hit == null) return "nothing says \"" + words + "\"";
+            var at = hit.worldBound.center * (_size.y / hit.panel.visualTree.worldBound.height);
+            var top = B.UI.ElementAt(at);
+            return top == hit || top != null && (top.Contains(hit) || hit.Contains(top)) ? Press(top, at) : Click(hit) + ", which no finger reaches";
         }
     }
 

@@ -108,6 +108,9 @@ Rules this project has already paid for. Each one came from a real bug; follow t
 - Try every list and chart with a world that is nine years old, not only with a new one. The web of history was a solid grey
   wall, and the comparison under it printed all its rows on top of each other. What can grow longer than its page goes into
   `Scroll()`; what can grow denser than the screen shows what matters most and hints at the rest.
+- The same goes for a player who has been here for months. The badge at the top had been measured with the first ranks, and the title
+  of the last one was cut off on every phone. What shows words that change gets a `min-width` and a `max-width`, not a `width`, and is
+  looked at with the longest of them.
 - "The best two" have to be sorted, not the first two that were good enough.
 - Names in the code (`FieldW`, `ElderHall`) never reach the player. Every enum or node that is shown goes through a function
   that turns it into words.
@@ -147,8 +150,18 @@ Rules this project has already paid for. Each one came from a real bug; follow t
 - A button that opens and closes something asks whether it can be seen, not whether it exists. The card of a wish was there, behind
   the open drawer, and the press that was meant to show it closed it. What was asked for last is seen: what would hide it goes
   first (`MakeRoom`), or stands beside it where there is room for both.
+- And it asks when the finger comes down, not when it comes up. A press has a length, and its own beginning can change the screen:
+  it closed the list of miracles, the card behind the list came into the picture, and a tenth of a second later the same press took
+  that card for something that had been there all along, and put it away. What a press on a button closes goes when the finger
+  comes up.
+- What the player has opened has its place to itself for as long as it is open, not only when it opens: a card that was there goes,
+  and none comes up (`Opened`, one rule for everything that can be open). The drawer on an upright phone had been left out, because
+  the cards at the bottom do not reach it. Those at the top do. Behind a page such a card ran out of time without being read.
 - Look at pairs, too: open each of the things that can stay open while each of the others is, in both orders. Going through the
   pages one at a time, at every size, had found none of that.
+- Test with a finger that takes its time. The `tap` of the remote control was a click without a length, and with it all of those
+  pairs looked right in the editor. The first real touches in the finished build failed in four of six tries. It holds for a tenth
+  of a second now, and the game goes on in the meantime.
 - What gets the room that is left over needs an answer for "none". The chronicle stood there as a heading without entries, or as a
   stub of a few pixels. It hides now until one entry fits, and is measured again for every new entry: in a full list one goes as
   one comes, so that the size of the list never tells.

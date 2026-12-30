@@ -46,13 +46,23 @@ namespace GOA.Game
         float _handsAt = -9;   // when the player last had something in hand
 
         /// <summary>Nothing else has the player's attention.</summary>
-        bool Calm => Playing && Time.unscaledTime > _handsAt + 1.4f && _modal.childCount == 0 && !_timelineOpen && !S.Busy && S.Score.Combo < 2 && _lesson == Lesson.None && _pick == null && _bars <= 0
-                     && !Reading && !DrawerOpen && !S.SkippingNight && Time.unscaledTime > _runOverUntil;
+        bool Calm => Playing && Time.unscaledTime > _handsAt + 1.4f && !Opened && !S.Busy && S.Score.Combo < 2 && _lesson == Lesson.None && _bars <= 0
+                     && !S.SkippingNight && Time.unscaledTime > _runOverUntil;
+
+        /// <summary>
+        /// Something is open that lies where the cards come up: a page, the list of miracles, the web of history, and on a small screen what
+        /// there is to know about somebody, or the drawer. It has that place to itself, for as long as it is open.
+        /// </summary>
+        bool Opened => _modal.childCount > 0 || _pick != null || _timelineOpen || Reading || _root.ClassListContains("compact") && !_hud.ClassListContains("drawer-closed");
+        bool _opened;
 
         /// <summary>On a small screen the page about somebody needs the room of the cards.</summary>
         bool Reading => _root.ClassListContains("compact") && _inspector.style.display == DisplayStyle.Flex;
 
-        /// <summary>So does the open drawer on a phone held sideways: the next press on the village closes it, and the cards are back.</summary>
+        /// <summary>
+        /// So does the open drawer on a phone held sideways: the next press on the village closes it, and the cards are back.
+        /// (Held upright, it only lies where the cards at the top come up, and leaves the bottom free.)
+        /// </summary>
         bool DrawerOpen => _root.ClassListContains("compact") && !_root.ClassListContains("portrait") && !_hud.ClassListContains("drawer-closed");
 
         void TickMoments()
@@ -64,8 +74,12 @@ namespace GOA.Game
             _armed = armed;
             if (armed || S.Hand != null && S.Hand.Busy || PC != null && PC.Captured) _handsAt = now;
             if (_moment != null && (_momentCard == null || _momentCard.parent == null || now > _momentUntil)) { _moment = null; _momentCard = null; _momentNext = now + 0.6f; }
-            // cards make room for the page about somebody, for the drawer and for the list of miracles
-            Show(_stack, _pick == null && !Reading && !DrawerOpen && !_timelineOpen && !armed);
+            // the card at the top goes when something is opened under it (and comes again if nobody had the time to read it)
+            bool opened = Opened;
+            if (opened && !_opened && _momentCard?.parent == _bannerLayer) SweepCards();
+            _opened = opened;
+            // those at the bottom make room for the page about somebody, for the drawer and for the list of miracles, and none shows behind a dimmed page
+            Show(_stack, _pick == null && !Reading && !DrawerOpen && !_timelineOpen && !armed && _modal.childCount == 0);
             for (int i = _moments.Count - 1; i >= 0; i--) if (now > _moments[i].stale) _moments.RemoveAt(i);
             if (_moment != null || _moments.Count == 0 || now < _momentNext || !Calm || HasCard(_stack)) return;
             Moment next = null;

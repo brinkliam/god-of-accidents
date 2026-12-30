@@ -331,7 +331,7 @@ namespace GOA.Game
             foreach (var ch in card.Children()) ch.pickingMode = PickingMode.Ignore;
             if (e != null)
             {
-                var trace = Btn("Trace the chain", () => ShowEvent(e), "btn-ghost");
+                var trace = Btn("Trace the chain", () => { b.RemoveFromHierarchy(); ShowEvent(e); }, "btn-ghost");
                 var actions = new VisualElement(); actions.AddToClassList("popup-actions");
                 actions.Add(trace); actions.Add(CloseX(b));
                 card.Add(actions);

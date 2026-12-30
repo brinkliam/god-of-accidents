@@ -150,7 +150,7 @@ Unity -batchmode -projectPath . -executeMethod GOA.EditorTools.PlayRemote.Run -g
 
 Every line added to `Logs/remote/commands.txt` is one command; answers go to `answers.txt`, pictures next to it, and saves into the same folder, never to a player's own.
 
-- On the screen: `size 412 915 1.25` (any phone size), `shot name`, `bare name` (without the interface), `film name 6 0.4`, `tap x y`, `press Play`, `list`, `lint` (finds words that are cut off or lie on each other), `back`, `away` and `again`, `wait 2`, `quit`.
+- On the screen: `size 412 915 1.25` (any phone size), `shot name`, `bare name` (without the interface), `film name 6 0.4`, `tap x y`, `press Play` (both stay down for a tenth of a second, like a finger, and the game goes on meanwhile), `list`, `lint` (finds words that are cut off or lie on each other), `back`, `away` and `again`, `wait 2`, `quit`.
 - With a finger: `drag 1.2 257 900 300 700` (seconds, then places in pixels of the picture), `pull 1.5 -8 -2.6 4 0` (the same along the ground, in metres). `seen` lists everybody and everything in the picture that can be held, and where. The finger goes on while the next commands run: first the drag, then the `film`. On a page it is `swipe 0.4 600 300 600 150`, for what can be scrolled.
 - In the village: `start sandbox 159`, `skip 24`, `speed 0`, `cam x z distance yaw pitch`, `weather Snow`, `toy Barrels`, `miracle FrogRain x z`, `newday`, `quality 0`; see `DevTools.Run`.
 - A round against the clock: `rush` (today's), `rush 5` (one of the picked villages), `round` (how it stands), `pretend 3 0.75` (somebody plays it), and `where .badge` or `where Again` for the places a script has to tap.
