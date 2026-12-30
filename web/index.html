@@ -99,9 +99,9 @@
 
     const config = {
       arguments: [],
-      dataUrl: "Build/Web.data.unityweb?v=2fbfb845e2",
-      frameworkUrl: "Build/Web.framework.js.unityweb?v=2fbfb845e2",
-      codeUrl: "Build/Web.wasm.unityweb?v=2fbfb845e2",
+      dataUrl: "Build/Web.data.unityweb?v=3fbaae9bbe",
+      frameworkUrl: "Build/Web.framework.js.unityweb?v=3fbaae9bbe",
+      codeUrl: "Build/Web.wasm.unityweb?v=3fbaae9bbe",
       streamingAssetsUrl: "StreamingAssets",
       companyName: "God of Accidents",
       productName: "God of Accidents",
@@ -218,7 +218,7 @@
     } catch (e) { }
 
     const script = document.createElement("script");
-    script.src = "Build/Web.loader.js?v=2fbfb845e2";
+    script.src = "Build/Web.loader.js?v=3fbaae9bbe";
     script.onload = () => {
       createUnityInstance(canvas, config, (p) => { if (!awake) roll(0.9 * p); })     // the last bit is the game building its village
         .then((instance) => {
